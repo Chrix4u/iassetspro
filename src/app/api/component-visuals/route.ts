@@ -126,12 +126,9 @@ export async function POST(request: NextRequest) {
     // 'uploaded' is reserved for the dedicated multipart endpoint which
     // validates real image bytes and writes the protected private file.
     // Never let a JSON request label an arbitrary remote URL as uploaded.
-    if (visualType === 'photo' && (
-        sourceProvider === 'uploaded' ||
-        String(imageUrl||'').startsWith('/private-component-photos/')
-      )) {
+    if (sourceProvider === 'uploaded' || String(imageUrl||'').startsWith('/private-component-photos/')) {
       return NextResponse.json({success:false,
-        error:'Use the protected factory photo upload endpoint for an uploaded source',
+        error:'Use the protected factory photo upload endpoint for an uploaded source or authorized drawing',
       },{status:400});
     }
     if (visualType === 'photo' && cameraData != null &&
@@ -232,9 +229,9 @@ export async function PATCH(request:NextRequest){
     const body=await request.json() as Record<string,unknown>;
     const id=String(body.id||'').trim();
     const visual=await db.componentVisual.findUnique({where:{id},select:{
-      id:true,assetId:true,visualType:true,
+      id:true,assetId:true,visualType:true,sourceProvider:true,
     }});
-    if(!visual||visual.visualType!=='photo'||!visual.assetId)
+    if(!visual||!visual.assetId||!(visual.visualType==='photo'||(visual.visualType==='technical_2d'&&visual.sourceProvider==='uploaded')))
       return NextResponse.json({success:false,error:'Photo visual not found'},{status:404});
     if(!(await canAccessAsset(request,session,visual.assetId)))
       return NextResponse.json({success:false,error:'Access denied'},{status:403});

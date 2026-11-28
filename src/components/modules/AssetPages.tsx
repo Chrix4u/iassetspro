@@ -431,11 +431,11 @@ export function AssetsPage() {
           <div className="grid min-w-0 gap-4 py-2" data-testid="asset-create-form">
             {!editId&&dialogOpen&&<NameplateDraftPanel key={form.plantId||'no-plant'} plantId={form.plantId} onApply={values=>setForm(current=>({...current,...values}))}/>}
             <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="min-w-0 space-y-1.5"><Label>Name *</Label><Input value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} /></div>
-              <div className="min-w-0 space-y-1.5"><Label>Asset Tag *</Label><Input value={form.assetTag} onChange={e => setForm(f => ({ ...f, assetTag: e.target.value }))} /></div>
+              <div className="min-w-0 space-y-1.5"><Label htmlFor="asset-form-name">Name *</Label><Input id="asset-form-name" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} /></div>
+              <div className="min-w-0 space-y-1.5"><Label htmlFor="asset-form-assetTag">Asset Tag *</Label><Input id="asset-form-assetTag" value={form.assetTag} onChange={e => setForm(f => ({ ...f, assetTag: e.target.value }))} /></div>
             </div>
             <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="min-w-0 space-y-1.5"><Label>Serial Number</Label><Input value={form.serialNumber} onChange={e => setForm(f => ({ ...f, serialNumber: e.target.value }))} /></div>
+              <div className="min-w-0 space-y-1.5"><Label htmlFor="asset-form-serialNumber">Serial Number</Label><Input id="asset-form-serialNumber" value={form.serialNumber} onChange={e => setForm(f => ({ ...f, serialNumber: e.target.value }))} /></div>
               <div className="min-w-0 space-y-1.5"><Label>Category</Label>
                 <AsyncSearchableSelect
                   value={form.categoryId}
@@ -456,9 +456,9 @@ export function AssetsPage() {
               </div>
             </div>
             <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <div className="min-w-0 space-y-1.5"><Label>Manufacturer</Label><Input value={form.manufacturer} onChange={e => setForm(f => ({ ...f, manufacturer: e.target.value }))} /></div>
-              <div className="min-w-0 space-y-1.5"><Label>Model</Label><Input value={form.model} onChange={e => setForm(f => ({ ...f, model: e.target.value }))} /></div>
-              <div className="min-w-0 space-y-1.5"><Label>Year</Label><Input value={form.yearManufactured} onChange={e => setForm(f => ({ ...f, yearManufactured: e.target.value }))} placeholder="2024" /></div>
+              <div className="min-w-0 space-y-1.5"><Label htmlFor="asset-form-manufacturer">Manufacturer</Label><Input id="asset-form-manufacturer" value={form.manufacturer} onChange={e => setForm(f => ({ ...f, manufacturer: e.target.value }))} /></div>
+              <div className="min-w-0 space-y-1.5"><Label htmlFor="asset-form-model">Model</Label><Input id="asset-form-model" value={form.model} onChange={e => setForm(f => ({ ...f, model: e.target.value }))} /></div>
+              <div className="min-w-0 space-y-1.5"><Label htmlFor="asset-form-yearManufactured">Year</Label><Input id="asset-form-yearManufactured" value={form.yearManufactured} onChange={e => setForm(f => ({ ...f, yearManufactured: e.target.value }))} placeholder="2024" /></div>
             </div>
             <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <div className="min-w-0 space-y-1.5"><Label>Condition</Label>

@@ -20,6 +20,7 @@ export function safeSuggestionFragment(html:string):DocumentFragment|null{
    const name=attr.name.toLowerCase();
    if(!attrs.has(name)||name.startsWith('on'))return null;
    if(name==='style'&&!safeCSS(attr.value))return null;
+   if(name!=='href'&&name!=='style'&&/url\s*\(|javascript:|data:/i.test(attr.value))return null;
    if(name==='href'){
     if(tag!=='a')return null;
     try{const u=new URL(attr.value);if(u.protocol!=='https:'||u.username||u.password||!(u.hostname==='google.com'||u.hostname==='www.google.com'))return null;}catch{return null;}

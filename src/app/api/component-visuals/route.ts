@@ -126,7 +126,7 @@ export async function POST(request: NextRequest) {
     // 'uploaded' is reserved for the dedicated multipart endpoint which
     // validates real image bytes and writes the protected private file.
     // Never let a JSON request label an arbitrary remote URL as uploaded.
-    if (sourceProvider === 'uploaded' || String(imageUrl||'').startsWith('/private-component-photos/')) {
+    if (sourceProvider === 'uploaded' || sourceProvider === 'specialist_ai' || String(imageUrl||'').startsWith('/api/component-visuals/specialist') || String(imageUrl||'').startsWith('/private-component-photos/')) {
       return NextResponse.json({success:false,
         error:'Use the protected factory photo upload endpoint for an uploaded source or authorized drawing',
       },{status:400});

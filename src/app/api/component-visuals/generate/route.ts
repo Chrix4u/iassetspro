@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { db } from '@/lib/db';
 import { getSession, hasPermission, isAdmin } from '@/lib/auth';
+import {getSpecialistConfig} from '@/lib/ai/industrial-client';
 import { aiImageGeneration } from '@/lib/ai-client';
 import { canAccessPlantStrict, getPlantScope } from '@/lib/plant-scope';
 
@@ -48,6 +49,8 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
+    // Specialized outputs must use the protected, consent-gated illustration route.
+    if((await getSpecialistConfig()).profiles.image.provider!=='legacy')return NextResponse.json({success:false,error:'Use Advanced industrial illustration for the configured specialist model and private output'},{status:400});
     const assetId = String(body.assetId || '');
     const componentId = body.componentId ? String(body.componentId) : null;
     const visualType = String(body.visualType || 'ai_realistic');

@@ -42,7 +42,8 @@ async function collect(tx:Client,asset:Asset){
     if(!Array.isArray(markers)||!markers.length||markers.length>60||!markers.every(x=>
       x&&typeof x==='object'&&componentIds.has(x.componentId)&&typeof x.x==='number'&&x.x>=0&&x.x<=1&&typeof x.y==='number'&&x.y>=0&&x.y<=1))continue;
     options.push({id:photo.id,title:photo.title,route:'photo-2d',description:machinePhotoViewLabel(photo.cameraData)+' · '+markers.length+' registered component marker(s)'});
-    evidence.set(photo.id,{photo,linkedParts:parts.filter(part=>markers.some(marker=>marker.componentId===part.id)).map(({lifecycleStatus,...part})=>part)});
+    const markedComponents=new Set<string>(markers.map(marker=>marker.componentId));
+    evidence.set(photo.id,{photo,linkedParts:parts.filter(part=>markedComponents.has(part.id)).map(({lifecycleStatus,...part})=>part)});
   }
   let cadReady=false;
   const root=privateCadStorageRoot();

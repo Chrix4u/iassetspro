@@ -138,6 +138,7 @@ async function acquire(req:NextRequest,asset:Asset,userId:string){
  const id=randomUUID();
  const record:AcquiredSource={id,filename,format,size:bytes.length,sha256:sha(bytes),sourceUrl:url?.href||null,...notes,acquiredAt:new Date().toISOString(),method:method as AcquiredSource['method']};
  const path=filePath(folder,id,format);
+ let written=false;
  // Serialize storage reservations against the machine; retain all originals,
  // but cap the per-machine register rather than silently deleting evidence.
  await db.$transaction(async tx=>{
@@ -147,10 +148,10 @@ async function acquire(req:NextRequest,asset:Asset,userId:string){
   const count=await tx.auditLog.count({where:{entityType:entity,entityId:asset.id,plantId:asset.plantId,action:'acquire'}});
   if(count>=100)throw new SourceError('Original source register is full; contact the engineering administrator',409);
   await writeFile(path,bytes,{flag:'wx',mode:0o600});
-  try{await tx.auditLog.create({data:{entityType:entity,entityId:asset.id,plantId:asset.plantId,userId,action:'acquire',
-   newValues:JSON.stringify({...record,identity:{manufacturer:asset.manufacturer,model:asset.model,serialNumber:asset.serialNumber},authenticityCertified:false})}});}
-  catch(error){await unlink(path).catch(()=>{});throw error;}
- },{timeout:20000}).catch(async error=>{await unlink(path).catch(()=>{});throw error;});
+  written=true;
+  await tx.auditLog.create({data:{entityType:entity,entityId:asset.id,plantId:asset.plantId,userId,action:'acquire',
+   newValues:JSON.stringify({...record,identity:{manufacturer:asset.manufacturer,model:asset.model,serialNumber:asset.serialNumber},authenticityCertified:false})}});
+ },{timeout:20000}).catch(async error=>{if(written)await unlink(path).catch(()=>{});throw error;});
  return record;
 }
 async function run(req:NextRequest,ctx:Context,write:boolean){

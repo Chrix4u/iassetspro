@@ -13,7 +13,7 @@ import {privateCadStorageRoot,assertPrivateCadStorageReady} from '@/lib/smart-an
 import {inspectSelfContainedGlb} from '@/lib/smart-anatomy/validate-glb';
 import {engineeringSearchQuery,normalizeSourceResults,safeSourceUrl,validateSourceFilename,validateSourceBytes,
  validateAcquisitionNotes,MAX_SOURCE_BYTES,type AcquiredSource,type EngineeringSources,type SourceCandidate,type SourceExtension} from '@/lib/assets/engineering-source-discovery';
-import {getSpecialistConfig,runSpecialist} from '@/lib/ai/industrial-client';
+import {getSpecialistConfig,runSpecialist,reserveSpecialist} from '@/lib/ai/industrial-client';
 import {providerKey} from '@/lib/ai/industrial-profiles';
 import {downloadPublicEngineeringSource} from '@/lib/assets/public-engineering-download';
 export const runtime='nodejs';
@@ -74,7 +74,7 @@ async function searchSources(asset:Asset,userId:string,consent:boolean,canView:b
   getSpecialistConfig(),
  ]);
  const research=specialists.profiles.research;
- const selected=research.provider==='gemini'?'gemini':research.provider==='zai-api'||research.provider==='disabled'&&specialists.legacy?.provider==='zai-api'?'zai-api':null;
+ const selected=research.provider==='gemini'?'gemini':research.provider==='zai-api'||research.provider==='legacy'&&specialists.legacy?.provider==='zai-api'?'zai-api':null;
  const key=selected?providerKey(selected,specialists.legacy):'';
  const available=!!key;
  const result:EngineeringSources={provider:available?(selected==='gemini'?'gemini':'zai'):'unconfigured',searchStatus:'not-requested',candidates:[],documents,files,
@@ -101,14 +101,17 @@ async function searchSources(asset:Asset,userId:string,consent:boolean,canView:b
  try{
   if(selected==='gemini'){
    const grounded=await runSpecialist('research',[{role:'user',content:'Use Google Search to locate official manufacturer engineering manuals, CAD sources and parts catalogues for this public make/model query: '+query+'. Return sources only. Do not claim licensed access or exact installed-machine match.'}],{ground:true,maxTokens:1500},{userId,plantId:asset.plantId,assetId:asset.id});
-   result.candidates=normalizeSourceResults({search_result:grounded.grounding.map(item=>({title:item.title,link:item.uri,content:'Provider-grounded source citation; confirm actual supplier and revision.'}))},asset.manufacturer,asset.model);
+   // Grounded Google answers and suggestions are displayed together for this prompt only.
+   // Never harvest their links into the acquisition register, cache, crawl or download from them.
+   result.groundedAnswer={text:grounded.text,citations:grounded.grounding,searchSuggestionsHtml:grounded.searchSuggestionsHtml!};
   }else{
+  if(research.provider==='zai-api')await reserveSpecialist('research',research,{userId,plantId:asset.plantId,assetId:asset.id});
   const response=await fetch('https://api.z.ai/api/paas/v4/web_search',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
     body:JSON.stringify({search_engine:'search-prime',search_query:query,count:12}),redirect:'error',signal:AbortSignal.timeout(15000)});
   if(!response.ok)throw Error('Search service not available');
   result.candidates=normalizeSourceResults(await readSearchResponse(response),asset.manufacturer,asset.model);
   }
-  result.searchStatus='complete';result.note=result.candidates.length?'Actual provider search results. Confirm exact model, revision, ownership and permitted use before obtaining a file.':'The search service returned no usable public source candidates. Check supplier portals or local documents.';
+  result.searchStatus='complete';result.note=result.groundedAnswer?'Grounded response with Google Search suggestions. Review the original supplier portal yourself; no automated collection of Google grounded links.':result.candidates.length?'Actual provider search results. Confirm exact model, revision, ownership and permitted use before obtaining a file.':'The search service returned no usable public source candidates. Check supplier portals or local documents.';
  }catch{result.searchStatus='unavailable';result.note='The configured search service could not return results. No AI-generated URLs were substituted. Use local sources or authorized supplier downloads.';}
  return result;
 }

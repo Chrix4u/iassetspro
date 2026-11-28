@@ -51,7 +51,7 @@ export async function POST(req:NextRequest){
    const image=cap==='image'||cap==='economyImage';
    const key=providerKey(profile.provider,legacy,image);
    if(!key)return fail('Configure the named server credential before testing',400);
-   if(cap==='research'&&profile.provider==='zai-api')return fail('Test Z.ai research from the engineering source workspace',400);
+   if(cap==='research')return fail('Test grounded research from the engineering source workspace so required search suggestions and citations are displayed',400);
    await reserveSpecialist(cap,profile,{userId:session.userId});
    const started=Date.now();
    const result=await callSpecialist(profile,key,[{role:'user',content:image?'One simple blue circle on a white background. No confidential content.':cap==='research'?'Use Google Search to locate the official SKF website and provide a source.':'Reply with OK.'}],{image,ground:cap==='research',resolution:'1K',maxTokens:128});

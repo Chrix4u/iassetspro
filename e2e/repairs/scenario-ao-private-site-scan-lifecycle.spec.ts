@@ -140,6 +140,11 @@ test('UAT: private synthetic scan, real RBAC, maker-checker and plant-safe appro
   expect((await request.get(markerUrl,{headers:otherPlantHeaders})).status()).not.toBe(200);
   expect((await request.get(uploaded.filePath,{headers:otherPlantHeaders})).status()).not.toBe(200);
 
+  const engineering=await request.get('/api/assets/'+assetId+'/engineering-evidence',{headers:headersB});
+  expect(engineering.status(),await engineering.text()).toBe(200);
+  const registered=(await engineering.json()).data.options.find((option:{id:string})=>option.id===uploaded.id);
+  expect(registered).toMatchObject({id:uploaded.id,route:'site-scan'});
+  expect(registered.description).toContain('hidden geometry not verified');
   const alignment=await request.get(
     '/api/smart-anatomy/scans/'+encodeURIComponent(uploaded.id)+'/alignment',
     {headers:readHeaders},

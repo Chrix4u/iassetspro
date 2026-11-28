@@ -32,7 +32,7 @@ async function collect(tx:Client,asset:Asset){
   ]);
   if(photos.length>500||models.length>100||parts.length>5000||locations.length>100||points.length>5000)
     throw new ReviewError('Evidence register exceeds this review workspace limit; ask administrator to review the machine in smaller documented scopes',422);
-  const componentIds=new Set(parts.map(p=>p.id));
+  const componentIds=new Set(parts.filter(p=>p.lifecycleStatus!=='uncommissioned').map(p=>p.id));
   const options:EvidenceOption[]=[];
   const evidence=new Map<string,unknown>();
   for(const photo of photos){
@@ -42,7 +42,7 @@ async function collect(tx:Client,asset:Asset){
     if(!Array.isArray(markers)||!markers.length||markers.length>60||!markers.every(x=>
       x&&typeof x==='object'&&componentIds.has(x.componentId)&&typeof x.x==='number'&&x.x>=0&&x.x<=1&&typeof x.y==='number'&&x.y>=0&&x.y<=1))continue;
     options.push({id:photo.id,title:photo.title,route:'photo-2d',description:machinePhotoViewLabel(photo.cameraData)+' · '+markers.length+' registered component marker(s)'});
-    evidence.set(photo.id,photo);
+    evidence.set(photo.id,{photo,linkedParts:parts.filter(part=>markers.some(marker=>marker.componentId===part.id)).map(({lifecycleStatus,...part})=>part)});
   }
   let cadReady=false;
   const root=privateCadStorageRoot();
@@ -60,7 +60,7 @@ async function collect(tx:Client,asset:Asset){
       if(!route)continue;
       if(route==='oem-cad'){
         if(!source.sourceMachineClaim||typeof source.sourceMachineClaim!=='object'||
-          !validateOemSourceIdentity(source.sourceMachineClaim,asset).valid||
+          !validateOemSourceIdentity(source.sourceMachineClaim as Record<string,unknown>,asset).valid||
           (source.conversionEvidence&&approval.originalCadFileChecksumVerified!==true))continue;
       }
       if(route==='site-scan'&&(approval.scanCapturedMachineVerified!==true||approval.scanScaleReviewed!==true))continue;
@@ -78,7 +78,7 @@ async function collect(tx:Client,asset:Asset){
       asset:{id:asset.id,plantId:asset.plantId,manufacturer:asset.manufacturer,model:asset.model,serialNumber:asset.serialNumber,
         ...(record.scopes.includes('parameters')?{specification:asset.specification}:{})},
       ...(record.scopes.includes('location')?{primary}:{}),
-      ...(record.scopes.includes('hierarchy')?{parts}:{}),
+      ...(record.scopes.includes('hierarchy')?{parts:parts.map(({lifecycleStatus,...part})=>({...part,uncommissioned:lifecycleStatus==='uncommissioned'}))}:{}),
       ...(record.scopes.includes('parameters')?{points}:{}),
       route:record.route,scopes:record.scopes,evidence:record.evidenceIds.map(id=>evidence.get(id)),
     })).digest('hex');

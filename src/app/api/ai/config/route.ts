@@ -395,11 +395,11 @@ export async function POST(request: NextRequest) {
 
     const finalLlmApiKey = (incomingLlmApiKey && !isMasked(incomingLlmApiKey))
       ? incomingLlmApiKey
-      : getExistingKey(existingActive?.llmApiKey);
+      : getExistingKey(existingActive?.provider===body.provider?existingActive?.llmApiKey:undefined);
 
     const finalImageApiKey = (incomingImageApiKey && !isMasked(incomingImageApiKey))
       ? incomingImageApiKey
-      : getExistingKey(existingActive?.imageApiKey);
+      : getExistingKey(existingActive?.provider===body.provider?existingActive?.imageApiKey:undefined);
 
     const finalMeshyApiKey = (incomingMeshyApiKey && !isMasked(incomingMeshyApiKey))
       ? incomingMeshyApiKey
@@ -418,6 +418,8 @@ export async function POST(request: NextRequest) {
     const mergedSettings: GenerationSettings = {
       ...(existingActive?.generationSettings || DEFAULT_GENERATION_SETTINGS),
       ...(body.generationSettings || {}),
+      // The specialist workspace owns this setting; legacy saves must not overwrite it.
+      ...((existingActive?.generationSettings as unknown as Record<string,unknown>)?.industrialAIProfiles?{industrialAIProfiles:(existingActive?.generationSettings as unknown as Record<string,unknown>).industrialAIProfiles}:{}),
     };
 
     // Create new active config record in the database
@@ -494,7 +496,10 @@ export async function POST(request: NextRequest) {
 // PATCH /api/ai/config — Diagnostic endpoint (DB status + legacy file check)
 // ============================================================================
 
-export async function PATCH() {
+export async function PATCH(request:NextRequest) {
+  const session=getSession(request);
+  if(!session)return NextResponse.json({success:false,error:'Not authenticated'},{status:401});
+  if(!isAdmin(session)&&!hasPermission(session,'system_settings.update'))return NextResponse.json({success:false,error:'Settings access required'},{status:403});
   try {
     const debugInfo: Record<string, unknown> = {
       storage: 'database',

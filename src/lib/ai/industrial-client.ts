@@ -3,7 +3,7 @@ import {readProfiles,providerKey,shouldFallback,type Capability,type SpecialistP
 
 type Message={role:'system'|'user'|'assistant';content:string};
 export type InlineSource={mimeType:'image/png'|'image/jpeg'|'image/webp'|'application/pdf';data:string};
-export type SpecialistResult={provider:string;model:string;text:string;image?:{base64:string;mimeType:string};grounding:{title:string;uri:string}[]};
+export type SpecialistResult={provider:string;model:string;text:string;image?:{base64:string;mimeType:string};grounding:{title:string;uri:string}[];searchSuggestionsHtml?:string};
 export class SpecialistError extends Error{constructor(message:string,public status:number|null){super(message);}}
 const MAX_RESPONSE=40*1024*1024;
 async function responseJson(response:Response){
@@ -28,14 +28,15 @@ export function geminiPayload(messages:Message[],options:{source?:InlineSource;i
  ...(options.ground?{tools:[{googleSearch:{}}]}:{})};
 }
 function extractGemini(data:unknown,model:string):SpecialistResult{
- const raw=data as {candidates?:Array<{content?:{parts?:Array<{text?:string;thought?:boolean;inlineData?:{data?:string;mimeType?:string}}>};groundingMetadata?:{groundingChunks?:Array<{web?:{uri?:string;title?:string}}>}}>};
+ const raw=data as {candidates?:Array<{content?:{parts?:Array<{text?:string;thought?:boolean;inlineData?:{data?:string;mimeType?:string}}>};groundingMetadata?:{groundingChunks?:Array<{web?:{uri?:string;title?:string}}> ;searchEntryPoint?:{renderedContent?:string}}}>};
  const candidate=raw?.candidates?.[0];const parts=candidate?.content?.parts||[];
  const image=parts.find(p=>!p.thought&&p.inlineData?.data&&/^image\/(png|jpeg|webp)$/.test(p.inlineData?.mimeType||''))?.inlineData;
  const grounding=(candidate?.groundingMetadata?.groundingChunks||[]).flatMap(c=>{
   const title=c.web?.title,uri=c.web?.uri;
   return typeof title==='string'&&typeof uri==='string'&&uri.startsWith('https://')?[{title:title.slice(0,240),uri:uri.slice(0,2048)}]:[];
  }).slice(0,20);
- return {provider:'gemini',model,text:parts.filter(p=>!p.thought&&typeof p.text==='string').map(p=>p.text).join('\n'),...(image?{image:{base64:image.data!,mimeType:image.mimeType!}}:{}),grounding};
+ const suggestions=candidate?.groundingMetadata?.searchEntryPoint?.renderedContent;
+ return {provider:'gemini',model,...(typeof suggestions==='string'&&suggestions.length>0&&suggestions.length<=128000?{searchSuggestionsHtml:suggestions}:{}),text:parts.filter(p=>!p.thought&&typeof p.text==='string').map(p=>p.text).join('\n'),...(image?{image:{base64:image.data!,mimeType:image.mimeType!}}:{}),grounding};
 }
 const chatUrls:Record<string,string>={openai:'https://api.openai.com/v1/chat/completions','zai-api':'https://api.z.ai/api/paas/v4/chat/completions',groq:'https://api.groq.com/openai/v1/chat/completions',openrouter:'https://openrouter.ai/api/v1/chat/completions',cerebras:'https://api.cerebras.ai/v1/chat/completions'};
 export async function callSpecialist(profile:SpecialistProfile,key:string,messages:Message[],options:Parameters<typeof geminiPayload>[1]={}):Promise<SpecialistResult>{
@@ -44,7 +45,7 @@ export async function callSpecialist(profile:SpecialistProfile,key:string,messag
  if(provider==='gemini'){
   const result=extractGemini(await providerRequest('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{'x-goog-api-key':key},geminiPayload(messages,options)),model);
   if(options.image?!result.image:!result.text)throw new SpecialistError('Provider returned no requested output',502);
-  if(options.ground&&!result.grounding.length)throw new SpecialistError('Provider returned no grounded source metadata',502);
+  if(options.ground&&(!result.grounding.length||!result.searchSuggestionsHtml))throw new SpecialistError('Provider returned incomplete grounded source or required search-suggestion metadata',502);
   return result;
  }
  if(options.ground)throw new SpecialistError('This provider requires its dedicated research adapter',400);

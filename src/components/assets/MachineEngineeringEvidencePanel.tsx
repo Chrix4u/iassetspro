@@ -14,7 +14,8 @@ import {ExternalLink,RefreshCcw,ShieldCheck} from 'lucide-react';
 import {visualRoutes,visualRouteLabels,evidenceScopes,evidenceScopeLabels,publicEngineeringSearches,canSubmitEvidence,
   type EvidenceReviewResponse,type VisualRoute,type EvidenceScope} from '@/lib/assets/machine-engineering-evidence';
 
-function EvidenceWorkspace({assetId}:{assetId:string}){
+type OpenSetupTab=(tab:'hierarchy'|'components'|'visual-explorer')=>void;
+function EvidenceWorkspace({assetId,onOpenSetupTab}:{assetId:string;onOpenSetupTab?:OpenSetupTab}){
   const endpoint='/api/assets/'+encodeURIComponent(assetId)+'/engineering-evidence';
   const [data,setData]=useState<EvidenceReviewResponse|null>(null);
   const [version,setVersion]=useState(0);
@@ -77,6 +78,7 @@ function EvidenceWorkspace({assetId}:{assetId:string}){
           <p className="text-xs text-muted-foreground">These are user-initiated public searches using manufacturer and model only, not automatic verified downloads. Confirm licensing and exact revision; do not send proprietary files or serials to public search.</p>
           <p className="text-xs font-medium">3. Register evidence under Visual Explorer</p>
           <p className="text-xs text-muted-foreground">Upload actual photos and link component hotspots, or upload and independently commission a private 3D scan/CAD model. Keep unavailable elevations and hidden parts in the limitations. Never expose inaccessible machinery just to obtain a photograph.</p>
+          {onOpenSetupTab&&<div className="flex flex-wrap gap-2"><Button type="button" variant="outline" size="sm" onClick={()=>onOpenSetupTab('hierarchy')}>Open hierarchy</Button><Button type="button" variant="outline" size="sm" onClick={()=>onOpenSetupTab('components')}>Open components</Button><Button type="button" variant="outline" size="sm" onClick={()=>onOpenSetupTab('visual-explorer')}>Open Visual Explorer</Button></div>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-semibold">4. Engineering review</span>
@@ -137,8 +139,8 @@ function EvidenceWorkspace({assetId}:{assetId:string}){
     </CardContent>
   </Card>;
 }
-export function MachineEngineeringEvidencePanel({assetId}:{assetId:string}){
+export function MachineEngineeringEvidencePanel({assetId,onOpenSetupTab}:{assetId:string;onOpenSetupTab?:OpenSetupTab}){
   const {hasPermission,isAdmin}=useAuthStore();
   if(!isAdmin()&&!hasPermission('digital_twin.manage'))return null;
-  return <EvidenceWorkspace key={assetId} assetId={assetId}/>;
+  return <EvidenceWorkspace key={assetId} assetId={assetId} onOpenSetupTab={onOpenSetupTab}/>;
 }

@@ -501,6 +501,18 @@ jobs:
       - name: Generate Prisma client
         run: bunx prisma generate
 
+      - name: Provision synthetic-only credential vault for isolated platform tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          fixture="$RUNNER_TEMP/iassetspro-credential-e2e"
+          install -d -m 0700 "$fixture/vault" "$fixture/master"
+          openssl rand 32 > "$fixture/master/key"
+          chmod 0600 "$fixture/master/key"
+          echo "IASSETSPRO_AI_CREDENTIAL_ROOT=$fixture/vault" >> "$GITHUB_ENV"
+          echo "IASSETSPRO_AI_CREDENTIAL_MASTER_FILE=$fixture/master/key" >> "$GITHUB_ENV"
+
       - name: Apply PostgreSQL baseline migration to isolated platform E2E database
         run: |
           bunx prisma migrate deploy

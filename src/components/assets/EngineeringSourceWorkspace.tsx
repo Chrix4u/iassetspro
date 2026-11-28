@@ -78,9 +78,9 @@ export function EngineeringSourceWorkspace({assetId}:{assetId:string}){
     </div>):<p className="text-xs text-muted-foreground">No matching permitted plant documents were found.</p>}
    </div>
    <div className="space-y-2 rounded border p-2">
-    <div className="flex flex-wrap items-center gap-2"><strong className="text-xs">Live manufacturer search</strong><Badge variant="outline">{data.provider==='zai'?'Configured Z.ai provider':'Provider unavailable'}</Badge></div>
+    <div className="flex flex-wrap items-center gap-2"><strong className="text-xs">Live manufacturer search</strong><Badge variant="outline">{data.provider==='gemini'?'Configured Gemini grounding':data.provider==='zai'?'Configured Z.ai provider':'Provider unavailable'}</Badge></div>
     <label className="flex items-start gap-2 text-xs"><Checkbox checked={consent} onCheckedChange={v=>setConsent(v===true)}/><span>Search publicly using only the recorded manufacturer and model. This uses the existing provider and may consume its search allowance or incur usage charges. No serial number, plant name or private document is submitted.</span></label>
-    <Button size="sm" type="button" disabled={busy||!consent||data.provider!=='zai'} onClick={()=>void search()}><Search className="mr-1 h-4 w-4"/>{busy?'Working…':'Find manuals, CAD and parts'}</Button>
+    <Button size="sm" type="button" disabled={busy||!consent||data.provider==='unconfigured'} onClick={()=>void search()}><Search className="mr-1 h-4 w-4"/>{busy?'Working…':'Find manuals, CAD and parts'}</Button>
     <p role="status" className="text-xs text-muted-foreground">{data.note}</p>
     {data.candidates.map(candidate=><div key={candidate.url} className="min-w-0 space-y-1 rounded border p-2 text-xs">
       <div className="flex flex-wrap gap-1"><Badge variant="outline">{candidate.kind}</Badge>{candidate.identityMatch&&<Badge variant="outline">Make and model mentioned</Badge>}</div>

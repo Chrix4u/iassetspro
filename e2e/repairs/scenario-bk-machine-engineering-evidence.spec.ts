@@ -7,7 +7,7 @@ test('UAT: photo-only engineering acceptance, separate reviewer, evidence change
   const isolated=process.env.CI==='true'&&!!process.env.DATABASE_URL?.includes('/repairs_uat?')&&process.env.PLAYWRIGHT_BASE_URL==='http://127.0.0.1:3000';
   if(process.env.CI==='true'&&!isolated)throw new Error('Requires isolated repairs database');
   test.skip(!isolated,'Synthetic photo and signoff must never enter a customer database');
-  test.setTimeout(180_000);
+  test.setTimeout(240_000);
   const [planner,engineerA,engineerB,viewer,otherPlant]=await Promise.all([
     getToken('planner'),getToken('engineer_a'),getToken('engineer_b'),getToken('plant_a_user'),getToken('plant_b_user'),
   ]);
@@ -115,4 +115,68 @@ test('UAT: photo-only engineering acceptance, separate reviewer, evidence change
   expect(history.status).toBe('revoked');
   expect(history.history.map((x:{action:string})=>x.action)).toEqual(['revoke','approve','submit']);
   expect((await request.post(endpoint,{headers:b,data:approve})).status()).toBe(409);
+  // A second fresh machine has no photos or CAD. A protected 2D drawing
+  // alone may support a strictly limited human engineering attestation.
+  const drawingAsset=await request.post('/api/assets',{headers:p,data:{
+    name:'CI synthetic drawing review '+stamp,assetTag:tag+'-2D',plantId,categoryId:(await (await request.get('/api/asset-categories',{headers:p})).json()).data[0].id,
+    manufacturer:'CI illustrative manufacturer',model:'CI model drawing',serialNumber:serial+'-2D',
+    acquisitionCondition:'new',status:'operational',criticality:'medium',
+  }});
+  expect(drawingAsset.status(),await drawingAsset.text()).toBe(201);
+  const drawingAssetId=(await drawingAsset.json()).data.id;
+  const drawingEndpoint='/api/assets/'+drawingAssetId+'/engineering-evidence';
+  const drawingCode=code+'-2D';
+  const part=await request.post('/api/component-registry/bulk',{headers:b,data:{assetId:drawingAssetId,rows:[
+    {componentCode:drawingCode,name:'Synthetic drawing assembly',componentType:'assembly',criticality:'medium'},
+  ]}});
+  expect(part.status(),await part.text()).toBe(201);
+  const drawingComponents=await request.get('/api/component-registry?assetId='+drawingAssetId,{headers:b});
+  const drawingPart=(await drawingComponents.json()).data.find((x:{componentCode:string})=>x.componentCode===drawingCode);
+  expect(drawingPart?.id).toBeTruthy();
+  const sourceReference='CI synthetic drawing transport fixture, revision TEST, no genuine engineering drawing or physical witness.';
+  const missingReference=await request.post('/api/component-visuals/upload',{headers:b,multipart:{
+    assetId:drawingAssetId,visualType:'technical_2d',title:'No source reference',
+    file:{name:'ci-not-drawing.png',mimeType:'image/png',buffer:pixel},
+  }});
+  expect(missingReference.status()).toBe(400);
+  await page.goto('/#/asset-detail?id='+drawingAssetId);
+  await expect(page.getByText('CI synthetic drawing review '+stamp,{exact:true}).first()).toBeVisible();
+  await page.getByRole('tab',{name:'Visual Explorer',exact:true}).click();
+  await page.getByRole('tab',{name:'Engineering 2D',exact:true}).click();
+  const workspace=page.getByTestId('protected-drawing-workspace');
+  await expect(workspace).toBeVisible();
+  await workspace.getByLabel('Choose authorized engineering drawing').setInputFiles({name:'ci-drawing-'+stamp+'.png',mimeType:'image/png',buffer:pixel});
+  await workspace.getByLabel('Drawing source and revision').fill(sourceReference);
+  const uploadedDrawing=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/component-visuals/upload'&&r.request().method()==='POST');
+  await workspace.getByRole('button',{name:'Upload protected drawing'}).click();
+  const drawingResponse=await uploadedDrawing;
+  expect(drawingResponse.status(),await drawingResponse.text()).toBe(201);
+  const drawing=(await drawingResponse.json()).data;
+  expect(drawing.visualType).toBe('technical_2d');
+  expect(drawing.imageUrl).toMatch(/^\/private-component-photos\/factory-drawing-/);
+  await expect(workspace.getByRole('button',{name:'ci-drawing-'+stamp+'.png',exact:true})).toBeVisible();
+  const privatePath='/api/component-visuals/photo/'+drawing.id;
+  expect((await request.get(privatePath)).status()).toBe(401);
+  expect((await request.get(privatePath,{headers:{Authorization:'Bearer '+otherPlant}})).status()).not.toBe(200);
+  const privateDrawing=await request.get(privatePath,{headers:b});
+  expect(privateDrawing.status(),await privateDrawing.text()).toBe(200);
+  expect((await privateDrawing.body()).equals(pixel)).toBe(true);
+  const marked=await request.patch('/api/component-visuals',{headers:b,data:{id:drawing.id,hotspotData:[{componentId:drawingPart.id,x:0.5,y:0.5}]}});
+  expect(marked.status(),await marked.text()).toBe(200);
+  const eligible=(await (await request.get(drawingEndpoint,{headers:b})).json()).data;
+  expect(eligible.options).toEqual([expect.objectContaining({id:drawing.id,route:'photo-2d',description:expect.stringContaining('not an actual photograph or 3D geometry')})]);
+  const ready=await request.get('/api/assets/'+drawingAssetId+'/commissioning-readiness',{headers:p});
+  expect(ready.status()).toBe(200);
+  const configured=(await ready.json()).data;
+  expect(configured.checks.find((item:{key:string})=>item.key==='photos').state).toBe('missing');
+  expect(configured.checks.find((item:{key:string})=>item.key==='cad').state).toBe('missing');
+  const drawingSubmit=await request.post(drawingEndpoint,{headers:b,data:{...submission,expectedEventId:eligible.latestEventId,evidenceIds:[drawing.id],
+    reference:sourceReference,limitations:'Only the 2D drawing is reviewed; no actual photo, OEM CAD or hidden geometry.'}});
+  expect(drawingSubmit.status(),await drawingSubmit.text()).toBe(201);
+  const drawingPending=(await (await request.get(drawingEndpoint,{headers:a})).json()).data;
+  const drawingApprove=await request.post(drawingEndpoint,{headers:a,data:{...approve,expectedEventId:drawingPending.latestEventId}});
+  expect(drawingApprove.status(),await drawingApprove.text()).toBe(200);
+  const drawingApproved=(await (await request.get(drawingEndpoint,{headers:a})).json()).data;
+  expect(drawingApproved.status).toBe('approved');
+  expect(drawingApproved.record.evidenceIds).toEqual([drawing.id]);
 });

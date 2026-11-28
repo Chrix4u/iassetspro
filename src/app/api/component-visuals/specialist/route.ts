@@ -2,6 +2,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {writeFile,open,unlink} from 'node:fs/promises';
 import {constants} from 'node:fs';
 import {join} from 'node:path';
+import sharp from 'sharp';
 import {NextRequest,NextResponse} from 'next/server';
 import {db} from '@/lib/db';
 import {getSession,hasPermission,isAdmin} from '@/lib/auth';
@@ -65,7 +66,7 @@ export async function POST(req:NextRequest){
    if(!mime||mime!==file.type)return fail('Use a genuine JPEG, PNG or WebP reference',400);
    reference={mimeType:mime,data:bytes.toString('base64')};referenceHash=digest(bytes);
   }
-  if(reference&&profile.provider!=='gemini')return fail('Reference-based illustration requires native Gemini',400);
+  if(reference&&profile.provider!=='gemini'&&!(profile.provider==='openai'&&profile.model.startsWith('gpt-image')))return fail('Reference-based illustration requires native Gemini or compatible GPT Image',400);
   if(resolution!=='1K'&&profile.provider!=='gemini')return fail('Choose a native Gemini image model for 2K or 4K',400);
   const prompt=['Create one clean, vivid industrial reference illustration. Not a certified engineering drawing, no fabricated dimensions or nameplate values.',
    'Subject: '+(component?.name||asset.name)+'. Machine make/model: '+(asset.manufacturer||'unknown')+' '+(asset.model||'unknown')+'.',
@@ -80,14 +81,25 @@ export async function POST(req:NextRequest){
    const meta=parse(item.cameraData);
    if(meta.fingerprint!==fingerprint)continue;
    try{await verifiedBytes(root,item.id,meta);}catch{continue;}
-   return NextResponse.json({success:true,data:item,cached:true},{headers});
+   const chosen=await db.$transaction(async tx=>{
+    await tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))','iassetspro:specialist-illustration:'+assetId+':'+(componentId||'machine')+':'+visualType);
+    await tx.componentVisual.updateMany({where:{assetId,componentId,visualType,sourceProvider:'specialist_ai',isPrimary:true},data:{isPrimary:false}});
+    return tx.componentVisual.update({where:{id:item.id},data:{isPrimary:true}});
+   });
+   return NextResponse.json({success:true,data:chosen,cached:true},{headers});
   }
   const result=await runSpecialist(cap,[{role:'user',content:prompt}],{image:true,source:reference,resolution,aspectRatio},{userId:session.userId,plantId:asset.plantId,assetId});
   if(!result.image)throw Error('No illustration returned');
   const bytes=Buffer.from(result.image.base64,'base64'),mimeType=imageType(bytes);
   if(!mimeType||bytes.length<20||bytes.length>maxImage)return fail('Provider returned invalid or oversized image bytes',502);
+  let width:number,height:number;
+  try{
+   const measured=await sharp(bytes,{limitInputPixels:25000000}).metadata();
+   if(!measured.width||!measured.height||measured.width*measured.height>25000000||(measured.pages||1)>1)throw Error('Invalid image dimensions');
+   width=measured.width;height=measured.height;
+  }catch{return fail('Provider returned an unreadable, animated or oversized image',502);}
   const id=randomUUID(),path=join(root,id+'.illustration'),imageUrl='/api/component-visuals/specialist?id='+id;
-  const meta={fingerprint,provider:result.provider,model:result.model,resolution,aspectRatio,view,referenceHash,size:bytes.length,checksum:digest(bytes),mimeType,verified:false};
+  const meta={fingerprint,provider:result.provider,model:result.model,resolution,aspectRatio,view,referenceHash,width,height,size:bytes.length,checksum:digest(bytes),mimeType,verified:false};
   let written=false;
   try{
    await writeFile(path,bytes,{flag:'wx',mode:0o600});written=true;

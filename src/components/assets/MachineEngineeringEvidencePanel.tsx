@@ -1,5 +1,6 @@
 'use client';
 
+import { showConfirm } from '@/components/shared/AppDialogProvider';
 import {useEffect,useState} from 'react';
 import {api} from '@/lib/api';
 import {IndustrialAnalysisPanel} from './IndustrialAnalysisPanel';
@@ -135,7 +136,7 @@ function EvidenceWorkspace({assetId,onOpenSetupTab}:{assetId:string;onOpenSetupT
           <div className="flex flex-wrap gap-2">
             {data.canReview&&<><Button type="button" disabled={busy||!attested||reviewNote.trim().length<12} onClick={()=>void act('approve')}>Record independent approval</Button>
               <Button type="button" variant="outline" disabled={busy||reviewNote.trim().length<12} onClick={()=>void act('reject')}>Reject submission</Button></>}
-            <Button type="button" variant="outline" disabled={busy||reviewNote.trim().length<12} onClick={()=>{if(window.confirm('Revoke this engineering evidence revision? Historical evidence will be retained.'))void act('revoke');}}>Revoke evidence revision</Button>
+            <Button type="button" variant="outline" disabled={busy||reviewNote.trim().length<12} onClick={async()=>{if(await showConfirm({title:"Revoke engineering evidence?",description:'Historical evidence will be retained. This revision will no longer be approved.',confirmLabel:"Revoke revision",tone:'destructive'}))void act('revoke');}}>Revoke evidence revision</Button>
           </div>
         </div>}
         {data.history.length>0&&<details className="rounded-lg border p-3 text-xs"><summary className="cursor-pointer font-medium">Review history ({data.history.length} latest events)</summary><div className="mt-2 space-y-2">{data.history.map(event=><div key={event.id} className="border-t pt-2"><p className="font-medium capitalize">{event.action} · {event.actor}</p><p className="text-muted-foreground">{new Date(event.at).toLocaleString('en-GB')}</p><p className="break-words">{visualRouteLabels[event.record.route]} · {event.record.revision}</p><p className="whitespace-pre-wrap break-words">{event.record.revocationReason||event.record.reviewNote||event.record.reference}</p></div>)}</div></details>}

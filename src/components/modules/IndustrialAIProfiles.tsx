@@ -1,4 +1,5 @@
 'use client';
+import { showConfirm } from '@/components/shared/AppDialogProvider';
 import {useEffect,useState} from 'react';
 import {api} from '@/lib/api';
 import {ProviderCredentialsPanel} from './ProviderCredentialsPanel';
@@ -51,13 +52,13 @@ export function IndustrialAIProfiles({onGeminiModels}:{onGeminiModels?:(models:{
  };
  const save=async()=>{
   if(!data||!draft||busy)return;
-  if(!window.confirm('Save these specialist routes? Enabled AI operations may consume the selected provider quota or incur charges. Request caps are not monetary spending caps.'))return;
+  if(!await showConfirm({title:"Save AI specialist configuration?",description:'Enabled AI operations may consume the selected provider quota or incur charges. Request caps are not monetary spending caps.',confirmLabel:"Save configuration",tone:'warning'}))return;
   setBusy(true);setError('');setMessage('');
   try{const res=await api.post<Snapshot>(endpoint,{action:'save',revision:data.revision,profiles:draft});if(!res.success||!res.data)throw Error(res.error||'Unable to save');setData(res.data);setDraft(res.data.profiles);setDirty(false);setMessage('Specialist configuration saved. Test each enabled capability before operational use.');}catch(e){setError((e as Error).message);}finally{setBusy(false);}
  };
  const test=async(cap:Capability)=>{
   if(dirty||busy)return;
-  if(!window.confirm('Run one real provider request? This consumes the configured request quota and may incur charges. Only a synthetic test prompt will be sent.'))return;
+  if(!await showConfirm({title:"Test AI provider?",description:'This consumes the configured request quota and may incur charges. Only a synthetic test prompt will be sent.',confirmLabel:"Run test",tone:'warning'}))return;
   setBusy(true);setError('');setMessage('');
   try{const res=await api.post<{provider:string;model:string;responseTime:number;mode:string}>(endpoint,{action:'test',capability:cap,confirmUsage:true},{timeout:120000});if(!res.success||!res.data)throw Error(res.error||'Connection test failed');setMessage(capabilityLabels[cap]+': '+res.data.model+' returned '+res.data.mode+' in '+res.data.responseTime+' ms.');const refreshed=await api.get<Snapshot>(endpoint);if(refreshed.success&&refreshed.data)setData(refreshed.data);}catch(e){setError((e as Error).message);}finally{setBusy(false);}
  };

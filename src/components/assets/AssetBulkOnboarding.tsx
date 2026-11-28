@@ -1,4 +1,5 @@
 'use client';
+import { showConfirm } from '@/components/shared/AppDialogProvider';
 import {useState} from 'react';
 import {Download,Upload,FileSpreadsheet,ShieldCheck,Loader2,AlertTriangle} from 'lucide-react';
 import {toast} from 'sonner';
@@ -76,8 +77,7 @@ export function AssetBulkOnboarding({onImported}:{onImported:()=>void}){
  };
  const commit=async()=>{
   if(!payload||!validation)return;
-  if(!window.confirm('Create '+validation.counts.machines+' machine(s), '+validation.counts.parts+
-    ' hierarchy item(s), and all validated parameters, meters and visuals? This is an atomic import.'))return;
+  if(!await showConfirm({title:"Import validated machines?",description:'Create '+validation.counts.machines+' machine(s), '+validation.counts.parts+' hierarchy item(s), and all validated parameters, meters and visuals? This is an atomic import.',confirmLabel:"Import machines",tone:'warning'}))return;
   setImporting(true);setError('');
   try{
    const res=await api.post<{counts:Counts}>('/api/assets/onboard-bulk',{...payload,dryRun:false},{timeout:120000});

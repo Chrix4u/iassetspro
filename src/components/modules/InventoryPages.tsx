@@ -1,5 +1,6 @@
 'use client';
 
+import { showConfirm } from '@/components/shared/AppDialogProvider';
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
 import { useAuthStore } from '@/stores/authStore';
@@ -624,7 +625,7 @@ export function InventoryCategoriesPage() {
             <Badge variant="secondary" className="text-[10px] h-5">{cat._count?.assets ?? 0} items</Badge>
             <div className="opacity-0 group-hover:opacity-100 transition-opacity flex gap-1">
               {(hasPermission('inventory.update') || isAdmin()) && <button onClick={() => { setSelectedCat(cat); setForm({ name: cat.name, code: cat.code || '', description: cat.description || '', parentId: cat.parentId || '' }); setEditOpen(true); }} className="p-1 rounded hover:bg-muted"><Pencil className="h-3.5 w-3.5 text-muted-foreground" /></button>}
-              {(hasPermission('inventory.delete') || isAdmin()) && <button onClick={async () => { if (confirm('Delete this category?')) { const r = await api.delete(`/api/asset-categories/${cat.id}`); if (r.success) { toast.success('Category deleted'); fetchCategories(); } else toast.error(r.error || 'Failed to delete'); } }} className="p-1 rounded hover:bg-red-50"><Trash2 className="h-3.5 w-3.5 text-muted-foreground hover:text-red-500" /></button>}
+              {(hasPermission('inventory.delete') || isAdmin()) && <button onClick={async () => { if (await showConfirm({title:"Delete category?",description:'Delete this category from the inventory hierarchy?',confirmLabel:"Delete category",tone:'destructive'})) { const r = await api.delete(`/api/asset-categories/${cat.id}`); if (r.success) { toast.success('Category deleted'); fetchCategories(); } else toast.error(r.error || 'Failed to delete'); } }} className="p-1 rounded hover:bg-red-50"><Trash2 className="h-3.5 w-3.5 text-muted-foreground hover:text-red-500" /></button>}
             </div>
           </div>
           {hasChildren && isExpanded && renderTree(cat.id, depth + 1)}

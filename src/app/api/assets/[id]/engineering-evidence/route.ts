@@ -24,7 +24,7 @@ function parse(raw:string|null):Record<string,unknown>{
 }
 async function collect(tx:Client,asset:Asset){
   const [photos,models,parts,locations,points]=await Promise.all([
-    tx.componentVisual.findMany({where:{assetId:asset.id,isActive:true,visualType:'photo',sourceProvider:'uploaded'},select:{id:true,title:true,imageUrl:true,hotspotData:true,cameraData:true,updatedAt:true},orderBy:{id:'asc'},take:501}),
+    tx.componentVisual.findMany({where:{assetId:asset.id,isActive:true,visualType:{in:['photo','technical_2d']},sourceProvider:'uploaded'},select:{id:true,title:true,visualType:true,imageUrl:true,hotspotData:true,cameraData:true,updatedAt:true},orderBy:{id:'asc'},take:501}),
     tx.assetModel.findMany({where:{assetId:asset.id,isActive:true,filePath:{startsWith:'/api/smart-anatomy/models/'}},select:{id:true,name:true,filePath:true,updatedAt:true},orderBy:{id:'asc'},take:101}),
     tx.componentRegistry.findMany({where:{assetId:asset.id,lifecycleStatus:{not:'decommissioned'}},select:{id:true,parentId:true,componentCode:true,name:true,componentType:true,manufacturer:true,modelNumber:true,serialNumber:true,specification:true,lifecycleStatus:true},orderBy:{id:'asc'},take:5001}),
     tx.assetFunctionalLocationAssignment.findMany({where:{assetId:asset.id,endedAt:null},select:{functionalLocationId:true,functionalLocation:{select:{id:true,plantId:true,status:true,hierarchySystem:{select:{isActive:true,isPrimary:true}},hierarchyLevel:{select:{isActive:true,allowAssetAssignment:true}}}}},orderBy:{id:'asc'},take:101}),
@@ -36,12 +36,16 @@ async function collect(tx:Client,asset:Asset){
   const options:EvidenceOption[]=[];
   const evidence=new Map<string,unknown>();
   for(const photo of photos){
-    if(!/^\/private-component-photos\/factory-photo-[0-9a-f-]{36}\.(?:png|jpg|webp)$/i.test(photo.imageUrl))continue;
+    const drawing=photo.visualType==='technical_2d';
+    const pattern=drawing?/^\/private-component-photos\/factory-drawing-[0-9a-f-]{36}\.(?:png|jpg|webp)$/i:/^\/private-component-photos\/factory-photo-[0-9a-f-]{36}\.(?:png|jpg|webp)$/i;
+    if(!pattern.test(photo.imageUrl))continue;
+    const sourceReference=parse(photo.cameraData).sourceReference;
+    if(drawing&&(typeof sourceReference!=='string'||sourceReference.trim().length<12))continue;
     let markers:unknown;
     try{markers=JSON.parse(photo.hotspotData||'[]');}catch{continue;}
     if(!Array.isArray(markers)||!markers.length||markers.length>60||!markers.every(x=>
       x&&typeof x==='object'&&componentIds.has(x.componentId)&&typeof x.x==='number'&&x.x>=0&&x.x<=1&&typeof x.y==='number'&&x.y>=0&&x.y<=1))continue;
-    options.push({id:photo.id,title:photo.title,route:'photo-2d',description:machinePhotoViewLabel(photo.cameraData)+' · '+markers.length+' registered component marker(s)'});
+    options.push({id:photo.id,title:photo.title,route:'photo-2d',description:(drawing?'Protected 2D drawing — not an actual photograph or 3D geometry':machinePhotoViewLabel(photo.cameraData))+' · '+markers.length+' registered component marker(s)'});
     const markedComponents=new Set<string>(markers.map(marker=>marker.componentId));
     evidence.set(photo.id,{photo,linkedParts:parts.filter(part=>markedComponents.has(part.id)).map(({lifecycleStatus,...part})=>part)});
   }

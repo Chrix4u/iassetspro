@@ -100,7 +100,7 @@ async function searchSources(asset:Asset,userId:string,consent:boolean,canView:b
  if(!reserved){result.searchStatus='limited';result.note='Search limit reached: one request per minute, ten per user per day and 100 application-wide. Local sources remain available.';return result;}
  try{
   if(selected==='gemini'){
-   const grounded=await runSpecialist('research',[{role:'user',content:'Use Google Search to locate official manufacturer engineering manuals, CAD sources and parts catalogues for this public make/model query: '+query+'. Return sources only. Do not claim licensed access or exact installed-machine match.'}],{ground:true,maxTokens:1500},{userId,plantId:asset.plantId,assetId:asset.id});
+   const grounded=await runSpecialist('research',[{role:'user',content:'Use Google Search to locate official manufacturer engineering manuals, CAD sources and parts catalogues for this public make/model query: '+query+'. Return sources only. Do not claim licensed access or exact installed-machine match.'}],{ground:true,maxTokens:1500},{userId,plantId:asset.plantId,assetId:asset.id},research);
    // Grounded Google answers and suggestions are displayed together for this prompt only.
    // Never harvest their links into the acquisition register, cache, crawl or download from them.
    result.groundedAnswer={text:grounded.text,citations:grounded.grounding,searchSuggestionsHtml:grounded.searchSuggestionsHtml!};

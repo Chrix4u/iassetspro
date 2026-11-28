@@ -47,6 +47,7 @@ import {
 } from 'recharts';
 import { ChartContainer, ChartTooltip, ChartTooltipContent, ChartLegend, ChartLegendContent } from '@/components/ui/chart';
 import { EmptyState, StatusBadge, PriorityBadge, getInitials, formatDate, formatDateTime, timeAgo, LoadingSkeleton, formatCurrency } from '@/components/shared/helpers';
+import { NameplateDraftPanel } from '@/components/assets/NameplateDraftPanel';
 import { AIAssetGenerator } from '@/components/shared/AIAssetGenerator';
 import { FunctionalLocationPicker } from '@/components/assets/FunctionalLocationPicker';
 import { CommissioningParameterFields, CommissioningMeterFields, type ParameterDraft, type MeterDraft } from '@/components/assets/MachineCommissioningFields';
@@ -428,6 +429,7 @@ export function AssetsPage() {
         }
       >
           <div className="grid min-w-0 gap-4 py-2" data-testid="asset-create-form">
+            {!editId&&dialogOpen&&<NameplateDraftPanel key={form.plantId||'no-plant'} plantId={form.plantId} onApply={values=>setForm(current=>({...current,...values}))}/>}
             <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="min-w-0 space-y-1.5"><Label>Name *</Label><Input value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} /></div>
               <div className="min-w-0 space-y-1.5"><Label>Asset Tag *</Label><Input value={form.assetTag} onChange={e => setForm(f => ({ ...f, assetTag: e.target.value }))} /></div>

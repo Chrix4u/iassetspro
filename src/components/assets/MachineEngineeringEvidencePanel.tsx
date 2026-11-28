@@ -77,7 +77,7 @@ function EvidenceWorkspace({assetId,onOpenSetupTab}:{assetId:string;onOpenSetupT
             <p className="text-xs text-muted-foreground">Record the manufacturer and model to enable source search.</p>}
           <p className="text-xs text-muted-foreground">These are user-initiated public searches using manufacturer and model only, not automatic verified downloads. Confirm licensing and exact revision; do not send proprietary files or serials to public search.</p>
           <p className="text-xs font-medium">3. Register evidence under Visual Explorer</p>
-          <p className="text-xs text-muted-foreground">Upload actual photos and link component hotspots, or upload and independently commission a private 3D scan/CAD model. Keep unavailable elevations and hidden parts in the limitations. Never expose inaccessible machinery just to obtain a photograph.</p>
+          <p className="text-xs text-muted-foreground">Upload actual photos or authorized 2D drawings and link component hotspots, or upload and independently commission a private 3D scan/CAD model. Keep unavailable elevations and hidden parts in the limitations. Never expose inaccessible machinery just to obtain a photograph.</p>
           {onOpenSetupTab&&<div className="flex flex-wrap gap-2"><Button type="button" variant="outline" size="sm" onClick={()=>onOpenSetupTab('hierarchy')}>Open hierarchy</Button><Button type="button" variant="outline" size="sm" onClick={()=>onOpenSetupTab('components')}>Open components</Button><Button type="button" variant="outline" size="sm" onClick={()=>onOpenSetupTab('visual-explorer')}>Open Visual Explorer</Button></div>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -87,6 +87,7 @@ function EvidenceWorkspace({assetId,onOpenSetupTab}:{assetId:string;onOpenSetupT
         {current&&<div className="space-y-2 rounded-lg border p-3 text-xs">
           <p className="font-medium">{visualRouteLabels[current.route]}</p>
           <p className="break-words text-muted-foreground">Revision: {current.revision}</p>
+          <div className="space-y-1"><strong>Selected evidence records</strong>{current.evidenceIds.map(id=>{const option=data.options.find(x=>x.id===id);return <p className="break-words" key={id}>{option?.title||'Evidence unavailable or changed'} · {id}</p>;})}</div>
           <p className="break-words">Witnessed scope: {current.scopes.map(s=>evidenceScopeLabels[s]).join(' · ')}</p>
           <p className="whitespace-pre-wrap break-words"><strong>Evidence reference:</strong> {current.reference}</p>
           <p className="whitespace-pre-wrap break-words"><strong>Limitations:</strong> {current.limitations}</p>
@@ -103,7 +104,7 @@ function EvidenceWorkspace({assetId,onOpenSetupTab}:{assetId:string;onOpenSetupT
           </div>
           <div className="space-y-2">
             <p className="text-xs font-medium">Select registered evidence</p>
-            {!choices.length&&<p className="text-xs text-muted-foreground">No eligible evidence for this route yet. Upload a protected photo with component markers, or commission an approved matching 3D revision first. You can still register the machine and perform applicable maintenance.</p>}
+            {!choices.length&&<p className="text-xs text-muted-foreground">No eligible evidence for this route yet. Upload a protected photo or authorized 2D drawing with component markers, or commission an approved matching 3D revision first. You can still register the machine and perform applicable maintenance.</p>}
             {choices.map(option=><label key={option.id} className="flex items-start gap-2 rounded border p-2 text-xs">
               <Checkbox checked={selected.includes(option.id)} onCheckedChange={checked=>setSelected(old=>checked===true?(route==='photo-2d'?[...new Set([...old,option.id])].slice(0,12):[option.id]):old.filter(id=>id!==option.id))}/>
               <span className="min-w-0 break-words"><span className="font-medium">{option.title}</span><span className="block text-muted-foreground">{option.description}</span></span>

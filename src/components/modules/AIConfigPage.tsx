@@ -20,6 +20,7 @@ import {
   RadioGroupItem,
 } from '@/components/ui/radio-group';
 import {
+  type LucideIcon,
   BrainCircuit,
   Save,
   Loader2,
@@ -60,7 +61,7 @@ interface ProviderOption {
   id: ProviderType;
   label: string;
   description: string;
-  icon: React.ElementType;
+  icon: LucideIcon;
   color: string;
   bgColor: string;
   docsUrl?: string;

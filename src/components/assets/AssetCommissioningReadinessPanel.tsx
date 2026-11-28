@@ -19,7 +19,7 @@ type MachineReadinessResponse = {
   note:string;
 };
 
-export function AssetCommissioningReadinessPanel({assetId}: {assetId:string}) {
+export function AssetCommissioningReadinessPanel({assetId,onOpenSetupTab}: {assetId:string;onOpenSetupTab?:(tab:'hierarchy'|'components'|'visual-explorer')=>void}) {
   const [version,setVersion]=useState(0);
   const [data,setData]=useState<MachineReadinessResponse|null>(null);
   const [loading,setLoading]=useState(true);
@@ -110,7 +110,7 @@ export function AssetCommissioningReadinessPanel({assetId}: {assetId:string}) {
         )}
       </CardContent>
     </Card>
-    <MachineEngineeringEvidencePanel assetId={assetId}/>
+    <MachineEngineeringEvidencePanel assetId={assetId} onOpenSetupTab={onOpenSetupTab}/>
     </div>
   );
 }

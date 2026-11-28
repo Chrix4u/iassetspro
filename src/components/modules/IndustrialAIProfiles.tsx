@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useState} from 'react';
 import {api} from '@/lib/api';
+import {ProviderCredentialsPanel} from './ProviderCredentialsPanel';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Label} from '@/components/ui/label';
@@ -17,6 +18,8 @@ export function IndustrialAIProfiles(){
  const [message,setMessage]=useState('');
  const [error,setError]=useState('');
  const [dirty,setDirty]=useState(false);
+ const [discovered,setDiscovered]=useState<{id:string;name:string}[]>([]);
+ const refreshCredentials=async()=>{try{const res=await api.get<Snapshot>(endpoint);if(res.success&&res.data)setData(old=>old?{...old,credentials:res.data!.credentials}:old);}catch{}};
  const load=async()=>{setBusy(true);setError('');try{const res=await api.get<Snapshot>(endpoint);if(!res.success||!res.data)throw Error(res.error||'Unable to load specialist configuration');setData(res.data);setDraft(res.data.profiles);setDirty(false);}catch(e){setError((e as Error).message);}finally{setBusy(false);}};
  useEffect(()=>{void load();},[]);
  const update=(cap:Capability,change:Partial<SpecialistProfile>)=>{
@@ -31,6 +34,17 @@ export function IndustrialAIProfiles(){
   next.fallback={...draft.fallback,provider:'zai-api',model:'glm-5.3'};
   setDraft(next);setDirty(true);
   setMessage('Recommended choices staged only. Saving enables these routes; ensure credentials and provider usage authorization first.');
+ };
+ const stageFree=()=>{
+  if(!draft)return;
+  const model=discovered.find(m=>m.id==='gemini-3.5-flash-lite')?.id||discovered.find(m=>m.id.includes('flash-lite')&&!m.id.includes('image'))?.id||'gemini-3.5-flash-lite';
+  const next={...draft};
+  for(const cap of ['intelligence','vision','documents'] as const)next[cap]={provider:'gemini',model,dailyLimit:20,monthlyLimit:300};
+  next.research={...draft.research,provider:'disabled',model:''};
+  next.image={...draft.image,provider:'disabled',model:''};
+  next.economyImage={...draft.economyImage,provider:'disabled',model:''};
+  next.fallback={...draft.fallback,provider:'disabled',model:''};
+  setDraft(next);setDirty(true);setMessage('Free-tier-oriented text/vision/PDF choices staged; paid illustration and grounded search disabled. Confirm actual Google quota and model access before saving.');
  };
  const save=async()=>{
   if(!data||!draft||busy)return;
@@ -47,14 +61,15 @@ export function IndustrialAIProfiles(){
  return <Card className="mb-6 max-w-[1200px]" data-testid="industrial-ai-specialist-profiles">
   <CardHeader><CardTitle className="text-base">Industrial AI specialist configuration</CardTitle><p className="text-sm text-muted-foreground">Independent models for reasoning, machine vision, research, manuals and premium/economical illustrations. Existing provider settings remain available through Legacy mode.</p></CardHeader>
   <CardContent className="space-y-4">
+   <ProviderCredentialsPanel onChanged={()=>void refreshCredentials()} onModels={setDiscovered}/>
    {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
    {message&&<p role="status" className="text-sm text-muted-foreground">{message}</p>}
    {!draft||!data?<p className="text-sm text-muted-foreground">Loading specialist settings…</p>:<>
-    <div className="flex flex-wrap gap-2"><Button size="sm" type="button" variant="outline" onClick={recommended} disabled={busy}>Stage recommended Gemini configuration</Button><Button size="sm" type="button" variant="outline" onClick={()=>void load()} disabled={busy}>Reload</Button></div>
-    <p className="text-xs text-muted-foreground">Credentials are isolated by vendor. Set the indicated server environment variable through the authorized operator, or use the same vendor's existing saved key. Keys are never returned in this workspace. No new vendor is activated by staging.</p>
+    <div className="flex flex-wrap gap-2"><Button size="sm" type="button" variant="outline" onClick={recommended} disabled={busy}>Stage recommended Gemini configuration</Button><Button type="button" size="sm" variant="outline" disabled={busy} onClick={stageFree}>Stage free-tier Gemini setup</Button><Button size="sm" type="button" variant="outline" onClick={()=>void load()} disabled={busy}>Reload</Button></div>
+    <p className="text-xs text-muted-foreground">Credentials are isolated by vendor. Save independent keys above, or use an existing same-provider key. Keys are never returned. Staging does not activate a vendor.</p>
     <div className="grid gap-3 xl:grid-cols-2">
      {capabilities.map(cap=>{
-      const p=draft[cap],available=!!data.credentials[p.provider],usage=data.usage.find(u=>u.cap===cap),models=suggestedModels[p.provider]?.[cap]||[];
+      const p=draft[cap],available=!!data.credentials[p.provider],usage=data.usage.find(u=>u.cap===cap),models=[...new Set([...(suggestedModels[p.provider]?.[cap]||[]),...(p.provider==='gemini'?discovered.filter(m=>cap==='image'||cap==='economyImage'?/image|banana/.test(m.id):!/image|banana/.test(m.id)).map(m=>m.id):[])])].slice(0,12);
       return <div key={cap} className="min-w-0 space-y-3 rounded-lg border p-3">
        <div className="flex flex-wrap items-center justify-between gap-2"><strong className="text-sm">{capabilityLabels[cap]}</strong><Badge variant="outline">{p.provider==='legacy'?'Existing configuration':p.provider==='disabled'?'Disabled':available?'Credential configured':'Credential missing'}</Badge></div>
        <div className="space-y-1"><Label htmlFor={'ai-provider-'+cap}>Provider</Label><Select value={p.provider} onValueChange={value=>{const provider=value as SpecialistProvider;update(cap,{provider,model:suggestedModels[provider]?.[cap]?.[0]||''});}}><SelectTrigger id={'ai-provider-'+cap}><SelectValue/></SelectTrigger><SelectContent>{capabilityProviders[cap].map(provider=><SelectItem key={provider} value={provider}>{provider}</SelectItem>)}</SelectContent></Select></div>

@@ -54,7 +54,7 @@ export async function POST(req:NextRequest){
    if(cap==='research')return fail('Test grounded research from the engineering source workspace so required search suggestions and citations are displayed',400);
    await reserveSpecialist(cap,profile,{userId:session.userId});
    const started=Date.now();
-   const result=await callSpecialist(profile,key,[{role:'user',content:image?'One simple blue circle on a white background. No confidential content.':cap==='research'?'Use Google Search to locate the official SKF website and provide a source.':'Reply with OK.'}],{image,ground:cap==='research',resolution:'1K',maxTokens:128});
+   const result=await callSpecialist(profile,key,[{role:'user',content:image?'One simple blue circle on a white background. No confidential content.':'Reply with OK.'}],{image,resolution:'1K',maxTokens:128});
    return ok({provider:result.provider,model:result.model,responseTime:Date.now()-started,receivedImage:!!result.image,groundedSources:result.grounding.length,mode:cap==='vision'||cap==='documents'?'text connectivity only; test actual input in machine workspace':'requested capability output'});
   }
   return fail('Unknown action',400);

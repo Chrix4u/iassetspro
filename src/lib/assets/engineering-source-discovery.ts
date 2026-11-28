@@ -17,11 +17,12 @@ export function safeSourceUrl(raw:unknown):URL|null{
  if(typeof raw!=='string'||raw.length>2048)return null;
  try{
   const u=new URL(raw);
-  if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||!/^([a-z0-9-]+\.)+[a-z]{2,63}$/i.test(u.hostname)||u.hostname.endsWith('.local')||u.hostname.endsWith('.internal'))return null;
+  if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||u.search||!/^([a-z0-9-]+\.)+[a-z]{2,63}$/i.test(u.hostname)||u.hostname.endsWith('.local')||u.hostname.endsWith('.internal'))return null;
   return u;
  }catch{return null;}
 }
 export function sourceExtension(name:string):SourceExtension|null{
+ if(!name.includes('.'))return null;
  const extension=name.split('.').at(-1)?.toLowerCase();
  return (SOURCE_EXTENSIONS as readonly string[]).includes(extension||'')?extension as SourceExtension:null;
 }

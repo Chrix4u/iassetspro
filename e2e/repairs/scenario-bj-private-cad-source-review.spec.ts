@@ -119,6 +119,27 @@ test('UAT: private CAD original-source digest, exact mesh binding, independent a
   const viewerStatus=await request.get(endpoint+'/status',{headers:v});
   expect(viewerStatus.status()).toBe(200);
   expect((await viewerStatus.json()).data).toMatchObject({status:'approved',sourceEvidence:null});
+  // The new guided review must recognize approved OEM evidence, but never
+  // mistake its source digest or illustrative bytes for physical authenticity.
+  const engineering='/api/assets/'+assetId+'/engineering-evidence';
+  const engineeringRead=await request.get(engineering,{headers:a});
+  expect(engineeringRead.status(),await engineeringRead.text()).toBe(200);
+  const initial=(await engineeringRead.json()).data;
+  expect(initial.options).toEqual([expect.objectContaining({id:model.id,route:'oem-cad'})]);
+  const submitted=await request.post(engineering,{headers:a,data:{
+    action:'submit',expectedEventId:initial.latestEventId,route:'oem-cad',evidenceIds:[model.id],
+    scopes:['identity','visuals'],reference:'Synthetic CAD transport test only; no authentic manufacturer or physical witness evidence.',
+    limitations:'Illustrative mesh only; concealed equipment and physical authenticity not accepted.',
+  }});
+  expect(submitted.status(),await submitted.text()).toBe(201);
+  const pending=(await (await request.get(engineering,{headers:b})).json()).data;
+  expect(pending.canReview).toBe(true);
+  const approvedEvidence=await request.post(engineering,{headers:b,data:{
+    action:'approve',expectedEventId:pending.latestEventId,attested:true,
+    note:'Independent synthetic CI workflow check; no actual OEM source certification.',
+  }});
+  expect(approvedEvidence.status(),await approvedEvidence.text()).toBe(200);
+  expect((await (await request.get(engineering,{headers:b})).json()).data.status).toBe('approved');
   // Successful independent review and digest matching are not authenticity.
   const ready=await request.get('/api/assets/'+assetId+'/commissioning-readiness',{headers:p});
   expect(ready.status(),await ready.text()).toBe(200);
@@ -135,6 +156,9 @@ test('UAT: private CAD original-source digest, exact mesh binding, independent a
   expect((await verify(b,original)).status()).toBe(409);
   const retiredState=await request.get(endpoint+'/status',{headers:b});
   expect((await retiredState.json()).data).toMatchObject({status:'withdrawn',withdrawn:true,isActive:false});
+  const staleEvidence=(await (await request.get(engineering,{headers:b})).json()).data;
+  expect(staleEvidence.status).toBe('stale');
+  expect(staleEvidence.options).toEqual([]);
   // Historical source bytes remain available to authorized engineers.
   const retained=await request.get(model.filePath,{headers:b});
   expect(retained.status()).toBe(200);

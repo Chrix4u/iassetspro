@@ -1,6 +1,7 @@
 import {NextRequest,NextResponse} from 'next/server';
 import {mkdir,writeFile,unlink,lstat,chmod} from 'node:fs/promises';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
+import {readBoundedMultipart,MultipartUploadError} from '@/lib/smart-anatomy/limited-multipart';
 import {db} from '@/lib/db';
 import {privateComponentPhotoRoot} from '@/lib/component-private-photos';
 import {isMachinePhotoViewpoint} from '@/lib/machine-photo-views';
@@ -21,10 +22,15 @@ export async function POST(request:NextRequest){
  if(!isAdmin(session)&&!hasPermission(session,'digital_twin.manage')&&!hasPermission(session,'assets.hierarchy'))
    return NextResponse.json({success:false,error:'Machine photo upload permission required'},{status:403});
  try{
-  const form=await request.formData();
+  const form=await readBoundedMultipart(request,MAX_PHOTO_BYTES+1024*1024);
+  const visualType=String(form.get('visualType')||'photo');
+  if(!['photo','technical_2d'].includes(visualType))return NextResponse.json({success:false,error:'Choose actual photograph or authorized 2D drawing'},{status:400});
+  const drawing=visualType==='technical_2d';
+  const sourceReference=String(form.get('sourceReference')||'').trim();
+  if(drawing&&(sourceReference.length<12||sourceReference.length>1000))return NextResponse.json({success:false,error:'Document the drawing owner, revision and authorization (12–1000 characters)'},{status:400});
   const assetId=String(form.get('assetId')||'').trim();
   const componentId=String(form.get('componentId')||'').trim()||null;
-  const title=String(form.get('title')||'').trim().slice(0,160)||'Factory reference photograph';
+  const title=String(form.get('title')||'').trim().slice(0,160)||(drawing?'Authorized engineering drawing':'Factory reference photograph');
   const viewpoint=String(form.get('viewpoint')||'other').trim();
   if(!isMachinePhotoViewpoint(viewpoint))
     return NextResponse.json({success:false,error:'Choose a valid machine photo elevation'},{status:400});
@@ -47,7 +53,7 @@ export async function POST(request:NextRequest){
       return NextResponse.json({success:false,error:'Photo assembly is not part of this machine'},{status:400});
   }
   const folder=privateComponentPhotoRoot();
-  const filename='factory-photo-'+randomUUID()+'.'+format.extension;
+  const filename=(drawing?'factory-drawing-':'factory-photo-')+randomUUID()+'.'+format.extension;
   const fullPath=folder+'/'+filename;
   // The persistent photo directory must never expose customer machine images
   // to other local users; do not follow a symlinked storage root.
@@ -59,24 +65,27 @@ export async function POST(request:NextRequest){
   await writeFile(fullPath,data,{flag:'wx',mode:0o600});
   try {
     const visual=await db.$transaction(async tx=>{
+      await tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))','iassetspro:component-visual-primary:'+asset.id+':'+(componentId||'machine')+':'+visualType);
       await tx.componentVisual.updateMany({
-        where:{assetId:asset.id,componentId,visualType:'photo',isPrimary:true},
+        where:{assetId:asset.id,componentId,visualType,isPrimary:true},
         data:{isPrimary:false},
       });
       const created=await tx.componentVisual.create({data:{
-        assetId:asset.id,componentId,visualType:'photo',title,
+        assetId:asset.id,componentId,visualType,title,
         imageUrl:'/private-component-photos/'+filename,
-        sourceProvider:'uploaded',cameraData:JSON.stringify({viewpoint}),
+        sourceProvider:'uploaded',cameraData:JSON.stringify(drawing?{sourceReference,evidenceKind:'authorized-2d-drawing'}:{viewpoint}),
+        ...(drawing?{description:sourceReference}:{}),
         isPrimary:true,createdById:session.userId,
       }});
       await tx.auditLog.create({data:{userId:session.userId,action:'create',
         entityType:'component_visual',entityId:created.id,plantId:asset.plantId,
-        newValues:JSON.stringify({assetId,componentId,visualType:'photo',source:'customer_uploaded_photo',sizeBytes:data.length})}});
+        newValues:JSON.stringify({assetId,componentId,visualType,source:drawing?'customer_uploaded_2d_drawing':'customer_uploaded_photo',sizeBytes:data.length,sha256:createHash('sha256').update(data).digest('hex'),...(drawing?{sourceReference}:{})})}});
       return created;
     },{timeout:15000});
     return NextResponse.json({success:true,data:visual},{status:201});
   } catch(error){await unlink(fullPath).catch(()=>{});throw error;}
  }catch(error){
+  if(error instanceof MultipartUploadError)return NextResponse.json({success:false,error:error.status===413?'Image upload exceeds 10 MB plus form allowance':'Invalid image multipart upload'},{status:error.status});
   const message=error instanceof Error?error.message:'Photo upload failed';
   return NextResponse.json({success:false,error:message},{status:500});
  }

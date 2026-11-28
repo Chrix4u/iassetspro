@@ -72,7 +72,7 @@ export function AssetCommissioningReadinessPanel({assetId}: {assetId:string}) {
           <>
             <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3 text-xs">
               <span className="font-medium">
-                {data.configuredCount} of {data.totalChecks} configuration checks complete
+                {data.configuredCount} of {data.totalChecks} full configuration checks complete
               </span>
               <Badge variant="outline" className="max-w-full whitespace-normal text-left text-[11px]">
                 {data.softwarePreflightComplete?'Software configuration checked':'Setup/review still required for full preflight'}
@@ -92,7 +92,7 @@ export function AssetCommissioningReadinessPanel({assetId}: {assetId:string}) {
                         </span>
                       </div>
                       <Badge variant="outline" className="shrink-0 text-[10px]">
-                        {item.state==='configured'?'Configured':
+                        {item.state==='configured'?'Configured':item.key==='cad'?'Optional visual upgrade':
                           item.state==='review'?'Review required':'Needs setup'}
                       </Badge>
                     </div>
@@ -104,7 +104,7 @@ export function AssetCommissioningReadinessPanel({assetId}: {assetId:string}) {
               })}
             </div>
             <p className="border-t pt-3 text-[11px] leading-relaxed text-muted-foreground">
-              {data.note} A software checklist cannot certify the physical machine or replace a witnessed acceptance test.
+              {data.note} CAD and unavailable photo elevations do not prevent ordinary asset registration or applicable maintenance. Document alternative evidence and inaccessible views in the engineering review below. A software checklist cannot certify the physical machine or replace a witnessed acceptance test.
             </p>
           </>
         )}

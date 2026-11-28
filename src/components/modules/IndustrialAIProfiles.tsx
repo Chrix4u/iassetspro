@@ -11,7 +11,7 @@ import {Select,SelectContent,SelectItem,SelectTrigger,SelectValue} from '@/compo
 import {capabilities,capabilityLabels,capabilityProviders,credentialNames,suggestedModels,type SpecialistProfiles,type SpecialistProfile,type SpecialistProvider,type Capability} from '@/lib/ai/industrial-profiles';
 type Snapshot={profiles:SpecialistProfiles;credentials:Record<string,boolean>;revision:string|null;usage:{cap:Capability;daily:number;monthly:number}[]};
 const endpoint='/api/ai/config/specialists';
-export function IndustrialAIProfiles(){
+export function IndustrialAIProfiles({onGeminiModels}:{onGeminiModels?:(models:{id:string;name:string}[])=>void}){
  const [data,setData]=useState<Snapshot|null>(null);
  const [draft,setDraft]=useState<SpecialistProfiles|null>(null);
  const [busy,setBusy]=useState(false);
@@ -37,7 +37,10 @@ export function IndustrialAIProfiles(){
  };
  const stageFree=()=>{
   if(!draft)return;
-  const model=discovered.find(m=>m.id==='gemini-3.5-flash-lite')?.id||discovered.find(m=>m.id.includes('flash-lite')&&!m.id.includes('image'))?.id||'gemini-3.5-flash-lite';
+  const usable=discovered.filter(m=>/^gemini-/.test(m.id)&&/flash/.test(m.id)&&!/(image|banana|audio|tts|live|robotics|preview)/i.test(m.id));
+  const model=usable.find(m=>m.id==='gemini-2.5-flash-lite')?.id||usable.find(m=>m.id==='gemini-2.5-flash')?.id||usable.find(m=>/flash-lite/.test(m.id))?.id||usable[0]?.id;
+  if(!model){setError('First save your Google key and click Check Gemini key & list models. Select an available model manually if no stable Flash model is listed.');return;}
+  setError('');
   const next={...draft};
   for(const cap of ['intelligence','vision','documents'] as const)next[cap]={provider:'gemini',model,dailyLimit:20,monthlyLimit:300};
   next.research={...draft.research,provider:'disabled',model:''};
@@ -61,7 +64,7 @@ export function IndustrialAIProfiles(){
  return <Card className="mb-6 max-w-[1200px]" data-testid="industrial-ai-specialist-profiles">
   <CardHeader><CardTitle className="text-base">Industrial AI specialist configuration</CardTitle><p className="text-sm text-muted-foreground">Independent models for reasoning, machine vision, research, manuals and premium/economical illustrations. Existing provider settings remain available through Legacy mode.</p></CardHeader>
   <CardContent className="space-y-4">
-   <ProviderCredentialsPanel onChanged={()=>void refreshCredentials()} onModels={setDiscovered}/>
+   <ProviderCredentialsPanel onChanged={()=>void refreshCredentials()} onModels={models=>{setDiscovered(models);onGeminiModels?.(models);}}/>
    {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
    {message&&<p role="status" className="text-sm text-muted-foreground">{message}</p>}
    {!draft||!data?<p className="text-sm text-muted-foreground">Loading specialist settings…</p>:<>
@@ -69,12 +72,12 @@ export function IndustrialAIProfiles(){
     <p className="text-xs text-muted-foreground">Credentials are isolated by vendor. Save independent keys above, or use an existing same-provider key. Keys are never returned. Staging does not activate a vendor.</p>
     <div className="grid gap-3 xl:grid-cols-2">
      {capabilities.map(cap=>{
-      const p=draft[cap],available=!!data.credentials[p.provider],usage=data.usage.find(u=>u.cap===cap),models=[...new Set([...(suggestedModels[p.provider]?.[cap]||[]),...(p.provider==='gemini'?discovered.filter(m=>cap==='image'||cap==='economyImage'?/image|banana/.test(m.id):!/image|banana/.test(m.id)).map(m=>m.id):[])])].slice(0,12);
+      const p=draft[cap],available=!!data.credentials[p.provider],usage=data.usage.find(u=>u.cap===cap),models=p.provider==='gemini'&&discovered.length?discovered.filter(m=>cap==='image'||cap==='economyImage'?/image|banana/.test(m.id):!/(image|banana|audio|tts|live|robotics)/i.test(m.id)).map(m=>m.id):(suggestedModels[p.provider]?.[cap]||[]);
       return <div key={cap} className="min-w-0 space-y-3 rounded-lg border p-3">
        <div className="flex flex-wrap items-center justify-between gap-2"><strong className="text-sm">{capabilityLabels[cap]}</strong><Badge variant="outline">{p.provider==='legacy'?'Existing configuration':p.provider==='disabled'?'Disabled':available?'Credential configured':'Credential missing'}</Badge></div>
        <div className="space-y-1"><Label htmlFor={'ai-provider-'+cap}>Provider</Label><Select value={p.provider} onValueChange={value=>{const provider=value as SpecialistProvider;update(cap,{provider,model:suggestedModels[provider]?.[cap]?.[0]||''});}}><SelectTrigger id={'ai-provider-'+cap}><SelectValue/></SelectTrigger><SelectContent>{capabilityProviders[cap].map(provider=><SelectItem key={provider} value={provider}>{provider}</SelectItem>)}</SelectContent></Select></div>
        {!['disabled','legacy'].includes(p.provider)&&<>
-        <div className="space-y-1"><Label htmlFor={'ai-model-'+cap}>Model ID</Label><Input id={'ai-model-'+cap} value={p.model} onChange={e=>update(cap,{model:e.target.value})} maxLength={120}/>{models.length>0&&<div className="flex flex-wrap gap-1">{models.map(model=><Button key={model} type="button" size="sm" variant={p.model===model?'secondary':'outline'} className="h-auto max-w-full whitespace-normal break-all py-1 text-xs" onClick={()=>update(cap,{model})}>{model}</Button>)}</div>}</div>
+        <div className="space-y-1"><Label htmlFor={'ai-model-'+cap}>Model ID</Label><Input id={'ai-model-'+cap} value={p.model} onChange={e=>update(cap,{model:e.target.value})} maxLength={120}/>{p.provider==='gemini'&&<p className="text-xs text-muted-foreground">{discovered.length?'Account-listed models; check quota and capability before use.':'Example model IDs only. Check Gemini key & list models for your actual catalogue.'}</p>}{models.length>0&&<div className="flex max-h-48 flex-wrap gap-1 overflow-y-auto">{models.map(model=><Button key={model} type="button" size="sm" variant={p.model===model?'secondary':'outline'} className="h-auto max-w-full whitespace-normal break-all py-1 text-xs" onClick={()=>update(cap,{model})}>{model}</Button>)}</div>}</div>
         <p className="break-all text-xs text-muted-foreground">{credentialNames[p.provider]}</p>{cap==='research'&&<p className="text-xs text-muted-foreground">Test research in the machine engineering-source workspace.</p>}
         <div className="grid grid-cols-2 gap-2"><div className="space-y-1"><Label htmlFor={'ai-daily-'+cap}>Daily requests</Label><Input id={'ai-daily-'+cap} type="number" min={1} max={500} value={p.dailyLimit} onChange={e=>update(cap,{dailyLimit:Number(e.target.value)})}/></div><div className="space-y-1"><Label htmlFor={'ai-monthly-'+cap}>Monthly requests</Label><Input id={'ai-monthly-'+cap} type="number" min={1} max={5000} value={p.monthlyLimit} onChange={e=>update(cap,{monthlyLimit:Number(e.target.value)})}/></div></div>
         <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs text-muted-foreground">{usage?.daily||0}/{p.dailyLimit} today · {usage?.monthly||0}/{p.monthlyLimit} this month</span><Button type="button" size="sm" variant="outline" disabled={busy||dirty||!available||cap==='research'} onClick={()=>void test(cap)}>Test saved capability</Button></div>

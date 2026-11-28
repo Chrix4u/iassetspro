@@ -2,6 +2,7 @@
 
 import {useEffect,useState} from 'react';
 import {api} from '@/lib/api';
+import {IndustrialAnalysisPanel} from './IndustrialAnalysisPanel';
 import {EngineeringSourceWorkspace} from './EngineeringSourceWorkspace';
 import {useAuthStore} from '@/stores/authStore';
 import {Button} from '@/components/ui/button';
@@ -77,6 +78,7 @@ function EvidenceWorkspace({assetId,onOpenSetupTab}:{assetId:string;onOpenSetupT
           {search.length?<div className="flex flex-wrap gap-2">{search.map(link=><a key={link.label} href={link.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded border px-2 py-1.5 text-xs hover:bg-muted"><ExternalLink className="h-3 w-3"/>{link.label}</a>)}</div>:
             <p className="text-xs text-muted-foreground">Record the manufacturer and model to enable source search.</p>}
           <p className="text-xs text-muted-foreground">These manual supplier-search links remain available if live discovery fails. Confirm licensing and exact revision; do not send proprietary files or serials to public search.</p>
+          <IndustrialAnalysisPanel key={'analysis-'+assetId} assetId={assetId}/>
           <EngineeringSourceWorkspace key={assetId} assetId={assetId}/>
           <p className="text-xs font-medium">3. Register evidence under Visual Explorer</p>
           <p className="text-xs text-muted-foreground">Upload actual photos or authorized 2D drawings and link component hotspots, or upload and independently commission a private 3D scan/CAD model. Keep unavailable elevations and hidden parts in the limitations. Never expose inaccessible machinery just to obtain a photograph.</p>

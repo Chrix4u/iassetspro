@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSession } from '@/lib/auth';
+import { getSession,isAdmin,hasPermission } from '@/lib/auth';
 import { createLogger } from '@/lib/logger';
 import { db } from '@/lib/db';
 
@@ -21,6 +21,7 @@ export async function POST(request: NextRequest) {
     const session = getSession(request);
     if (!session) return NextResponse.json({ success: false, error: 'Not authenticated' }, { status: 401 });
 
+    if(!isAdmin(session)&&!hasPermission(session,'system_settings.update'))return NextResponse.json({success:false,error:'Settings update access required'},{status:403});
     const body = await request.json().catch(() => ({}));
     const provider = String(body.provider || '');
     if (!['zai-api', 'openai'].includes(provider)) {

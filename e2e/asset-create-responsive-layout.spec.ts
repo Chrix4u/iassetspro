@@ -34,6 +34,13 @@ test('isolated UAT: machine creation form opens wider and aligns fields on deskt
   await expect(form).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole('heading', { name: 'Create Asset' })).toBeVisible();
 
+  await expect(form.getByLabel('Name *',{exact:true})).toBeVisible();
+  await expect(form.getByLabel('Asset Tag *',{exact:true})).toBeVisible();
+  const nameplate=form.getByTestId('nameplate-draft-panel');
+  await nameplate.locator('summary').click();
+  await expect(nameplate.getByLabel('Machine photograph (8 MB maximum)')).toBeVisible();
+  await expect(nameplate.getByRole('button',{name:'Read nameplate'})).toBeDisabled();
+
   // Add a real blank meter row so the long "Observed initial reading" label
   // is present; this test never submits or changes the database.
   await form.getByRole('button', { name: 'Add meter' }).click();
@@ -70,9 +77,8 @@ test('isolated UAT: machine creation form opens wider and aligns fields on deskt
     // different animation frames and report a false vertical mismatch.
     // The geometry threshold remains strict (3px); poll until layout settles.
     await expect.poll(async () => form.evaluate((node, width) => {
-      const inputs = node.querySelectorAll('input');
-      const name = inputs[0]?.getBoundingClientRect();
-      const tag = inputs[1]?.getBoundingClientRect();
+      const name = node.querySelector('#asset-form-name')?.getBoundingClientRect();
+      const tag = node.querySelector('#asset-form-assetTag')?.getBoundingClientRect();
       if (!name || !tag) return false;
       return width === 390
         ? tag.y > name.y + 8

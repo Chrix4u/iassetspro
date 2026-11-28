@@ -17,6 +17,7 @@
 // ============================================================================
 
 import { db } from '@/lib/db';
+import {getSpecialistConfig,runSpecialist,type InlineSource} from '@/lib/ai/industrial-client';
 import { createLogger } from '@/lib/logger';
 
 const logger = createLogger('lib:ai-client');
@@ -78,6 +79,11 @@ interface ChatCompletionResponse {
 interface ImageGenerationOptions {
   prompt: string;
   size?: string;
+  resolution?: '1K'|'2K'|'4K';
+  aspectRatio?: '1:1'|'4:3'|'16:9';
+  reference?: InlineSource;
+  economy?: boolean;
+  actor?: {userId:string;plantId?:string|null;assetId?:string};
 }
 
 interface ImageGenerationResponse {
@@ -85,7 +91,10 @@ interface ImageGenerationResponse {
     base64?: string;
     url?: string;
     revised_prompt?: string;
+    mimeType?: string;
   }>;
+  provider?: string;
+  model?: string;
 }
 
 // ============================================================================
@@ -324,6 +333,11 @@ async function callZaiSdk(options: ChatCompletionOptions): Promise<ChatCompletio
 export async function aiChatCompletion(
   options: ChatCompletionOptions,
 ): Promise<ChatCompletionResponse> {
+  const {profiles}=await getSpecialistConfig();
+  if(profiles.intelligence.provider!=='legacy'){
+    const result=await runSpecialist('intelligence',options.messages,{maxTokens:options.max_tokens,temperature:options.temperature});
+    return {model:result.model,choices:[{message:{role:'assistant',content:result.text}}]};
+  }
   const config = await getActiveConfig();
 
   // No config saved → try Z.ai SDK
@@ -404,6 +418,13 @@ export async function aiChatCompletion(
 export async function aiImageGeneration(
   options: ImageGenerationOptions,
 ): Promise<ImageGenerationResponse> {
+  const {profiles}=await getSpecialistConfig();
+  const capability=options.economy?'economyImage':'image';
+  if(profiles[capability].provider!=='legacy'){
+    const result=await runSpecialist(capability,[{role:'user',content:options.prompt}],{image:true,resolution:options.resolution,aspectRatio:options.aspectRatio,source:options.reference},options.actor);
+    return {provider:result.provider,model:result.model,data:result.image?[result.image]:[]};
+  }
+  if(options.reference||options.resolution&&options.resolution!=='1K')throw new Error('Configure a native Gemini specialist for reference images or higher resolutions');
   const config = await getActiveConfig();
 
   // Image generation must use an explicitly configured provider in production.

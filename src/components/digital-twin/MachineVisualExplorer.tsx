@@ -523,6 +523,9 @@ export function MachineVisualExplorer({
   const [photoFile,setPhotoFile]=useState<File|null>(null);
   const [photoViewpoint,setPhotoViewpoint]=useState<MachinePhotoViewpoint>('front');
   const [selectedPhotoId,setSelectedPhotoId]=useState<string|null>(null);
+  const [selectedDrawingId,setSelectedDrawingId]=useState<string|null>(null);
+  const [drawingFile,setDrawingFile]=useState<File|null>(null);
+  const [drawingReference,setDrawingReference]=useState('');
   const [privatePhoto,setPrivatePhoto]=useState<{id:string;url:string}|null>(null);
   const [photoSaving,setPhotoSaving]=useState(false);
   const [markerEditing,setMarkerEditing]=useState(false);
@@ -983,16 +986,22 @@ export function MachineVisualExplorer({
     if(selectedPhotos.length||!selectedId)return selectedPhotos;
     return visuals.filter(v=>v.visualType==='photo'&&!v.componentId&&v.assetId===asset.id);
   },[visuals,selectedId,asset.id]);
+  const drawingOptions=useMemo(()=>{
+    const registered=visuals.filter(v=>v.visualType==='technical_2d'&&v.sourceProvider==='uploaded'&&v.assetId===asset.id);
+    const exact=registered.filter(v=>selectedId?v.componentId===selectedId:!v.componentId);
+    return exact.length||!selectedId?exact:registered.filter(v=>!v.componentId);
+  },[visuals,selectedId,asset.id]);
   const currentVisual = useMemo(() => {
     if(mode==='photo'){
       // Explicit elevation selection never crosses machines or part scope.
       return photoOptions.find(v=>v.id===selectedPhotoId)
         ||photoOptions.find(v=>v.isPrimary)||photoOptions[0]||null;
     }
+    if(mode==='technical2d'&&drawingOptions.length)return drawingOptions.find(v=>v.id===selectedDrawingId)||drawingOptions.find(v=>v.isPrimary)||drawingOptions[0];
     const target=visuals.filter(v=>v.visualType===desiredType&&
       (selectedId?v.componentId===selectedId:!v.componentId&&v.assetId===asset.id));
     return target.find(v=>v.isPrimary)||target[0]||null;
-  },[visuals,desiredType,selectedId,asset.id,mode,photoOptions,selectedPhotoId]);
+  },[visuals,desiredType,selectedId,asset.id,mode,photoOptions,selectedPhotoId,drawingOptions,selectedDrawingId]);
 
   const fallbackImage = mode === 'photo' || (!selectedId && mode === 'realistic') ? asset.imageUrl || null : null;
   // Real factory photo bytes are plant-scoped and require an authenticated API fetch.
@@ -1016,7 +1025,7 @@ export function MachineVisualExplorer({
     ? (privatePhoto?.id===currentVisual.id?privatePhoto.url:null)
     : currentVisual?.imageUrl || fallbackImage;
   const storedPhotoMarkers=useMemo(()=>{
-    if(!currentVisual?.hotspotData||mode!=='photo')return [];
+    if(!currentVisual?.hotspotData||!(mode==='photo'||(mode==='technical2d'&&currentVisual.sourceProvider==='uploaded')))return [];
     try{
       const data=JSON.parse(currentVisual.hotspotData) as Array<{componentId:string;x:number;y:number}>;
       return Array.isArray(data)?data.filter(d=>componentMap.has(d.componentId)&&
@@ -1062,8 +1071,28 @@ export function MachineVisualExplorer({
     }catch(error){toast.error(error instanceof Error?error.message:'Photo upload failed');}
     finally{setPhotoSaving(false);}
   };
+  const uploadDrawing=async()=>{
+    if(!drawingFile||drawingReference.trim().length<12){toast.error('Choose a drawing and document its source, revision and authorization');return;}
+    if(!['image/jpeg','image/png','image/webp'].includes(drawingFile.type)||drawingFile.size>10*1024*1024){toast.error('Choose a PNG, JPEG or WebP drawing up to 10 MB');return;}
+    setPhotoSaving(true);
+    try{
+      const form=new FormData();
+      form.append('assetId',asset.id);
+      if(selectedId)form.append('componentId',selectedId);
+      form.append('visualType','technical_2d');
+      form.append('sourceReference',drawingReference.trim());
+      form.append('title',drawingFile.name);
+      form.append('file',drawingFile);
+      const res=await api.post<{id:string}>('/api/component-visuals/upload',form,{timeout:60000});
+      if(!res.success)throw Error(res.error||'Drawing upload failed');
+      toast.success('Protected 2D drawing uploaded; link the actual parts.');
+      setDrawingFile(null);setDrawingReference('');
+      await loadData();setMode('technical2d');setSelectedDrawingId(res.data?.id||null);
+    }catch(error){toast.error(error instanceof Error?error.message:'Drawing upload failed');}
+    finally{setPhotoSaving(false);}
+  };
   const saveMarkers=async()=>{
-    if(!currentVisual||currentVisual.visualType!=='photo')return;
+    if(!currentVisual||!(currentVisual.visualType==='photo'||(currentVisual.visualType==='technical_2d'&&currentVisual.sourceProvider==='uploaded')))return;
     setMarkersSaving(true);
     try{
       const r=await api.patch('/api/component-visuals',{id:currentVisual.id,hotspotData:photoMarkers});
@@ -1510,6 +1539,28 @@ export function MachineVisualExplorer({
                     {markerEditing&&<p className="basis-full text-xs text-muted-foreground">Click the exact location of the selected part on the photo. Select another part to place its marker. Nothing is guessed from the picture.</p>}
                   </div>}
                 </div>}
+                {tabMode==='technical2d'&&<div className="space-y-2" data-testid="protected-drawing-workspace">
+                  <p className="rounded-md border p-2 text-xs text-muted-foreground">Authorized engineering drawings and parts diagrams are 2D evidence, not machine photographs or certified 3D geometry. Document source, revision and permission; mark only known components.</p>
+                  {drawingOptions.length>0&&<div role="group" aria-label="Protected 2D drawings" className="flex flex-wrap gap-2">
+                    {drawingOptions.map(drawing=><Button key={drawing.id} type="button" size="sm" variant={currentVisual?.id===drawing.id?'default':'outline'} aria-pressed={currentVisual?.id===drawing.id}
+                      className="h-auto max-w-full whitespace-normal break-words py-2 text-left"
+                      onClick={()=>{setSelectedDrawingId(drawing.id);setMarkerEditing(false);setZoom(1);setPan({x:0,y:0});}}>{drawing.title}</Button>)}
+                  </div>}
+                  {canManagePhotos&&<div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+                    <Input type="file" className="min-w-0" accept="image/jpeg,image/png,image/webp" aria-label="Choose authorized engineering drawing" onChange={e=>setDrawingFile(e.target.files?.[0]||null)}/>
+                    <Input aria-label="Drawing source and revision" placeholder="Owner, drawing revision and authorization" value={drawingReference} onChange={e=>setDrawingReference(e.target.value)} maxLength={1000}/>
+                    <Button type="button" size="sm" disabled={photoSaving||!drawingFile||drawingReference.trim().length<12} onClick={()=>void uploadDrawing()}>{photoSaving?'Uploading...':'Upload protected drawing'}</Button>
+                  </div>}
+                  {canManagePhotos&&currentVisual?.visualType==='technical_2d'&&currentVisual.sourceProvider==='uploaded'&&<div className="flex flex-wrap items-end gap-2 rounded-md border p-2">
+                    <div className="min-w-0 flex-1 space-y-1"><Label className="text-xs">Link drawing hotspot to part</Label>
+                      <Select value={markerTarget} onValueChange={setMarkerTarget}><SelectTrigger aria-label="Drawing marker component"><SelectValue placeholder="Choose assembly or part"/></SelectTrigger>
+                        <SelectContent>{components.map(c=><SelectItem key={c.id} value={c.id}>{c.componentCode} · {c.name}</SelectItem>)}</SelectContent>
+                      </Select>
+                    </div>
+                    <Button type="button" size="sm" variant="outline" disabled={!markerTarget} onClick={()=>setMarkerEditing(v=>!v)}>{markerEditing?'Stop placing markers':'Place markers on drawing'}</Button>
+                    <Button type="button" size="sm" disabled={markersSaving||photoMarkers.length===0} onClick={()=>void saveMarkers()}>{markersSaving?'Saving...':'Save '+photoMarkers.length+' markers'}</Button>
+                  </div>}
+                </div>}
                 {tabMode === 'realistic' && (
                   <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-900">
                     AI-generated reference visualization — not an OEM drawing or verified as-built photograph. Verify geometry, dimensions, clearances and procedures against approved engineering documents and the physical machine before maintenance.
@@ -1525,14 +1576,14 @@ export function MachineVisualExplorer({
                         style={{transform:`translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,transformOrigin:'center'}}>
                         <img src={imageUrl} alt={(selected?.name || asset.name) + (tabMode==='photo'?' verified photo':' visualization')}
                           className="block max-h-[760px] max-w-full object-contain" draggable={false}/>
-                        {tabMode==='photo'&&markerEditing&&markerTarget&&<button type="button"
+                        {(tabMode==='photo'||(tabMode==='technical2d'&&currentVisual?.sourceProvider==='uploaded'))&&markerEditing&&markerTarget&&<button type="button"
                           className="absolute inset-0 z-10 cursor-crosshair bg-transparent" aria-label="Place hotspot at clicked image position"
                           onClick={e=>{
                             const bounds=e.currentTarget.getBoundingClientRect();
                             const x=(e.clientX-bounds.left)/bounds.width,y=(e.clientY-bounds.top)/bounds.height;
                             if(x>=0&&x<=1&&y>=0&&y<=1)setPhotoMarkers(v=>[...v,{componentId:markerTarget,x,y}]);
                           }}/>}
-                        {tabMode==='photo'&&(markerEditing?photoMarkers:storedPhotoMarkers).map((marker,i)=>
+                        {(tabMode==='photo'||(tabMode==='technical2d'&&currentVisual?.sourceProvider==='uploaded'))&&(markerEditing?photoMarkers:storedPhotoMarkers).map((marker,i)=>
                           <button type="button" key={i} onClick={e=>{e.stopPropagation();setSelectedId(marker.componentId);setTourActive(false);}}
                             style={{left:(marker.x*100)+'%',top:(marker.y*100)+'%'}}
                             aria-label={'Inspect '+(componentMap.get(marker.componentId)?.name||'part')}
@@ -1542,10 +1593,10 @@ export function MachineVisualExplorer({
                             {i+1}
                           </button>)}
                       </div>
-                    ) : currentVisual?.sourceProvider==='uploaded'&&tabMode==='photo' ? (
+                    ) : currentVisual?.sourceProvider==='uploaded'&&(tabMode==='photo'||tabMode==='technical2d') ? (
                       <div className="flex max-w-sm flex-col items-center gap-2 p-8 text-center text-slate-300">
                         <Loader2 className="h-7 w-7 animate-spin text-cyan-400"/>
-                        <p className="text-xs">Loading authorized factory photograph...</p>
+                        <p className="text-xs">{tabMode==='technical2d'?'Loading protected engineering drawing...':'Loading authorized factory photograph...'}</p>
                       </div>
                     ) : tabMode==='photo' ? (
                       <div className="flex max-w-sm flex-col items-center gap-2 p-8 text-center text-slate-300">
@@ -1574,7 +1625,7 @@ export function MachineVisualExplorer({
 
                 </div>
                 {renderDrillPanel()}
-                {tabMode!=='photo'&&<div className="flex flex-wrap justify-end gap-2">
+                {tabMode!=='photo'&&!(tabMode==='technical2d'&&currentVisual?.sourceProvider==='uploaded')&&<div className="flex flex-wrap justify-end gap-2">
                     <Button size="sm" onClick={generateVisual} disabled={generating} className="cursor-pointer">
                       {generating ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1.5 h-3.5 w-3.5" />}
                       {imageUrl ? 'Regenerate' : 'Generate AI visual'}

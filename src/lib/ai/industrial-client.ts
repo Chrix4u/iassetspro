@@ -100,8 +100,9 @@ export async function reserveSpecialist(cap:Capability,profile:SpecialistProfile
   await tx.auditLog.create({data:{entityType:'industrial_ai_usage',entityId:actor?.assetId||'system',action:cap,userId,plantId:actor?.plantId||null,newValues:JSON.stringify({provider:profile.provider,model:profile.model})}});
  });
 }
-export async function runSpecialist(cap:Capability,messages:Message[],options:Parameters<typeof geminiPayload>[1]={},actor?:{userId:string;plantId?:string|null;assetId?:string}){
+export async function runSpecialist(cap:Capability,messages:Message[],options:Parameters<typeof geminiPayload>[1]={},actor?:{userId:string;plantId?:string|null;assetId?:string},expectedProfile?:SpecialistProfile){
  const {legacy,profiles}=await getSpecialistConfig(),profile=profiles[cap];
+ if(expectedProfile&&JSON.stringify(profile)!==JSON.stringify(expectedProfile))throw new SpecialistError('AI profile changed; refresh before submitting the request',409);
  if(profile.provider==='disabled'||profile.provider==='legacy')throw new SpecialistError('Configure and enable this specialist capability first',400);
  await reserveSpecialist(cap,profile,actor);
  try{return await callSpecialist(profile,providerKey(profile.provider,legacy,!!options.image),messages,options);}

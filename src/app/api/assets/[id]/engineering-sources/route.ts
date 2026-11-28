@@ -1,3 +1,4 @@
+import {resolveProviderKey} from '@/lib/ai/industrial-credentials';
 import {createHash,randomUUID} from 'node:crypto';
 import {open,writeFile,unlink} from 'node:fs/promises';
 import {constants} from 'node:fs';
@@ -14,7 +15,6 @@ import {inspectSelfContainedGlb} from '@/lib/smart-anatomy/validate-glb';
 import {engineeringSearchQuery,normalizeSourceResults,safeSourceUrl,validateSourceFilename,validateSourceBytes,
  validateAcquisitionNotes,MAX_SOURCE_BYTES,type AcquiredSource,type EngineeringSources,type SourceCandidate,type SourceExtension} from '@/lib/assets/engineering-source-discovery';
 import {getSpecialistConfig,runSpecialist,reserveSpecialist} from '@/lib/ai/industrial-client';
-import {providerKey} from '@/lib/ai/industrial-profiles';
 import {downloadPublicEngineeringSource} from '@/lib/assets/public-engineering-download';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -75,7 +75,7 @@ async function searchSources(asset:Asset,userId:string,consent:boolean,canView:b
  ]);
  const research=specialists.profiles.research;
  const selected=research.provider==='gemini'?'gemini':research.provider==='zai-api'||research.provider==='legacy'&&specialists.legacy?.provider==='zai-api'?'zai-api':null;
- const key=selected?providerKey(selected,specialists.legacy):'';
+ const key=selected?resolveProviderKey(selected,specialists.legacy):'';
  const available=!!key;
  const result:EngineeringSources={provider:available?(selected==='gemini'?'gemini':'zai'):'unconfigured',searchStatus:'not-requested',candidates:[],documents,files,
   note:'Local sources remain available. Web candidates are not verified licences, actual machine geometry or engineering approvals.'};

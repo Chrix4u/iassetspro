@@ -62,3 +62,82 @@ test('industrial AI profiles are independently configurable, quota-bounded and c
   expect((await request.post(endpoint,{headers:admin,data:{action:'save',revision:current.revision,profiles:before.profiles}})).status()).toBe(200);
  }
 });
+
+test('provider credential entry is write-only and free-tier preset uses the discovered account catalogue',async({page,request})=>{
+ const admin=await signIn(page,request);
+ const endpoint='/api/ai/config/credentials';
+ const specialist='/api/ai/config/specialists';
+ const fixture=process.env.IASSETSPRO_AI_CREDENTIAL_ROOT;
+ // Never put a synthetic credential into a non-CI or production vault.
+ expect(process.env.CI).toBe('true');
+ expect(fixture).toBe(process.env.RUNNER_TEMP+'/iassetspro-credential-e2e/vault');
+ expect(process.env.IASSETSPRO_AI_CREDENTIAL_MASTER_FILE).toBe(process.env.RUNNER_TEMP+'/iassetspro-credential-e2e/master/key');
+ expect((await request.get(endpoint)).status()).toBe(401);
+ const viewerLogin=await request.post('/api/auth/login',{data:VIEWER});
+ expect(viewerLogin.status()).toBe(200);
+ const viewer={Authorization:'Bearer '+(await viewerLogin.json()).data.token};
+ expect((await request.get(endpoint,{headers:viewer})).status()).toBe(403);
+ expect((await request.post(endpoint,{headers:viewer,data:{action:'save'}})).status()).toBe(403);
+ const beforeResponse=await request.get(endpoint,{headers:admin});
+ expect(beforeResponse.status(),await beforeResponse.text()).toBe(200);
+ const before=(await beforeResponse.json()).data;
+ expect(before.ready).toBe(true);
+ expect(beforeResponse.headers()['cache-control']).toContain('no-store');
+ const gemini=before.providers.find((x:{provider:string})=>x.provider==='gemini');
+ expect(['missing','vault']).toContain(gemini.source);
+ const original=(await (await request.get(specialist,{headers:admin})).json()).data;
+ const legacy=(await (await request.get('/api/ai/config',{headers:admin})).json()).data;
+ const key='synthetic-ci-fixture-only-never-valid-google-api-key';
+ const saveData={action:'save',provider:'gemini',key,confirm:true,expectedSource:gemini.source,expectedUpdatedAt:gemini.updatedAt};
+ expect((await request.post(endpoint,{headers:admin,data:{...saveData,confirm:false}})).status()).toBe(400);
+ await openPage(page,'ai-config','AI Configuration');
+ const panel=page.getByTestId('provider-credentials-panel');
+ await expect(panel.getByLabel('New API key')).toBeEnabled();
+ await expect(panel.getByLabel('New API key')).toHaveAttribute('type','password');
+ await panel.getByLabel('New API key').fill(key);
+ page.once('dialog',dialog=>dialog.accept());
+ const saveResponse=page.waitForResponse(r=>new URL(r.url()).pathname===endpoint&&r.request().method()==='POST');
+ await panel.getByRole('button',{name:'Save provider key',exact:true}).click();
+ const saved=await saveResponse;
+ expect(saved.status(),await saved.text()).toBe(200);
+ expect(await saved.text()).not.toContain(key);
+ await expect(panel.getByLabel('New API key')).toHaveValue('');
+ await expect(panel.getByText('Google Gemini: Configured',{exact:true})).toBeVisible();
+ const latest=await request.get(endpoint,{headers:admin});
+ const latestText=await latest.text();
+ expect(latestText).not.toContain(key);
+ const status=JSON.parse(latestText).data.providers.find((x:{provider:string})=>x.provider==='gemini');
+ expect(status).toMatchObject({source:'vault',configured:true});
+ expect(status.updatedAt).toBeTruthy();
+ expect((await request.post(endpoint,{headers:admin,data:saveData})).status()).toBe(409);
+ const {readFile,stat}=await import('node:fs/promises');
+ const stored=fixture+'/gemini.json';
+ expect(await readFile(stored,'utf8')).not.toContain(key);
+ expect((await stat(stored)).mode&0o777).toBe(0o600);
+ // Simulate the account catalogue only in the browser. No external provider
+ // connection, billable request or actual Gemini entitlement is asserted.
+ await page.route('**/api/ai/config/credentials',async route=>{
+  if(route.request().method()==='POST'&&route.request().postDataJSON().action==='models'){
+   return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({success:true,data:{models:[{id:'gemini-2.5-flash-lite',name:'Flash Lite fixture'},{id:'gemini-3-pro-image',name:'Paid image fixture'}],partial:false,note:'Synthetic model catalogue — no external request'}})});
+  }
+  return route.continue();
+ });
+ await panel.getByRole('button',{name:'Check Gemini key & list models'}).click();
+ await expect(panel.getByText('Flash Lite fixture · gemini-2.5-flash-lite',{exact:true})).toBeVisible();
+ const workspace=page.getByTestId('industrial-ai-specialist-profiles');
+ await workspace.getByRole('button',{name:'Stage free-tier Gemini setup'}).click();
+ for(const cap of ['intelligence','vision','documents']){
+  await expect(workspace.locator('#ai-model-'+cap)).toHaveValue('gemini-2.5-flash-lite');
+  await expect(workspace.locator('#ai-daily-'+cap)).toHaveValue('20');
+ }
+ for(const cap of ['research','image','economyImage','fallback']){
+  await expect(workspace.locator('#ai-provider-'+cap)).toHaveText('disabled');
+ }
+ // Staging and key storage do not alter any saved model routes.
+ expect((await (await request.get(specialist,{headers:admin})).json()).data.profiles).toEqual(original.profiles);
+ const legacyAfter=(await (await request.get('/api/ai/config',{headers:admin})).json()).data;
+ expect(legacyAfter.provider).toBe(legacy.provider);
+ expect(legacyAfter.llmModel).toBe(legacy.llmModel);
+ await page.setViewportSize({width:390,height:844});
+ expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+2)).toBe(true);
+});

@@ -57,14 +57,18 @@ describe('native AI adapters',()=>{
   const result=await callSpecialist(profile('gemini','gemini-3.1-pro-preview'),'key',messages,{ground:true});
   expect(result.grounding).toEqual([{title:'Official candidate',uri:'https://www.skf.com/catalogue'}]);
  });
- it('uses GPT Image compatible request fields and refuses unsupported reference inputs',async()=>{
-  const fetcher=vi.fn().mockResolvedValue(new Response(JSON.stringify({data:[{b64_json:'aGVsbG8='}]})));
+ it('uses GPT Image compatible request fields and native image edits',async()=>{
+  const fetcher=vi.fn().mockImplementation(async()=>new Response(JSON.stringify({data:[{b64_json:'aGVsbG8='}]})));
   vi.stubGlobal('fetch',fetcher);
   const result=await callSpecialist(profile('openai','gpt-image-1.5'),'key',messages,{image:true});
   const body=JSON.parse(fetcher.mock.calls[0][1].body);
   expect(body).not.toHaveProperty('response_format');
   expect(result.image?.base64).toBe('aGVsbG8=');
-  await expect(callSpecialist(profile('openai','gpt-image-1.5'),'key',messages,{image:true,source:{mimeType:'image/png',data:'aGVsbG8='}})).rejects.toThrow(/native Gemini/);
+  await callSpecialist(profile('openai','gpt-image-2.6-sunburst'),'key',messages,{image:true,source:{mimeType:'image/png',data:'aGVsbG8='}});
+  expect(fetcher.mock.calls[1][0]).toBe('https://api.openai.com/v1/images/edits');
+  expect(fetcher.mock.calls[1][1].body).toBeInstanceOf(FormData);
+  expect(fetcher.mock.calls[1][1].body.get('image')).toBeInstanceOf(Blob);
+  await expect(callSpecialist(profile('zai-api','glm-image'),'key',messages,{image:true,source:{mimeType:'image/png',data:'aGVsbG8='}})).rejects.toThrow(/reference-image/i);
  });
  it('uses native Anthropic messages without Bearer or system role in messages',async()=>{
   const fetcher=vi.fn().mockResolvedValue(new Response(JSON.stringify({content:[{type:'text',text:'OK'}]})));

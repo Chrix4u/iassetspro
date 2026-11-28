@@ -23,9 +23,10 @@ export function SpecialistIllustrationControls({assetId,componentId,visualType,o
    const form=new FormData();
    for(const [key,value] of Object.entries({assetId,componentId:componentId||'',visualType,resolution,aspectRatio:ratio,view,economy:String(economy),authorized:'true'}))form.append(key,value);
    if(file)form.append('reference',file);
-   const result=await api.post('/api/component-visuals/specialist',form,{timeout:180000});
+   const result=await api.post<{cameraData?:string}>('/api/component-visuals/specialist',form,{timeout:180000});
    if(!result.success)throw Error(result.error||'Unable to generate reference illustration');
-   setMessage('Illustration ready. This is AI-generated reference art, not certified geometry.');
+   let actual='';try{const meta=JSON.parse(result.data?.cameraData||'{}');if(meta.width&&meta.height)actual=' Actual output: '+meta.width+' × '+meta.height+' pixels.';}catch{}
+   setMessage('Illustration ready.'+actual+' AI-generated reference art, not certified geometry.');
    await onGenerated();
   }catch(e){setError((e as Error).message);}finally{setBusy(false);setAuthorized(false);}
  };

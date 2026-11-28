@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { CheckCircle2, CircleAlert, RefreshCcw, ShieldAlert } from 'lucide-react';
+import { MachineEngineeringEvidencePanel } from './MachineEngineeringEvidencePanel';
 import type { CommissioningCheck } from '@/lib/assets/machine-commissioning-readiness';
 
 type MachineReadinessResponse = {
@@ -18,7 +19,7 @@ type MachineReadinessResponse = {
   note:string;
 };
 
-export function AssetCommissioningReadinessPanel({assetId}: {assetId:string}) {
+export function AssetCommissioningReadinessPanel({assetId,onOpenSetupTab}: {assetId:string;onOpenSetupTab?:(tab:'hierarchy'|'components'|'visual-explorer')=>void}) {
   const [version,setVersion]=useState(0);
   const [data,setData]=useState<MachineReadinessResponse|null>(null);
   const [loading,setLoading]=useState(true);
@@ -44,12 +45,13 @@ export function AssetCommissioningReadinessPanel({assetId}: {assetId:string}) {
   },[assetId,version]);
 
   return (
+    <div className="min-w-0 space-y-3">
     <Card className="min-w-0 gap-3 border shadow-sm">
       <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 px-4 pb-0 sm:px-6">
         <div className="min-w-0 space-y-1">
           <CardTitle className="text-sm">Machine commissioning preflight</CardTitle>
           <CardDescription className="text-xs leading-relaxed">
-            Live configuration checks for location, OEM evidence, shift planning, maintenance and operator reporting
+            Live configuration checks for location, optional OEM evidence, shift planning, maintenance and operator reporting
           </CardDescription>
         </div>
         <Button
@@ -70,10 +72,10 @@ export function AssetCommissioningReadinessPanel({assetId}: {assetId:string}) {
           <>
             <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3 text-xs">
               <span className="font-medium">
-                {data.configuredCount} of {data.totalChecks} configuration checks complete
+                {data.configuredCount} of {data.totalChecks} full configuration checks complete
               </span>
               <Badge variant="outline" className="max-w-full whitespace-normal text-left text-[11px]">
-                {data.softwarePreflightComplete?'Software configuration checked':'Setup/review still required'}
+                {data.softwarePreflightComplete?'Software configuration checked':'Setup/review still required for full preflight'}
               </Badge>
             </div>
             <div className="grid min-w-0 grid-cols-1 gap-2 lg:grid-cols-2">
@@ -90,7 +92,7 @@ export function AssetCommissioningReadinessPanel({assetId}: {assetId:string}) {
                         </span>
                       </div>
                       <Badge variant="outline" className="shrink-0 text-[10px]">
-                        {item.state==='configured'?'Configured':
+                        {item.state==='configured'?'Configured':item.key==='cad'?'Optional visual upgrade':
                           item.state==='review'?'Review required':'Needs setup'}
                       </Badge>
                     </div>
@@ -102,11 +104,13 @@ export function AssetCommissioningReadinessPanel({assetId}: {assetId:string}) {
               })}
             </div>
             <p className="border-t pt-3 text-[11px] leading-relaxed text-muted-foreground">
-              {data.note} A software checklist cannot certify the physical machine or replace a witnessed acceptance test.
+              {data.note} CAD and unavailable photo elevations do not prevent ordinary asset registration or applicable maintenance. Document alternative evidence and inaccessible views in the engineering review below. A software checklist cannot certify the physical machine or replace a witnessed acceptance test.
             </p>
           </>
         )}
       </CardContent>
     </Card>
+    <MachineEngineeringEvidencePanel assetId={assetId} onOpenSetupTab={onOpenSetupTab}/>
+    </div>
   );
 }

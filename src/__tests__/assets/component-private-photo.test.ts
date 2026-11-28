@@ -1,7 +1,7 @@
 import {describe,it,expect} from 'vitest';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
-import {validPrivatePhotoFilename,privatePhotoMime} from '@/lib/component-private-photos';
+import {validPrivatePhotoFilename,validPrivateDrawingFilename,privatePhotoMime} from '@/lib/component-private-photos';
 const source=(p:string)=>readFileSync(p,'utf8');
 describe('private plant-scoped factory photos',()=>{
  it('uses strict unguessable server-generated names, not user paths',()=>{
@@ -10,6 +10,10 @@ describe('private plant-scoped factory photos',()=>{
   expect(validPrivatePhotoFilename('../private-component-photos/secret.png')).toBe(false);
   expect(validPrivatePhotoFilename('factory-photo-evil.svg')).toBe(false);
   expect(privatePhotoMime('factory-photo-123e4567-e89b-12d3-a456-426614174000.png')).toBe('image/png');
+  expect(validPrivateDrawingFilename('factory-drawing-123e4567-e89b-12d3-a456-426614174000.png')).toBe(true);
+  expect(validPrivatePhotoFilename('factory-drawing-123e4567-e89b-12d3-a456-426614174000.png')).toBe(false);
+  expect(validPrivateDrawingFilename('factory-photo-123e4567-e89b-12d3-a456-426614174000.png')).toBe(false);
+  expect(validPrivateDrawingFilename('../factory-drawing-123e4567-e89b-12d3-a456-426614174000.png')).toBe(false);
  });
  it('keeps file bytes outside the public generated-assets tree',()=>{
   const write=source('src/app/api/component-visuals/upload/route.ts');

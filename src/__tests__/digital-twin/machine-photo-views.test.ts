@@ -39,7 +39,8 @@ describe('explicit machine-photo camera elevations', () => {
     expect(explorer).toContain("form.append('viewpoint',photoViewpoint)");
     expect(explorer).toContain("cameraData:{viewpoint:photoViewpoint}");
     expect(uploader).toContain("isMachinePhotoViewpoint(viewpoint)");
-    expect(uploader).toContain("cameraData:JSON.stringify({viewpoint})");
+    expect(uploader).toContain("cameraData:JSON.stringify(drawing?{sourceReference,evidenceKind:'authorized-2d-drawing'}:{viewpoint})");
+    expect(uploader).toContain("drawing?'factory-drawing-':'factory-photo-'");
     expect(registration).toContain("isMachinePhotoViewpoint((cameraData as {viewpoint?:unknown})?.viewpoint)");
   });
 });

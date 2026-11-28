@@ -373,7 +373,9 @@ export async function POST(request: NextRequest) {
     }
 
     // Find existing active config in DB to preserve its API keys if needed
-    const existingActiveRow = await db.aiConfig.findFirst({ where: { isActive: true } });
+    const saved=await db.$transaction(async tx=>{
+    await tx.$executeRawUnsafe("SELECT pg_advisory_xact_lock(hashtext('iassetspro:ai-config'))");
+    const existingActiveRow = await tx.aiConfig.findFirst({ where: { isActive: true } });
     const existingActive = existingActiveRow ? mapDbRowToRecord(existingActiveRow) : null;
 
     /**
@@ -406,7 +408,7 @@ export async function POST(request: NextRequest) {
       : getExistingKey(existingActive?.meshyApiKey);
 
     // Deactivate any existing active config in the database
-    await db.aiConfig.updateMany({
+    await tx.aiConfig.updateMany({
       where: { isActive: true },
       data: { isActive: false },
     });
@@ -414,16 +416,18 @@ export async function POST(request: NextRequest) {
       logger.info('Deactivated previous AI config in database', { configId: existingActive.id });
     }
 
-    // Build merged generationSettings
+    // Build merged generationSettings. Only the specialist endpoint changes its profiles.
+    const incomingSettings=body.generationSettings&&typeof body.generationSettings==='object'&&!Array.isArray(body.generationSettings)?{...body.generationSettings as Record<string,unknown>}:{};
+    delete incomingSettings.industrialAIProfiles;
     const mergedSettings: GenerationSettings = {
       ...(existingActive?.generationSettings || DEFAULT_GENERATION_SETTINGS),
-      ...(body.generationSettings || {}),
+      ...incomingSettings,
       // The specialist workspace owns this setting; legacy saves must not overwrite it.
       ...((existingActive?.generationSettings as unknown as Record<string,unknown>)?.industrialAIProfiles?{industrialAIProfiles:(existingActive?.generationSettings as unknown as Record<string,unknown>).industrialAIProfiles}:{}),
     };
 
     // Create new active config record in the database
-    const newRecord = await db.aiConfig.create({
+    const newRecord = await tx.aiConfig.create({
       data: {
         provider: body.provider as string,
         llmModel: body.llmModel as string,
@@ -441,6 +445,9 @@ export async function POST(request: NextRequest) {
       },
     });
 
+    return {newRecord,incomingLlmApiKey,finalLlmApiKey};
+    });
+    const {newRecord,incomingLlmApiKey,finalLlmApiKey}=saved;
     const configRecord = mapDbRowToRecord(newRecord);
 
     logger.info('AI config written to database', {

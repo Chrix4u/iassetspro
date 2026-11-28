@@ -17,6 +17,7 @@ import { Label } from '@/components/ui/label';
 import { Select,SelectContent,SelectItem,SelectTrigger,SelectValue } from '@/components/ui/select';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { SpecialistIllustrationControls } from './SpecialistIllustrationControls';
 import { DigitalTwinViewer } from './DigitalTwinViewer';
 import { buildAnatomyReviewCsv, safeAnatomyExportFilename } from './anatomyReviewExport';
 import { PrivateCadUploader, type PrivateCadModel } from './PrivateCadUploader';
@@ -1000,17 +1001,18 @@ export function MachineVisualExplorer({
     if(mode==='technical2d'&&drawingOptions.length)return drawingOptions.find(v=>v.id===selectedDrawingId)||drawingOptions.find(v=>v.isPrimary)||drawingOptions[0];
     const target=visuals.filter(v=>v.visualType===desiredType&&
       (selectedId?v.componentId===selectedId:!v.componentId&&v.assetId===asset.id));
-    return target.find(v=>v.isPrimary)||target[0]||null;
+    return target.find(v=>v.sourceProvider==='specialist_ai'&&v.isPrimary)||target.find(v=>v.isPrimary)||target[0]||null;
   },[visuals,desiredType,selectedId,asset.id,mode,photoOptions,selectedPhotoId,drawingOptions,selectedDrawingId]);
 
   const fallbackImage = mode === 'photo' || (!selectedId && mode === 'realistic') ? asset.imageUrl || null : null;
   // Real factory photo bytes are plant-scoped and require an authenticated API fetch.
   // The browser cannot attach the app's bearer token to an ordinary <img> request.
   useEffect(()=>{
-    if(!currentVisual||currentVisual.sourceProvider!=='uploaded')return;
+    if(!currentVisual||!['uploaded','specialist_ai'].includes(currentVisual.sourceProvider||''))return;
     let cancelled=false,objectUrl:string|null=null;
     const id=currentVisual.id;
-    void api.getRaw('/api/component-visuals/photo/'+encodeURIComponent(id),{cache:'no-store'})
+    const responsePromise=currentVisual.sourceProvider==='specialist_ai'?api.getRaw('/api/component-visuals/specialist?id='+encodeURIComponent(id),{cache:'no-store'}):api.getRaw('/api/component-visuals/photo/'+encodeURIComponent(id),{cache:'no-store'});
+    void responsePromise
       .then(async response=>{
         if(!response.ok)throw Error('Cannot load authorized factory photograph');
         const blob=await response.blob();
@@ -1021,7 +1023,7 @@ export function MachineVisualExplorer({
       }).catch(()=>{if(!cancelled)setPrivatePhoto(null);});
     return ()=>{cancelled=true;if(objectUrl)URL.revokeObjectURL(objectUrl);};
   },[currentVisual?.id,currentVisual?.sourceProvider]);
-  const imageUrl = currentVisual?.sourceProvider==='uploaded'
+  const imageUrl = currentVisual&&['uploaded','specialist_ai'].includes(currentVisual.sourceProvider||'')
     ? (privatePhoto?.id===currentVisual.id?privatePhoto.url:null)
     : currentVisual?.imageUrl || fallbackImage;
   const storedPhotoMarkers=useMemo(()=>{
@@ -1561,7 +1563,7 @@ export function MachineVisualExplorer({
                     <Button type="button" size="sm" disabled={markersSaving||photoMarkers.length===0} onClick={()=>void saveMarkers()}>{markersSaving?'Saving...':'Save '+photoMarkers.length+' markers'}</Button>
                   </div>}
                 </div>}
-                {tabMode === 'realistic' && (
+                {(tabMode === 'realistic'||currentVisual?.sourceProvider==='specialist_ai') && (
                   <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-900">
                     AI-generated reference visualization — not an OEM drawing or verified as-built photograph. Verify geometry, dimensions, clearances and procedures against approved engineering documents and the physical machine before maintenance.
                   </div>
@@ -1593,10 +1595,10 @@ export function MachineVisualExplorer({
                             {i+1}
                           </button>)}
                       </div>
-                    ) : currentVisual?.sourceProvider==='uploaded'&&(tabMode==='photo'||tabMode==='technical2d') ? (
+                    ) : (currentVisual?.sourceProvider==='specialist_ai'||currentVisual?.sourceProvider==='uploaded'&&(tabMode==='photo'||tabMode==='technical2d')) ? (
                       <div className="flex max-w-sm flex-col items-center gap-2 p-8 text-center text-slate-300">
                         <Loader2 className="h-7 w-7 animate-spin text-cyan-400"/>
-                        <p className="text-xs">{tabMode==='technical2d'?'Loading protected engineering drawing...':'Loading authorized factory photograph...'}</p>
+                        <p className="text-xs">{currentVisual?.sourceProvider==='specialist_ai'?'Loading protected AI illustration...':tabMode==='technical2d'?'Loading protected engineering drawing...':'Loading authorized factory photograph...'}</p>
                       </div>
                     ) : tabMode==='photo' ? (
                       <div className="flex max-w-sm flex-col items-center gap-2 p-8 text-center text-slate-300">
@@ -1625,6 +1627,7 @@ export function MachineVisualExplorer({
 
                 </div>
                 {renderDrillPanel()}
+                {tabMode!=='photo'&&!(tabMode==='technical2d'&&currentVisual?.sourceProvider==='uploaded')&&canManagePhotos&&<SpecialistIllustrationControls key={asset.id+':'+(selectedId||'machine')+':'+desiredType} assetId={asset.id} componentId={selectedId} visualType={desiredType} onGenerated={loadData}/>}
                 {tabMode!=='photo'&&!(tabMode==='technical2d'&&currentVisual?.sourceProvider==='uploaded')&&<div className="flex flex-wrap justify-end gap-2">
                     <Button size="sm" onClick={generateVisual} disabled={generating} className="cursor-pointer">
                       {generating ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1.5 h-3.5 w-3.5" />}

@@ -49,13 +49,21 @@ export async function callSpecialist(profile:SpecialistProfile,key:string,messag
  }
  if(options.ground)throw new SpecialistError('This provider requires its dedicated research adapter',400);
  if(options.image){
-  if(options.source)throw new SpecialistError('Reference-image generation currently requires native Gemini',400);
+  if(options.source&&(provider!=='openai'||!model.startsWith('gpt-image')||options.source.mimeType==='application/pdf'))throw new SpecialistError('Reference-image generation requires native Gemini or compatible GPT Image',400);
   if(!['openai','zai-api'].includes(provider))throw new SpecialistError('Unsupported image provider',400);
   const prompt=messages.map(m=>m.content).join('\n');
   const gptImage=provider==='openai'&&model.startsWith('gpt-image');
   if(options.resolution&&options.resolution!=='1K')throw new SpecialistError('2K and 4K resolution require a compatible native Gemini image model',400);
-  const raw=await providerRequest(provider==='openai'?'https://api.openai.com/v1/images/generations':'https://api.z.ai/api/paas/v4/images/generations',{Authorization:'Bearer '+key},
-   {model,prompt,n:1,size:gptImage?(options.aspectRatio==='16:9'||options.aspectRatio==='4:3'?'1536x1024':'1024x1024'):'1024x1024',...(provider==='openai'&&!gptImage?{response_format:'b64_json'}:{})});
+  const size=gptImage&&(options.aspectRatio==='16:9'||options.aspectRatio==='4:3')?'1536x1024':'1024x1024';
+  let raw;
+  if(options.source){
+   const form=new FormData();
+   form.append('model',model);form.append('prompt',prompt);form.append('n','1');form.append('size',size);
+   form.append('image',new Blob([new Uint8Array(Buffer.from(options.source.data,'base64'))],{type:options.source.mimeType}),'reference.'+(options.source.mimeType==='image/jpeg'?'jpg':options.source.mimeType==='image/webp'?'webp':'png'));
+   try{raw=await responseJson(await fetch('https://api.openai.com/v1/images/edits',{method:'POST',headers:{Authorization:'Bearer '+key},body:form,redirect:'error',signal:AbortSignal.timeout(100000)}));}
+   catch(e){if(e instanceof SpecialistError)throw e;throw new SpecialistError('AI provider connection failed',null);}
+  }else raw=await providerRequest(provider==='openai'?'https://api.openai.com/v1/images/generations':'https://api.z.ai/api/paas/v4/images/generations',{Authorization:'Bearer '+key},
+   {model,prompt,n:1,size,...(provider==='openai'&&!gptImage?{response_format:'b64_json'}:{})});
   const image=raw?.data?.[0],base64=image?.b64_json||image?.base64;
   if(typeof base64!=='string')throw new SpecialistError('Specialist image provider did not return inline image bytes; use the native Gemini or compatible OpenAI model',502);
   return {provider,model,text:'',image:{base64,mimeType:'image/png'},grounding:[]};

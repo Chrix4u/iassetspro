@@ -56,6 +56,11 @@ describe('photo hotspot registration validates actual machine parts at first wri
     expect(mocks.asset).not.toHaveBeenCalled();
     expect(mocks.createVisual).not.toHaveBeenCalled();
   });
+  it('does not allow JSON to impersonate a protected drawing upload',async()=>{
+    const response=await POST(req(payload([], {visualType:'technical_2d',sourceProvider:'uploaded'})));
+    expect(response.status).toBe(400);
+    expect(mocks.createVisual).not.toHaveBeenCalled();
+  });
   it('saves external references without calling them protected uploads',async()=>{
     const external=payload([], {sourceProvider:'external_reference'});
     const response=await POST(req(external));

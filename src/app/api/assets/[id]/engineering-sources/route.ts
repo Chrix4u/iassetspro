@@ -13,6 +13,8 @@ import {privateCadStorageRoot,assertPrivateCadStorageReady} from '@/lib/smart-an
 import {inspectSelfContainedGlb} from '@/lib/smart-anatomy/validate-glb';
 import {engineeringSearchQuery,normalizeSourceResults,safeSourceUrl,validateSourceFilename,validateSourceBytes,
  validateAcquisitionNotes,MAX_SOURCE_BYTES,type AcquiredSource,type EngineeringSources,type SourceCandidate,type SourceExtension} from '@/lib/assets/engineering-source-discovery';
+import {getSpecialistConfig,runSpecialist} from '@/lib/ai/industrial-client';
+import {providerKey} from '@/lib/ai/industrial-profiles';
 import {downloadPublicEngineeringSource} from '@/lib/assets/public-engineering-download';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -67,17 +69,20 @@ async function readSearchResponse(response:Response){
  return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
 }
 async function searchSources(asset:Asset,userId:string,consent:boolean,canView:boolean):Promise<EngineeringSources>{
- const [files,documents,config]=await Promise.all([
+ const [files,documents,specialists]=await Promise.all([
   listFiles(asset),localDocuments(asset,canView),
-  db.aiConfig.findFirst({where:{isActive:true,provider:'zai-api'},select:{llmApiKey:true}}),
+  getSpecialistConfig(),
  ]);
- const available=!!config?.llmApiKey&&!config.llmApiKey.startsWith('****');
- const result:EngineeringSources={provider:available?'zai':'unconfigured',searchStatus:'not-requested',candidates:[],documents,files,
+ const research=specialists.profiles.research;
+ const selected=research.provider==='gemini'?'gemini':research.provider==='zai-api'||research.provider==='disabled'&&specialists.legacy?.provider==='zai-api'?'zai-api':null;
+ const key=selected?providerKey(selected,specialists.legacy):'';
+ const available=!!key;
+ const result:EngineeringSources={provider:available?(selected==='gemini'?'gemini':'zai'):'unconfigured',searchStatus:'not-requested',candidates:[],documents,files,
   note:'Local sources remain available. Web candidates are not verified licences, actual machine geometry or engineering approvals.'};
  if(!consent)return result;
  const query=engineeringSearchQuery(asset.manufacturer,asset.model);
  if(!query){result.searchStatus='unavailable';result.note='Record verified manufacturer and model before public search.';return result;}
- if(!available){result.searchStatus='unavailable';result.note='No authorized Z.ai search credential is configured. Use local sources or the supplier portal.';return result;}
+ if(!available){result.searchStatus='unavailable';result.note='No authorized research credential is configured. Use local sources or the supplier portal.';return result;}
  // Durable global/user request reservation: no paid-provider loop or retry
  // storm. Serialize reservations and count attempts, including failures.
  const reserved=await db.$transaction(async tx=>{
@@ -89,15 +94,20 @@ async function searchSources(asset:Asset,userId:string,consent:boolean,canView:b
     tx.auditLog.count({where:{entityType:'engineering_source_search',createdAt:{gte:day}}}),
   ]);
   if(recent>=1||daily>=10||global>=100)return false;
-  await tx.auditLog.create({data:{entityType:'engineering_source_search',entityId:asset.id,plantId:asset.plantId,userId,action:'search_attempt',newValues:JSON.stringify({provider:'zai',explicitConsent:true})}});
+  await tx.auditLog.create({data:{entityType:'engineering_source_search',entityId:asset.id,plantId:asset.plantId,userId,action:'search_attempt',newValues:JSON.stringify({provider:selected,explicitConsent:true})}});
   return true;
  });
  if(!reserved){result.searchStatus='limited';result.note='Search limit reached: one request per minute, ten per user per day and 100 application-wide. Local sources remain available.';return result;}
  try{
-  const response=await fetch('https://api.z.ai/api/paas/v4/web_search',{method:'POST',headers:{Authorization:'Bearer '+config!.llmApiKey,'Content-Type':'application/json'},
+  if(selected==='gemini'){
+   const grounded=await runSpecialist('research',[{role:'user',content:'Use Google Search to locate official manufacturer engineering manuals, CAD sources and parts catalogues for this public make/model query: '+query+'. Return sources only. Do not claim licensed access or exact installed-machine match.'}],{ground:true,maxTokens:1500},{userId,plantId:asset.plantId,assetId:asset.id});
+   result.candidates=normalizeSourceResults({search_result:grounded.grounding.map(item=>({title:item.title,link:item.uri,content:'Provider-grounded source citation; confirm actual supplier and revision.'}))},asset.manufacturer,asset.model);
+  }else{
+  const response=await fetch('https://api.z.ai/api/paas/v4/web_search',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
     body:JSON.stringify({search_engine:'search-prime',search_query:query,count:12}),redirect:'error',signal:AbortSignal.timeout(15000)});
   if(!response.ok)throw Error('Search service not available');
   result.candidates=normalizeSourceResults(await readSearchResponse(response),asset.manufacturer,asset.model);
+  }
   result.searchStatus='complete';result.note=result.candidates.length?'Actual provider search results. Confirm exact model, revision, ownership and permitted use before obtaining a file.':'The search service returned no usable public source candidates. Check supplier portals or local documents.';
  }catch{result.searchStatus='unavailable';result.note='The configured search service could not return results. No AI-generated URLs were substituted. Use local sources or authorized supplier downloads.';}
  return result;

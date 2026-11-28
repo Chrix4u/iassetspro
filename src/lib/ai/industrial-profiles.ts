@@ -10,7 +10,7 @@ export const capabilityLabels:Record<Capability,string>={
 };
 const textProviders=['legacy','gemini','openai','zai-api','anthropic','groq','openrouter','cerebras','disabled'] as const;
 export const capabilityProviders:Record<Capability,readonly SpecialistProvider[]>={
- intelligence:textProviders,vision:['disabled','gemini','openai'],research:['disabled','gemini','zai-api'],
+ intelligence:textProviders,vision:['disabled','gemini','openai'],research:['disabled','legacy','gemini','zai-api'],
  documents:['disabled','gemini'],image:['legacy','gemini','openai','zai-api','disabled'],
  economyImage:['disabled','gemini','openai','zai-api'],fallback:['disabled','gemini','openai','zai-api','anthropic','groq','openrouter','cerebras'],
 };
@@ -26,7 +26,7 @@ export const credentialNames:Partial<Record<SpecialistProvider,string>>={
  anthropic:'IASSETSPRO_ANTHROPIC_API_KEY',groq:'IASSETSPRO_GROQ_API_KEY',openrouter:'IASSETSPRO_OPENROUTER_API_KEY',cerebras:'IASSETSPRO_CEREBRAS_API_KEY',
 };
 export function defaultProfiles():SpecialistProfiles{
- return Object.fromEntries(capabilities.map(cap=>[cap,{provider:['intelligence','image'].includes(cap)?'legacy':'disabled',model:'',dailyLimit:cap.includes('mage')?10:30,monthlyLimit:cap.includes('mage')?100:300}])) as SpecialistProfiles;
+ return Object.fromEntries(capabilities.map(cap=>[cap,{provider:['intelligence','image','research'].includes(cap)?'legacy':'disabled',model:'',dailyLimit:cap.includes('mage')?10:30,monthlyLimit:cap.includes('mage')?100:300}])) as SpecialistProfiles;
 }
 const modelId=/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/;
 export function validateProfiles(raw:unknown):SpecialistProfiles{

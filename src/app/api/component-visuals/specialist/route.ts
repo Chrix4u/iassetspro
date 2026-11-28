@@ -52,6 +52,10 @@ export async function POST(req:NextRequest){
   const asset=await db.asset.findUnique({where:{id:assetId},select:{id:true,plantId:true,isActive:true,name:true,manufacturer:true,model:true}});
   const scope=await getPlantScope(req,session);
   if(!asset?.isActive||!canAccessPlantStrict(scope,asset.plantId))return fail('Machine not found in authorized plant',404);
+  if(!isAdmin(session)&&!scope.isSystemWide&&scope.accessLevel!=='admin'){
+   const membership=await db.userPlant.findFirst({where:{userId:session.userId,plantId:asset.plantId||''},select:{accessLevel:true}});
+   if(!membership||!['write','admin'].includes(membership.accessLevel))return fail('Plant write access required',403);
+  }
   const component=componentId?await db.componentRegistry.findUnique({where:{id:componentId},select:{assetId:true,name:true,parent:{select:{name:true}}}}):null;
   if(componentId&&component?.assetId!==assetId)return fail('Component not found for this machine',404);
   const {legacy,profiles}=await getSpecialistConfig(),profile=profiles[cap];
@@ -88,7 +92,7 @@ export async function POST(req:NextRequest){
    });
    return NextResponse.json({success:true,data:chosen,cached:true},{headers});
   }
-  const result=await runSpecialist(cap,[{role:'user',content:prompt}],{image:true,source:reference,resolution,aspectRatio},{userId:session.userId,plantId:asset.plantId,assetId});
+  const result=await runSpecialist(cap,[{role:'user',content:prompt}],{image:true,source:reference,resolution,aspectRatio},{userId:session.userId,plantId:asset.plantId,assetId},profile);
   if(!result.image)throw Error('No illustration returned');
   const bytes=Buffer.from(result.image.base64,'base64'),mimeType=imageType(bytes);
   if(!mimeType||bytes.length<20||bytes.length>maxImage)return fail('Provider returned invalid or oversized image bytes',502);

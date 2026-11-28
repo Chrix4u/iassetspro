@@ -13,6 +13,10 @@ export function privateComponentPhotoRoot():string {
 export function validPrivatePhotoFilename(filename:string):boolean{
   return /^factory-photo-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(png|jpg|webp)$/.test(filename);
 }
+/** Drawings are separately typed and must never count as actual machine photos. */
+export function validPrivateDrawingFilename(filename:string):boolean{
+  return /^factory-drawing-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(png|jpg|webp)$/.test(filename);
+}
 export function privatePhotoMime(filename:string):string|null{
   return filename.endsWith('.png')?'image/png':
     filename.endsWith('.jpg')?'image/jpeg':

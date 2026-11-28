@@ -10,7 +10,7 @@ describe('industrial specialist profiles',()=>{
   expect(defaultProfiles().intelligence.provider).toBe('legacy');
   expect(defaultProfiles().image.provider).toBe('legacy');
   expect(defaultProfiles().vision.provider).toBe('disabled');
-  expect(readProfiles('invalid').research.provider).toBe('disabled');
+  expect(readProfiles('invalid').research.provider).toBe('legacy');
  });
  it('isolates model routing and validates limits',()=>{
   const p=defaultProfiles();p.vision=profile('gemini','gemini-3.1-pro-preview');
@@ -51,7 +51,7 @@ describe('native AI adapters',()=>{
  });
  it('requires actual grounding metadata and never accepts a text-invented URL',async()=>{
   const fetcher=vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({candidates:[{content:{parts:[{text:'Example https://invented.example.com'}]}}]})))
-  .mockResolvedValueOnce(new Response(JSON.stringify({candidates:[{content:{parts:[{text:'Search evidence'}]},groundingMetadata:{groundingChunks:[{web:{title:'Official candidate',uri:'https://www.skf.com/catalogue'}},{web:{title:'Unsafe',uri:'javascript:alert(1)'}}]}}]})));
+  .mockResolvedValueOnce(new Response(JSON.stringify({candidates:[{content:{parts:[{text:'Search evidence'}]},groundingMetadata:{searchEntryPoint:{renderedContent:'<div><a href="https://www.google.com/search?q=SKF">SKF</a></div>'},groundingChunks:[{web:{title:'Official candidate',uri:'https://www.skf.com/catalogue'}},{web:{title:'Unsafe',uri:'javascript:alert(1)'}}]}}]})));
   vi.stubGlobal('fetch',fetcher);
   await expect(callSpecialist(profile('gemini','gemini-3.1-pro-preview'),'key',messages,{ground:true})).rejects.toThrow(/grounded/);
   const result=await callSpecialist(profile('gemini','gemini-3.1-pro-preview'),'key',messages,{ground:true});

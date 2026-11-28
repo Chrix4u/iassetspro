@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { CheckCircle2, CircleAlert, RefreshCcw, ShieldAlert } from 'lucide-react';
+import { MachineEngineeringEvidencePanel } from './MachineEngineeringEvidencePanel';
 import type { CommissioningCheck } from '@/lib/assets/machine-commissioning-readiness';
 
 type MachineReadinessResponse = {
@@ -44,12 +45,13 @@ export function AssetCommissioningReadinessPanel({assetId}: {assetId:string}) {
   },[assetId,version]);
 
   return (
+    <div className="min-w-0 space-y-3">
     <Card className="min-w-0 gap-3 border shadow-sm">
       <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 px-4 pb-0 sm:px-6">
         <div className="min-w-0 space-y-1">
           <CardTitle className="text-sm">Machine commissioning preflight</CardTitle>
           <CardDescription className="text-xs leading-relaxed">
-            Live configuration checks for location, OEM evidence, shift planning, maintenance and operator reporting
+            Live configuration checks for location, optional OEM evidence, shift planning, maintenance and operator reporting
           </CardDescription>
         </div>
         <Button
@@ -73,7 +75,7 @@ export function AssetCommissioningReadinessPanel({assetId}: {assetId:string}) {
                 {data.configuredCount} of {data.totalChecks} configuration checks complete
               </span>
               <Badge variant="outline" className="max-w-full whitespace-normal text-left text-[11px]">
-                {data.softwarePreflightComplete?'Software configuration checked':'Setup/review still required'}
+                {data.softwarePreflightComplete?'Software configuration checked':'Setup/review still required for full preflight'}
               </Badge>
             </div>
             <div className="grid min-w-0 grid-cols-1 gap-2 lg:grid-cols-2">
@@ -108,5 +110,7 @@ export function AssetCommissioningReadinessPanel({assetId}: {assetId:string}) {
         )}
       </CardContent>
     </Card>
+    <MachineEngineeringEvidencePanel assetId={assetId}/>
+    </div>
   );
 }

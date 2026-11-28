@@ -265,6 +265,8 @@ function ConfigLoadingSkeleton() {
 // MAIN PAGE COMPONENT
 // ============================================================================
 
+import { IndustrialAIProfiles } from './IndustrialAIProfiles';
+
 export function AIConfigPage() {
   const { navigate } = useNavigationStore();
 
@@ -499,6 +501,7 @@ export function AIConfigPage() {
         </div>
       </div>
 
+      <IndustrialAIProfiles/>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 max-w-[1200px]">
         {/* ── LEFT COLUMN ── */}
         <div className="space-y-6">

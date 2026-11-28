@@ -15,7 +15,7 @@ export const capabilityProviders:Record<Capability,readonly SpecialistProvider[]
  economyImage:['disabled','gemini','openai','zai-api'],fallback:['disabled','gemini','openai','zai-api','anthropic','groq','openrouter','cerebras'],
 };
 export const suggestedModels:Partial<Record<SpecialistProvider,Partial<Record<Capability,string[]>>>>={
- gemini:{intelligence:['gemini-3.1-pro-preview','gemini-3.8-flash','gemini-3.5-flash-lite'],vision:['gemini-3.1-pro-preview','gemini-3.8-flash','gemini-3.5-flash-lite'],documents:['gemini-3.1-pro-preview','gemini-3.8-flash','gemini-3.5-flash-lite'],research:['gemini-3.1-pro-preview','gemini-3.8-flash','gemini-3.5-flash-lite'],
+ gemini:{intelligence:['gemini-3.1-pro-preview','gemini-2.5-flash','gemini-2.5-flash-lite','gemini-3.5-flash-lite'],vision:['gemini-3.1-pro-preview','gemini-2.5-flash','gemini-2.5-flash-lite','gemini-3.5-flash-lite'],documents:['gemini-3.1-pro-preview','gemini-2.5-flash','gemini-2.5-flash-lite','gemini-3.5-flash-lite'],research:['gemini-3.1-pro-preview','gemini-2.5-flash','gemini-2.5-flash-lite','gemini-3.5-flash-lite'],
  image:['gemini-3-pro-image','gemini-nano-banana-2.1','gemini-3.1-flash-image'],economyImage:['gemini-nano-banana-2.1','gemini-3.1-flash-image'],fallback:['gemini-3.5-flash-lite']},
  openai:{intelligence:['gpt-4.1','gpt-4o'],vision:['gpt-4.1','gpt-4o'],image:['gpt-image-2.6-sunburst','gpt-image-2.5-sunburst','gpt-image-2','gpt-image-1.5'],economyImage:['gpt-image-2.6-flare','gpt-image-2.5-flare','gpt-image-1-mini'],fallback:['gpt-4.1-mini']},
  'zai-api':{intelligence:['glm-5.3'],research:['search-prime'],image:['glm-image'],economyImage:['glm-image'],fallback:['glm-5.3']},

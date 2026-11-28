@@ -1,8 +1,9 @@
+import {resolveProviderKey,credentialStatus,type CredentialProvider} from '@/lib/ai/industrial-credentials';
 import {NextRequest,NextResponse} from 'next/server';
 import {db} from '@/lib/db';
 import {getSession,hasPermission,isAdmin} from '@/lib/auth';
 import {readBoundedJsonObject,BoundedJsonError} from '@/lib/smart-anatomy/bounded-json';
-import {readProfiles,validateProfiles,capabilities,credentialNames,providerKey,type Capability} from '@/lib/ai/industrial-profiles';
+import {readProfiles,validateProfiles,capabilities,credentialNames,type Capability} from '@/lib/ai/industrial-profiles';
 import {getSpecialistConfig,callSpecialist,reserveSpecialist,SpecialistError} from '@/lib/ai/industrial-client';
 import {invalidateAIConfigCache} from '@/lib/ai-client';
 export const dynamic='force-dynamic';
@@ -11,7 +12,7 @@ const ok=(data:unknown)=>NextResponse.json({success:true,data},{headers});
 const fail=(error:string,status:number)=>NextResponse.json({success:false,error},{status,headers});
 async function snapshot(){
  const {legacy,profiles}=await getSpecialistConfig();
- const credentials=Object.fromEntries(Object.keys(credentialNames).map(provider=>[provider,!!providerKey(provider as keyof typeof credentialNames,legacy)]));
+ const credentials=Object.fromEntries(Object.keys(credentialNames).map(provider=>[provider,credentialStatus(provider as CredentialProvider,legacy).configured]));
  const now=new Date(),day=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate())),month=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),1));
  const usage=await Promise.all(capabilities.map(async cap=>({cap,daily:await db.auditLog.count({where:{entityType:'industrial_ai_usage',action:cap,createdAt:{gte:day}}}),monthly:await db.auditLog.count({where:{entityType:'industrial_ai_usage',action:cap,createdAt:{gte:month}}})})));
  return {profiles,credentials,revision:legacy?.updatedAt.toISOString()||null,usage};
@@ -49,8 +50,8 @@ export async function POST(req:NextRequest){
    const cap=body.capability as Capability,{legacy,profiles}=await getSpecialistConfig(),profile=profiles[cap];
    if(['legacy','disabled'].includes(profile.provider))return fail('Save an enabled specialist profile first',400);
    const image=cap==='image'||cap==='economyImage';
-   const key=providerKey(profile.provider,legacy,image);
-   if(!key)return fail('Configure the named server credential before testing',400);
+   const key=resolveProviderKey(profile.provider,legacy,image);
+   if(!key)return fail('Save the provider credential in AI Configuration before testing',400);
    if(cap==='research')return fail('Test grounded research from the engineering source workspace so required search suggestions and citations are displayed',400);
    await reserveSpecialist(cap,profile,{userId:session.userId});
    const started=Date.now();

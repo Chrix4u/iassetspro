@@ -1,5 +1,6 @@
+import {resolveProviderKey} from '@/lib/ai/industrial-credentials';
 import {db} from '@/lib/db';
-import {readProfiles,providerKey,shouldFallback,type Capability,type SpecialistProfile} from './industrial-profiles';
+import {readProfiles,shouldFallback,type Capability,type SpecialistProfile} from './industrial-profiles';
 
 type Message={role:'system'|'user'|'assistant';content:string};
 export type InlineSource={mimeType:'image/png'|'image/jpeg'|'image/webp'|'application/pdf';data:string};
@@ -105,13 +106,13 @@ export async function runSpecialist(cap:Capability,messages:Message[],options:Pa
  if(expectedProfile&&JSON.stringify(profile)!==JSON.stringify(expectedProfile))throw new SpecialistError('AI profile changed; refresh before submitting the request',409);
  if(profile.provider==='disabled'||profile.provider==='legacy')throw new SpecialistError('Configure and enable this specialist capability first',400);
  await reserveSpecialist(cap,profile,actor);
- try{return await callSpecialist(profile,providerKey(profile.provider,legacy,!!options.image),messages,options);}
+ try{return await callSpecialist(profile,resolveProviderKey(profile.provider,legacy,!!options.image),messages,options);}
  catch(e){
   // Only general text is allowed to fail over; never send private image/PDF,
   // grounded research or potentially billed image requests to another vendor.
   const fallback=profiles.fallback;
   if(cap!=='intelligence'||options.source||options.image||options.ground||!(e instanceof SpecialistError)||!shouldFallback(e.status)||fallback.provider==='disabled'||fallback.provider===profile.provider)throw e;
   await reserveSpecialist('fallback',fallback,actor);
-  return callSpecialist(fallback,providerKey(fallback.provider,legacy),messages,options);
+  return callSpecialist(fallback,resolveProviderKey(fallback.provider,legacy),messages,options);
  }
 }

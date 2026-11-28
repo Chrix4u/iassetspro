@@ -123,8 +123,8 @@ const PROVIDERS: ProviderOption[] = [
   },
   {
     id: 'gemini',
-    label: 'Google Gemini ★ FREE',
-    description: 'Gemini 2.5 Flash — powerful, fast, no credit card needed',
+    label: 'Google Gemini',
+    description: 'Account-dependent free and paid models. Use the independent key manager to discover available models.',
     icon: Sparkles,
     color: 'text-blue-600 dark:text-blue-400',
     bgColor: 'bg-blue-50 dark:bg-blue-950/30',
@@ -192,7 +192,7 @@ const PROVIDERS: ProviderOption[] = [
 const MODEL_SUGGESTIONS: Record<string, string[]> = {
   'zai-sdk': ['z-ai-default'],
   'zai-api': ['glm-5.3', 'glm-4.6', 'glm-4.5'],
-  'gemini': ['gemini-2.5-flash-preview-05-20', 'gemini-2.5-flash-preview-04-17', 'gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-1.5-pro'],
+  'gemini': ['gemini-2.5-flash-lite','gemini-2.5-flash','gemini-3.5-flash-lite','gemini-3.1-pro-preview'],
   'groq': ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'mixtral-8x7b-32768', 'gemma2-9b-it'],
   'openrouter': ['google/gemini-2.5-flash-preview', 'meta-llama/llama-3.3-70b-instruct:free', 'qwen/qwen-2.5-72b-instruct:free', 'mistralai/mistral-7b-instruct:free'],
   'cerebras': ['llama-3.3-70b', 'llama3.1-8b'],
@@ -278,6 +278,7 @@ export function AIConfigPage() {
   const [testing, setTesting] = useState(false);
   const [showApiKey, setShowApiKey] = useState(false);
   const [showImageApiKey, setShowImageApiKey] = useState(false);
+  const [geminiModels,setGeminiModels]=useState<{id:string;name:string}[]>([]);
   const [showMeshyApiKey, setShowMeshyApiKey] = useState(false);
   const [showTripo3dApiKey, setShowTripo3dApiKey] = useState(false);
   const [testResult, setTestResult] = useState<TestResult | null>(null);
@@ -350,13 +351,15 @@ export function AIConfigPage() {
 
   // ── When provider changes, update default model ──
   const handleProviderChange = (provider: ProviderType) => {
-    const defaultModel = MODEL_SUGGESTIONS[provider]?.[0] || '';
+    const defaultModel = provider==='gemini'?'':MODEL_SUGGESTIONS[provider]?.[0] || '';
     const defaultImageModel = IMAGE_MODEL_SUGGESTIONS[provider]?.[0] || '';
     setConfig(prev => ({
       ...prev,
       provider,
       llmModel: defaultModel,
       imageModel: defaultImageModel,
+      // Do not carry a different vendor's typed API key into the new selection.
+      ...(provider!==prev.provider?{apiKey:'',imageApiKey:'',hasApiKey:false,hasImageApiKey:false}:{}),
       // Clear API key when switching to built-in
       ...(provider === 'zai-sdk' ? { apiKey: '', imageApiKey: '', customEndpoint: '' } : {}),
       ...(provider === 'zai-api' ? { customEndpoint: 'https://api.z.ai/api/paas/v4' } : {}),
@@ -476,6 +479,7 @@ export function AIConfigPage() {
   if (loading) return <ConfigLoadingSkeleton />;
 
   const isBuiltIn = config.provider === 'zai-sdk';
+  const modelChoices=config.provider==='gemini'&&geminiModels.length?geminiModels.filter(m=>!/(image|banana|audio|tts|live|robotics)/i.test(m.id)).map(m=>m.id):MODEL_SUGGESTIONS[config.provider]||[];
 
   return (
     <div className="page-content">
@@ -502,7 +506,7 @@ export function AIConfigPage() {
         </div>
       </div>
 
-      <IndustrialAIProfiles/>
+      <IndustrialAIProfiles onGeminiModels={setGeminiModels}/>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 max-w-[1200px]">
         {/* ── LEFT COLUMN ── */}
         <div className="space-y-6">
@@ -560,12 +564,13 @@ export function AIConfigPage() {
                 <Input
                   value={config.llmModel}
                   onChange={(e) => updateConfig('llmModel', e.target.value)}
-                  placeholder={MODEL_SUGGESTIONS[config.provider]?.[0] || 'Enter model name...'}
+                  placeholder={config.provider==='gemini'?'Enter an account-listed model ID':'Enter model name...'}
                   className="h-9 text-sm"
                 />
-                {(MODEL_SUGGESTIONS[config.provider]?.length ?? 0) > 0 && (
+                {config.provider==='gemini'&&<p className="text-xs text-muted-foreground">Use Provider API keys above to discover Gemini models. Prefer specialist settings to keep Z.ai active. Model IDs are editable; examples are not guaranteed available.</p>}
+                {modelChoices.length > 0 && (
                   <div className="flex flex-wrap gap-1 mt-1">
-                    {(MODEL_SUGGESTIONS[config.provider] || []).map((model) => (
+                    {modelChoices.map((model) => (
                       <button
                         key={model}
                         type="button"

@@ -1,3 +1,4 @@
+import {resolveProviderKey} from '@/lib/ai/industrial-credentials';
 import {createHash,randomUUID} from 'node:crypto';
 import {writeFile,open,unlink} from 'node:fs/promises';
 import {constants} from 'node:fs';
@@ -10,7 +11,6 @@ import {getPlantScope,canAccessPlantStrict} from '@/lib/plant-scope';
 import {readBoundedMultipart,MultipartUploadError} from '@/lib/smart-anatomy/limited-multipart';
 import {privateCadStorageRoot,assertPrivateCadStorageReady} from '@/lib/smart-anatomy/private-cad-storage';
 import {getSpecialistConfig,runSpecialist,SpecialistError,type InlineSource} from '@/lib/ai/industrial-client';
-import {providerKey} from '@/lib/ai/industrial-profiles';
 
 export const runtime='nodejs';
 export const maxDuration=180;
@@ -60,7 +60,7 @@ export async function POST(req:NextRequest){
   if(componentId&&component?.assetId!==assetId)return fail('Component not found for this machine',404);
   const {legacy,profiles}=await getSpecialistConfig(),profile=profiles[cap];
   if(['legacy','disabled'].includes(profile.provider))return fail('Enable a specialist illustration provider in AI Settings before using this workspace',400);
-  if(!providerKey(profile.provider,legacy,true))return fail('The selected image provider credential is not configured',400);
+  if(!resolveProviderKey(profile.provider,legacy,true))return fail('The selected image provider credential is not configured',400);
   const root=await storage();
   const file=form.get('reference');
   let reference:InlineSource|undefined,referenceHash:string|null=null;

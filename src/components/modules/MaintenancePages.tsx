@@ -1,5 +1,6 @@
 'use client';
 
+import { showConfirm } from '@/components/shared/AppDialogProvider';
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { toast } from 'sonner';
 import { useAuthStore } from '@/stores/authStore';
@@ -3946,7 +3947,7 @@ export function WODetailPage({ id, onUpdate }: { id: string; onUpdate: () => voi
   };
 
   const handleRejectSuggestedItem = async (itemType: 'part' | 'tool', itemId: string) => {
-    if (!confirm(`Remove this recommended ${itemType === 'part' ? 'material' : 'tool'} from the work plan?`)) return;
+    if (!await showConfirm({title:"Remove recommendation?",description:`Remove this recommended ${itemType === 'part' ? 'material' : 'tool'} from the work plan?`,confirmLabel:"Remove",tone:'destructive'})) return;
     try {
       const res = await api.put(`/api/work-orders/${id}/suggested-items`, {
         action: 'remove_recommendation',
@@ -7130,13 +7131,13 @@ export function WODetailPage({ id, onUpdate }: { id: string; onUpdate: () => voi
                               {!isWOFinalized && mr.status === 'pending' && canReviewMaterialRequestAsAccountableSupervisor() && (
                                 <>
                                   <Button size="sm" variant="outline" className="h-7 text-[10px] px-2 text-emerald-600 hover:text-emerald-700 border-emerald-300 bg-emerald-50" onClick={() => handleMatRequestAction(mr.id, 'supervisor_approve')}><CheckCircle2 className="h-3 w-3 mr-1" />Approve</Button>
-                                  <Button size="sm" variant="outline" className="h-7 text-[10px] px-2 text-red-500 hover:text-red-600 border-red-200" onClick={() => { if (!confirm('Reject this material request?')) return; handleMatRequestAction(mr.id, 'supervisor_reject', { notes: 'Rejected by supervisor' }); }}><XCircle className="h-3 w-3 mr-1" />Reject</Button>
+                                  <Button size="sm" variant="outline" className="h-7 text-[10px] px-2 text-red-500 hover:text-red-600 border-red-200" onClick={async () => { if (!await showConfirm({title:"Reject material request?",description:'This request will be rejected at your current approval stage.',confirmLabel:"Reject request",tone:'destructive'})) return; handleMatRequestAction(mr.id, 'supervisor_reject', { notes: 'Rejected by supervisor' }); }}><XCircle className="h-3 w-3 mr-1" />Reject</Button>
                                 </>
                               )}
                               {!isWOFinalized && mr.status === 'supervisor_approved' && isStoreOrAdminLocal() && (
                                 <>
                                   <Button size="sm" variant="outline" className="h-7 text-[10px] px-2 text-teal-600 hover:text-teal-700 border-teal-300 bg-teal-50" onClick={() => handleMatRequestAction(mr.id, 'storekeeper_approve')}><Warehouse className="h-3 w-3 mr-1" />Store Approve</Button>
-                                  <Button size="sm" variant="outline" className="h-7 text-[10px] px-2 text-red-500 hover:text-red-600 border-red-200" onClick={() => { if (!confirm('Reject this material request?')) return; handleMatRequestAction(mr.id, 'storekeeper_reject', { notes: 'Rejected by store' }); }}><XCircle className="h-3 w-3 mr-1" />Reject</Button>
+                                  <Button size="sm" variant="outline" className="h-7 text-[10px] px-2 text-red-500 hover:text-red-600 border-red-200" onClick={async () => { if (!await showConfirm({title:"Reject material request?",description:'This request will be rejected at your current approval stage.',confirmLabel:"Reject request",tone:'destructive'})) return; handleMatRequestAction(mr.id, 'storekeeper_reject', { notes: 'Rejected by store' }); }}><XCircle className="h-3 w-3 mr-1" />Reject</Button>
                                 </>
                               )}
                               {!isWOFinalized && mr.status === 'storekeeper_approved' && isStoreOrAdminLocal() && (

@@ -80,8 +80,15 @@ test('isolated mobile Work Center can be created, viewed, edited and deactivated
   await expect(page.getByText('35 units/hour')).toBeVisible();
 
   await page.getByRole('button', { name: 'Actions for ' + updatedName }).click();
-  page.once('dialog', async dialog => { await dialog.accept(); });
   await page.getByRole('menuitem', { name: 'Deactivate' }).click();
+  const confirmation=page.getByRole('alertdialog',{name:'Deactivate work center?'});
+  await expect(confirmation).toBeVisible();
+  await confirmation.getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect(page.getByRole('cell',{name:updatedName,exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Actions for '+updatedName}).click();
+  await page.getByRole('menuitem',{name:'Deactivate'}).click();
+  await expect(confirmation).toBeVisible();
+  await confirmation.getByRole('button',{name:'Deactivate',exact:true}).click();
   await expect(page.getByRole('cell', { name: updatedName, exact: true })).toHaveCount(0, { timeout: 15_000 });
 });
 

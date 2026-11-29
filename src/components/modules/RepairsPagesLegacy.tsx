@@ -1,5 +1,6 @@
 'use client';
 
+import { showConfirm } from '@/components/shared/AppDialogProvider';
 import { formatUiDate, formatUiDateTime } from '@/lib/date-display';
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { formatDistanceToNow } from 'date-fns';
@@ -2634,7 +2635,7 @@ export function RepairToolTransfersPage() {
                           )}
                           {/* Cancel — requester or supervisor */}
                           {t.status === 'pending' && (user?.id === t.requestedById || isAdmin() || userRoleSlugs.some(slug => ['maintenance_supervisor', 'maintenance_manager', 'plant_manager'].includes(slug))) && (
-                            <Button size="sm" variant="ghost" className="h-7 text-[10px] text-red-500" onClick={() => { if (confirm('Cancel this transfer request?')) handleAction(t.id, 'cancel'); }}>Cancel</Button>
+                            <Button size="sm" variant="ghost" className="h-7 text-[10px] text-red-500" onClick={async () => { if (await showConfirm({title:"Cancel transfer request?",description:'The pending transfer request will be cancelled.',confirmLabel:"Cancel transfer",tone:'destructive'})) handleAction(t.id, 'cancel'); }}>Cancel</Button>
                           )}
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-7 w-7"><MoreHorizontal className="h-3.5 w-3.5" /></Button></DropdownMenuTrigger>
@@ -2728,7 +2729,7 @@ export function RepairToolTransfersPage() {
                 {detailItem.status === 'pending' && (user?.id === detailItem.requestedById || isAdmin() || userRoleSlugs.some(slug => ['maintenance_supervisor', 'maintenance_manager', 'plant_manager'].includes(slug))) && (<>
                   <Separator />
                   <div className="flex flex-wrap gap-2">
-                    <Button size="sm" variant="ghost" className="text-red-500" onClick={() => { if (confirm('Cancel this transfer request?')) handleAction(detailItem.id, 'cancel'); }} disabled={submitting}>Cancel Transfer</Button>
+                    <Button size="sm" variant="ghost" className="text-red-500" onClick={async () => { if (await showConfirm({title:"Cancel transfer request?",description:'The pending transfer request will be cancelled.',confirmLabel:"Cancel transfer",tone:'destructive'})) handleAction(detailItem.id, 'cancel'); }} disabled={submitting}>Cancel Transfer</Button>
                   </div>
                 </>)}
               </TabsContent>

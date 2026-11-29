@@ -55,7 +55,7 @@ export function PmTemplateTaskPickerDialog({ open, onOpenChange, excludedTaskIds
     setSelectedTaskIds((current) => current.includes(id) ? current.filter((taskId) => taskId !== id) : [...current, id]);
   };
 
-  const confirm = async () => {
+  const addSelectedTasks = async () => {
     if (!selectedTaskIds.length) return;
     setSubmitting(true);
     try {
@@ -74,7 +74,7 @@ export function PmTemplateTaskPickerDialog({ open, onOpenChange, excludedTaskIds
     size="extra-wide"
     footer={<div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-end">
       <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>Cancel</Button>
-      <Button onClick={() => void confirm()} disabled={submitting || selectedTaskIds.length === 0}>
+      <Button onClick={() => void addSelectedTasks()} disabled={submitting || selectedTaskIds.length === 0}>
         {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
         Add {selectedTaskIds.length || ''} Selected Task{selectedTaskIds.length === 1 ? '' : 's'}
       </Button>

@@ -1,5 +1,6 @@
 'use client';
 
+import { showAlert } from '@/components/shared/AppDialogProvider';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { api } from '@/lib/api';
 import {
@@ -781,7 +782,7 @@ function TrendViewer({ tagMonitor }: { tagMonitor: TagMonitor[] }) {
 function ComparisonView({ tagMonitor }: { tagMonitor: TagMonitor[] }) {
   const [selectedSources, setSelectedSources] = useState<string[]>([]);
   const [timeRange, setTimeRange] = useState<TimeRange>('24h');
-  const [chartData, setChartData] = useState<Record<string, number | null>[]>([]);
+  const [chartData, setChartData] = useState<Array<{ time: string } & Record<string, string | number | null>>>([]);
   const [chartLoading, setChartLoading] = useState(false);
 
   const toggleSource = (srcId: string) => {
@@ -1040,7 +1041,7 @@ function DownsamplingStatusCard() {
     setRunningJob(true);
     try {
       const res = await api.post('/api/historian/downsample', {});
-      if (res.success) alert(`Downsampling complete: ${res.data.sourcesProcessed} sources processed`);
+      if (res.success) await showAlert({title:'Downsampling complete',description:`${res.data.sourcesProcessed} sources processed.`,tone:'success'});
     } catch (e) { console.error(e); }
     finally { setRunningJob(false); }
   };
@@ -1122,7 +1123,7 @@ function RetentionPolicyCard() {
     setRunningCleanup(true);
     try {
       const res = await api.post('/api/historian/retention', { action: 'execute-all' });
-      if (res.success) alert(`Cleanup complete: ${res.data.totalDeleted} records deleted`);
+      if (res.success) await showAlert({title:'Cleanup complete',description:`${res.data.totalDeleted} records deleted.`,tone:'success'});
     } catch (e) { console.error(e); }
     finally { setRunningCleanup(false); }
   };

@@ -1,5 +1,6 @@
 'use client';
 
+import { showConfirm } from '@/components/shared/AppDialogProvider';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ClipboardCheck, Download, Eye, Gauge, Loader2, Printer, RefreshCw, Save } from 'lucide-react';
 import { toast } from 'sonner';
@@ -605,8 +606,8 @@ export function PmMachineInspectionChecklistPanel({
             </div>
             <div className="w-full sm:w-[230px] space-y-1">
               <Label className="text-xs">Reading source</Label>
-              <Select value={captureMode} disabled={busy} onValueChange={(value) => {
-                if (ready.length && !window.confirm('Change the source and clear unsaved readings?')) return;
+              <Select value={captureMode} disabled={busy} onValueChange={async (value) => {
+                if (ready.length && !await showConfirm({title:"Change reading source?",description:'Changing the source clears unsaved readings.',confirmLabel:"Change source",tone:'warning'})) return;
                 setEntries({});
                 setCaptureMode(value as 'digital' | 'paper');
               }}>

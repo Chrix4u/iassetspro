@@ -29,6 +29,9 @@ const eslintConfig = [...nextCoreWebVitals, ...nextTypescript, {
     "@next/next/no-img-element": "off",
     "@next/next/no-html-link-for-pages": "off",
     
+    // Never reintroduce native browser dialogs in application code. Local functions are unaffected.
+    "no-restricted-globals": ["error", ...["alert","confirm","prompt"].map(name=>({name,message:"Use the application dialog service instead."}))],
+    "no-restricted-properties": ["error", ...["window","globalThis","self"].flatMap(object=>["alert","confirm","prompt"].map(property=>({object,property,message:"Use the application dialog service instead."})))],
     // General JavaScript rules
     "prefer-const": "off",
     "no-unused-vars": "off",

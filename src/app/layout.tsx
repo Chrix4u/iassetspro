@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import "./page-layout.css";
 import "./responsive-overrides.css";
+import { AppDialogProvider } from "@/components/shared/AppDialogProvider";
 import { Toaster } from "@/components/ui/sonner";
 import { ThemeProvider } from "@/components/theme-provider";
 import { OfflineStorageBootstrap } from "@/components/core/OfflineStorageBootstrap";
@@ -69,7 +70,7 @@ export default function RootLayout({
           disableTransitionOnChange
         >
           <OfflineStorageBootstrap />
-          {children}
+          <AppDialogProvider>{children}</AppDialogProvider>
           <Toaster position="top-right" richColors closeButton />
         </ThemeProvider>
       </body>

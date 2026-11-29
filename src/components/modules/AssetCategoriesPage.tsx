@@ -1,5 +1,6 @@
 'use client';
 
+import { showConfirm } from '@/components/shared/AppDialogProvider';
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
 import { useAuthStore } from '@/stores/authStore';
@@ -171,7 +172,7 @@ export default function AssetCategoriesPage() {
       toast.error('Cannot delete category with sub-categories');
       return;
     }
-    if (!confirm(`Delete "${cat.name}"? This will deactivate it.`)) return;
+    if (!await showConfirm({title:"Deactivate asset category?",description:`Delete "${cat.name}"? This will deactivate it.`,confirmLabel:"Deactivate",tone:'destructive'})) return;
     const res = await api.delete(`/api/asset-categories/${cat.id}`);
     if (res.success) {
       toast.success('Category deleted');

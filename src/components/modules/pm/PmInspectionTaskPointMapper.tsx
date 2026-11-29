@@ -1,5 +1,6 @@
 'use client';
 
+import { showConfirm } from '@/components/shared/AppDialogProvider';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Loader2, Save } from 'lucide-react';
 import { toast } from 'sonner';
@@ -83,9 +84,7 @@ export function PmInspectionTaskPointMapper({
 
   const save = async () => {
     if (!data || !componentId || !selectedTask || saving) return;
-    if (selection.length === 0 && !window.confirm(
-      'Save without any inspection checks for this task? It will remain unconfigured on shared parts.'
-    )) return;
+    if (selection.length === 0 && !await showConfirm({title:"Save without inspection checks?",description:'This task will remain unconfigured on shared parts.',confirmLabel:"Save mapping",tone:'warning'})) return;
     setSaving(true);
     try {
       const response = await api.put('/api/pm-inspections/task-point-links', {

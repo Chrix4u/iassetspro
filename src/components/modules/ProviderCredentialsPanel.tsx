@@ -1,4 +1,5 @@
 'use client';
+import { showConfirm } from '@/components/shared/AppDialogProvider';
 import {useEffect,useState} from 'react';
 import {api} from '@/lib/api';
 import {Button} from '@/components/ui/button';
@@ -27,7 +28,7 @@ export function ProviderCredentialsPanel({onChanged,onModels}:{onChanged:()=>voi
  const status=snapshot?.providers.find(x=>x.provider===provider);
  const save=async()=>{
   if(!status||!key||busy||!snapshot?.ready)return;
-  if(!window.confirm('Save or replace only the selected provider credential? This will not switch active models or enable paid features.'))return;
+  if(!await showConfirm({title:"Save provider key?",description:'Save or replace only the selected provider credential. This will not switch active models or enable paid features.',confirmLabel:"Save key",tone:'default'}))return;
   setBusy(true);setError('');setMessage('');
   try{
    const res=await api.post<Snapshot>(endpoint,{action:'save',provider,key,confirm:true,expectedSource:status.source,expectedUpdatedAt:status.updatedAt});

@@ -1,5 +1,6 @@
 'use client';
 
+import { showConfirm, showPrompt } from '@/components/shared/AppDialogProvider';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
@@ -338,9 +339,9 @@ export default function ProductionSurveyPage(){
  };
  const review=async(row:Row,action:'approve'|'reject')=>{
    if(!canManage)return;
-   const note=action==='reject'?window.prompt('Reason for rejecting this production entry:'):'';
+   const note=action==='reject'?await showPrompt({title:'Reject production entry?',description:'Return this production entry for correction. Provide a reason for the operator.',label:'Rejection reason',placeholder:'Enter the reason',confirmLabel:'Reject entry',required:true,tone:'destructive'}):'';
    if(action==='reject'&&!note?.trim())return;
-   if(action==='approve'&&!window.confirm('Approve '+amount(row.outputQuantity)+' '+row.unit+' for '+row.asset.name+'? This will advance linked output and independently reported hour meters, if configured.'))return;
+   if(action==='approve'&&!await showConfirm({title:"Approve production entry?",description:'Approve '+amount(row.outputQuantity)+' '+row.unit+' for '+row.asset.name+'? This will advance linked output and independently reported hour meters, if configured.',confirmLabel:"Approve entry",tone:'warning'}))return;
    setReviewing(row.id);
    try{
      const res=await api.post('/api/production-surveys/'+encodeURIComponent(row.id)+'/review',{action,note});

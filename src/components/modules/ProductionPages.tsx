@@ -1,5 +1,6 @@
 'use client';
 
+import { showConfirm } from '@/components/shared/AppDialogProvider';
 import React, { useEffect, useState, useMemo } from 'react';
 import { toast } from 'sonner';
 import { useAuthStore } from '@/stores/authStore';
@@ -166,7 +167,7 @@ export function ProductionWorkCentersPage() {
     }
   };
   const handleDelete = async (r: WorkCenterRecord) => {
-    if (!window.confirm('Deactivate work center ' + r.code + '?')) return;
+    if (!await showConfirm({title:"Deactivate work center?",description:'Deactivate work center '+r.code+'?',confirmLabel:"Deactivate",tone:'destructive'})) return;
     const res = await api.delete('/api/work-centers/' + encodeURIComponent(r.id));
     if (res.success) {
       toast.success('Work center deactivated');

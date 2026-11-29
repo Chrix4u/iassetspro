@@ -1,5 +1,6 @@
 'use client';
 
+import { showConfirm } from '@/components/shared/AppDialogProvider';
 import React, { useState, useEffect } from 'react';
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/stores/authStore';
@@ -77,7 +78,7 @@ export function ModelManagerPanel({ onSelectModel, onClose: _onClose }: ModelMan
   };
 
   const handleDelete = async (id: string) => {
-    if (!canManage || !confirm('Delete this model? This cannot be undone.')) return;
+    if (!canManage || !await showConfirm({title:"Delete model?",description:'This cannot be undone.',confirmLabel:"Delete model",tone:'destructive'})) return;
     try {
       await api.delete(`/api/model-library/${id}`);
       fetchModels();

@@ -3,6 +3,7 @@ import {db} from '@/lib/db';
 import {getSession,isAdmin} from '@/lib/auth';
 import {readBoundedJsonObject,BoundedJsonError} from '@/lib/smart-anatomy/bounded-json';
 import {credentialProviders,credentialStatus,saveVaultCredential,vaultReady,validateCredential,resolveProviderKey,type CredentialProvider} from '@/lib/ai/industrial-credentials';
+import {geminiDiscoveryError,readGeminiJson} from '@/lib/ai/gemini-discovery';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 const headers={'Cache-Control':'private, no-store'};
@@ -59,11 +60,11 @@ export async function POST(req:NextRequest){
    if(!reserved)return fail('Model discovery limit reached; retry later',429);
    try{
     const res=await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=100',{headers:{'x-goog-api-key':key},signal:AbortSignal.timeout(15000),redirect:'error'});
-    if(!res.ok)return fail('Gemini model discovery returned HTTP '+res.status,res.status===429?429:400);
-    const reader=res.body?.getReader();if(!reader)throw Error('Missing response');
-    const chunks:Uint8Array[]=[];let size=0;
-    try{for(;;){const {done,value}=await reader.read();if(done)break;if(!value)continue;size+=value.length;if(size>1024*1024){await reader.cancel();throw Error('Response too large');}chunks.push(value);}}finally{reader.releaseLock();}
-    const raw=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    if(!res.ok){
+     let body:unknown=null;try{body=await readGeminiJson(res,65536);}catch{/* Never expose arbitrary upstream content. */}
+     const failure=geminiDiscoveryError(res.status,body);return fail(failure.message,failure.status);
+    }
+    const raw=await readGeminiJson(res,1024*1024) as {models?:unknown;nextPageToken?:unknown};
     if(!Array.isArray(raw.models))throw Error('Invalid model catalogue');
     const models=raw.models.flatMap((item:{name?:unknown;displayName?:unknown;supportedGenerationMethods?:unknown})=>{
      if(typeof item?.name!=='string'||!/^models\/gemini-[A-Za-z0-9.-]+$/.test(item.name)||!Array.isArray(item.supportedGenerationMethods)||!item.supportedGenerationMethods.includes('generateContent'))return [];

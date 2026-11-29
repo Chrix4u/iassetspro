@@ -119,3 +119,11 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [ ] Consolidate these three reviewed code changes against current main with full fresh required CI; original branches retained until combined merge. Only backlog edits conflict; all twelve non-document files verified unchanged on main since their respective merge bases.
 - [x] #758 integrated fresh-machine lifecycle and 13-check aggregate audit passed exact-head CI 46273805700. Isolated fixture only; no authorized live database audit yet. Main 94066e49 CI 46320903721 pending.
 - [ ] After combined release: verify active runtime, isolated test artifacts and targeted responsive screenshots. Real OEM source files, original owner workbook, physical witness and authorized off-host recovery remain external acceptance requirements. Gemini stays deferred.
+
+### Final acceptance evidence and administrator audit — 2026-11-29
+- [x] #758 main CI 46320903721 and deployment 46321881568 succeeded; live health exact 94066e49 verified.
+- [x] #759 consolidated CI 46321119106 passed 10/10 and merged 7b186772; combined main CI 46322268917 pending.
+- [x] Reviewed 133 paired desktop/mobile CI captures (266 screenshots) from #758. Broad layout consistent; some captures taken during initial loading and mobile request modal capture not reliable. This is not populated-state or physical-machine signoff.
+- [x] Implement audit-log paginated payload rendering, explicit all-plant admin-only aggregate report in a PostgreSQL read-only transaction, and isolated API/UI authorization and responsive evidence. No production query executed. User-authorized administrator must run report in application after deployment; findings require separate review.
+- [x] Improve creation-modal evidence and wait for production machine selector before capture. Fresh CI pending.
+- [ ] Actual owner workbook PRODUCTION SURVEY 2026.xlsx not recovered from available file sources; original workbook, authentic licensed CAD or approved scan, actual nameplate and independent field witness still required. Do not infer physical or workbook acceptance from synthetic data.

@@ -149,7 +149,8 @@ test('maintenance request shortcut opens creation form at desktop and mobile wid
     const form=page.getByRole('dialog',{name:'Create Maintenance Request'});
     await expect(form).toBeVisible({timeout:30000});
     await expect(form.getByRole('button',{name:'Submit Request'})).toBeVisible();
-    await page.screenshot({path:info.outputPath('create-mr-'+width+'.png')});
+    await expect.poll(async()=>{const box=await form.boundingBox();return !!box&&box.width>0&&box.height>0&&box.x>=-1&&box.x+box.width<=width+1;}).toBe(true);
+    await form.screenshot({path:info.outputPath('create-mr-'+width+'.png'),animations:'disabled'});
     await page.keyboard.press('Escape');
     await expect(form).toHaveCount(0);
     await expect(page).toHaveURL(/#\/maintenance-requests$/);

@@ -283,6 +283,9 @@ for (const [phase, route, heading] of pages) {
       if(route==='dashboard')await expect(main.getByText('Operations Dashboard',{exact:true})).toBeVisible();
       await expect(page).toHaveURL(new RegExp('#/'+route+'$'));
       await expect(page.getByText(/Something went wrong|Page failed to load|Application Error/i)).toHaveCount(0);
+      // Wait for meaningful controls/data rather than capturing transient skeletons.
+      if(route==='production-survey')await expect(main.getByRole('combobox',{name:'Find machine by name or code'})).toBeEnabled({timeout:20000});
+      if(route==='pm-tasks')await expect(main.getByText('Loading PM tasks',{exact:true})).toHaveCount(0);
       // Capture the seeded rendered page, including its real tables/forms.
       await page.screenshot({path:info.outputPath(route+'-'+width+'.png'),animations:'disabled'});
       await expect.poll(async()=>main.evaluate(el=>{

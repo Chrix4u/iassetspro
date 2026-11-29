@@ -39,7 +39,8 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [ ] Validate zero baselines, meter monotonicity, calendar recurrence, next due, scheduler idempotency and duplicate prevention.
 - [x] PM inspection filter layout and synthetic planner-to-A4 portrait worksheet (#736, #738 CI 46136160210); all 44 Repairs UAT cases passed, PDF attached.
 - [ ] Verify sight/instrument technique, actual parameter bounds and physical evidence with engineer.
-- [ ] Failed inspections generate linked corrective work; verify authorization and lifecycle handoff.
+- [x] Existing isolated corrective WO lifecycle coverage (UAT-34, deployed baseline #750); pass after defect does not close corrective work, authorized planner closure advances due, replay does not regenerate.
+- [ ] Extend UAT-34 to cover early evidence and unavailable instrument audit truthfulness and concurrent request-key conflicts across inspection points. Implementation submitted; exact-head CI and deployment pending.
 - [ ] Planner scheduling/assignment, supervisor verification, technician evidence, completion and next-due reset only at authorized closure.
 - [ ] Confirm PM reports, compliance, overdue, backlog and exports against controlled reference cases.
 

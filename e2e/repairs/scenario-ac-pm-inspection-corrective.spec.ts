@@ -12,6 +12,10 @@ import {
 
 test('UAT-34: real inspection records advance their due date only after the corrective WO is verified and closed', async () => {
   test.setTimeout(150_000);
+  if (process.env.CI !== 'true' || process.env.PLAYWRIGHT_BASE_URL !== 'http://127.0.0.1:3000' ||
+    !process.env.DATABASE_URL?.includes('/repairs_uat?schema=public')) {
+    throw new Error('PM inspection acceptance requires disposable Repairs UAT CI');
+  }
 
   const planner = await getToken('planner');
   const technician = await getToken('tech_single');
@@ -58,6 +62,22 @@ test('UAT-34: real inspection records advance their due date only after the corr
 
   const previous = await pointState();
   expect(new Date(previous.nextInspection).getTime()).toBe(dueAt.getTime());
+
+  // Early checks and unavailable instruments are evidence, never PM completion.
+  const early = await apiCall(technician, 'POST', inspectionPath, {
+    requestKey: 'uat-early-' + stamp, inspectionPurpose: 'early_check',
+    outcome: 'pass', value: '60',
+  });
+  expect(early.status, JSON.stringify(early.data)).toBe(201);
+  expect(early.data.data).toMatchObject({nextInspection:null,workOrder:null});
+  expect(new Date((await pointState()).nextInspection).getTime()).toBe(dueAt.getTime());
+  const unavailable = await apiCall(technician, 'POST', inspectionPath, {
+    requestKey: 'uat-unmeasured-' + stamp, outcome: 'not_measured',
+    findings: 'Instrument unavailable during shift',
+  });
+  expect(unavailable.status, JSON.stringify(unavailable.data)).toBe(201);
+  expect(unavailable.data.data).toMatchObject({nextInspection:null,workOrder:null,record:{result:'not_measured',value:null}});
+  expect(new Date((await pointState()).nextInspection).getTime()).toBe(dueAt.getTime());
 
   // Even when technician selects Pass, an out-of-range instrument value forces
   // Fail and generates exactly one linked draft corrective work order.
@@ -142,4 +162,42 @@ test('UAT-34: real inspection records advance their due date only after the corr
   expect(closedReplay.data.data.duplicate).toBe(true);
   expect(closedReplay.data.data.awaitingCloseout).toBe(false);
   expect(closedReplay.data.data.workOrder).toBeNull();
+
+  // Race the same globally unique request key across TWO different points.
+  // Exactly one evidence record must commit and the other must receive 409,
+  // not a database unique-constraint failure or a second condition reading.
+  const second = await apiCall(planner, 'POST', '/api/pm-inspections', {
+    componentId:component!.id,name:'UAT PM second check '+stamp,
+    inspectionType:'measurement',frequency:'weekly',
+    parameterKey:'uat_bearing_temp_second_'+stamp,unit:'C',min:20,max:80,
+    nextInspection:dueAt.toISOString(),
+  });
+  expect(second.status, JSON.stringify(second.data)).toBe(201);
+  const secondPath='/api/pm-inspections/'+encodeURIComponent(second.data.data.id)+'/records';
+  const raceInput={requestKey:'uat-race-'+stamp,outcome:'pass',value:'61',inspectionPurpose:'early_check'};
+  const raced=await Promise.all([
+    apiCall(technician,'POST',inspectionPath,raceInput),
+    apiCall(technician,'POST',secondPath,raceInput),
+  ]);
+  expect(raced.map(r=>r.status).sort()).toEqual([201,409]);
+  const winner=raced.find(r=>r.status===201)!;
+  // Read the actual audit rows from the explicitly isolated fixture only.
+  const {PrismaClient}=await import('@prisma/client');
+  const {createAdapter}=await import('../../src/lib/create-postgres-adapter');
+  const db=new PrismaClient({adapter:createAdapter(process.env.DATABASE_URL!)});
+  try {
+    const ids=[early.data.data.record.id,unavailable.data.data.record.id,winner.data.data.record.id];
+    const audits=await db.auditLog.findMany({where:{entityType:'component_inspection_record',entityId:{in:ids}}});
+    expect(audits).toHaveLength(3);
+    for(const audit of audits){
+      const details=JSON.parse(audit.newValues!);
+      expect(details.dueCycleUpdated).toBe(false);
+      expect(details.nextInspection).toBeNull();
+      expect(details.inspectionPurpose).toBe(audit.entityId===unavailable.data.data.record.id?'routine':'early_check');
+    }
+    expect(await db.componentInspectionRecord.count({where:{requestKey:raceInput.requestKey}})).toBe(1);
+    expect(await db.componentConditionReading.count({where:{
+      componentId:component!.id,parameterKey:{in:['uat_bearing_temp_'+stamp,'uat_bearing_temp_second_'+stamp]},value:61,
+    }})).toBe(1);
+  } finally { await db.$disconnect(); }
 });

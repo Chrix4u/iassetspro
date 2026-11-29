@@ -44,7 +44,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (point.inspectionType !== 'visual' && point.inspectionType !== 'measurement') {
       return NextResponse.json({ success: false, error: 'Use sight or instrument inspection for this PM worksheet' }, { status: 400 });
     }
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return NextResponse.json({ success: false, error: 'Invalid inspection submission details' }, { status: 400 });
+    }
     // An absent state is legitimate for legacy worksheet captures. Never infer
     // Running/Standstill from a machine's current state for a historical record.
     const rawEquipmentState = body.equipmentState;
@@ -125,6 +128,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const snapshot = buildMaintenanceLocationSnapshot(location.get(asset.id) ?? null);
 
     const outcome = await db.$transaction(async (tx) => {
+      // A submission key is globally unique. Lock it BEFORE the point so two
+      // concurrent submissions to different points cannot race the unique index.
+      if (submissionKey) await tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))',
+        'iassetspro:pm-inspection-submission:' + submissionKey);
       // This lock prevents repeated failed submissions creating parallel WOs.
       await tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))', `iassetspro:pm-inspection:${pointId}`);
       // A mobile retry after an uncertain network response must never write
@@ -340,7 +347,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
             fieldInspectorName: evidence.fieldInspectorName,
             paperReference: evidence.paperReference,
             enteredAt: inspectedAt.toISOString(),
-            dueCycleUpdated: mayAdvanceDue && !inspection.isAlarm && !workOrder,
+            inspectionPurpose: purpose,
+            dueCycleUpdated: nextInspection !== null && nextInspection.getTime() !== refreshedPoint.nextInspection?.getTime(),
             findings, workOrderId: workOrder?.id || null, reusedWorkOrder, nextInspection,
           }),
         },

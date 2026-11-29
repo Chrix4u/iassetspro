@@ -24,7 +24,7 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [ ] Verify licensed real CAD/scan import, model validation, component mapping, zoom/pan/rotate, exploded view and mobile controls. Clearly distinguish illustrative geometry; physical validation requires authorized evidence.
 - [x] Installed spare-part plant and provenance integrity (#723): ten regression tests, merged and deployed.
 - [ ] Component registry digital-twin ownership validation and concurrent duplicate response implemented with isolated manual create/edit acceptance. Exact-head CI pending; historical inconsistencies remain read-only audit work.
-- [ ] Independently verify remaining cross-plant asset/component relationships, concurrent duplicate/quantity handling and historical inconsistencies without mutating real records.
+- [ ] Independently verify remaining cross-plant asset/component relationships, concurrent duplicate/quantity handling and historical inconsistencies without mutating real records. Added aggregate-only SQL integrity review and isolated schema verification; authorized live read-only execution remains outstanding.
 
 ## P0 — Production operations
 - [ ] Shift definitions including overnight, crew and team leader, planner targets and published plans.
@@ -33,7 +33,7 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [x] Compare production formula and period aggregation to controlled repository workbook mapping (#739, CI 46136357384); daily, Sunday-start weekly, monthly, quarterly, yearly, custom intervals, mixed units and unreported vs approved-zero shifts passed. Original external workbook and export parity remain separate acceptance tasks.
 - [ ] Confirm original owner workbook and exported figures against witnessed input.
 - [x] Integrated isolated production meter → PM due → work-order closure → 10,500-yard recurrence regression (#725, CI 46033149251); merged.
-- [ ] Complete owner-guided commissioning demonstration from fresh asset registration through production, PM and repairs.
+- [ ] Complete owner-guided commissioning demonstration from fresh asset registration through production, PM and repairs. Extended isolated same-machine test now covers operator MR, supervisor approval, planner WO, technician usage, store reconciliation, stock balance and final closure; exact-head CI pending. Physical witness still required.
 
 ## P0 — Preventive maintenance
 - [ ] Task library, templates, part-specific assignments, calendar and usage frequencies only.

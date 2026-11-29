@@ -44,7 +44,10 @@ describe('RWOP direct-id scope hardening', () => {
     expect(spareDetail).toContain('canViewAllSparePartReturns(actor)');
     expect(spareDetail).toContain('sparePartReturn.requestedById !== session.userId');
     expect(spareDetail).toContain('this spare part return is outside your scope');
-    expect(spareDetail).toContain('const recordPlantId = existing.plantId || existing.workOrder?.plantId');
+    expect(spareDetail).toContain('const recordPlantId = existing.workOrder?.plantId');
+    expect(spareDetail).toContain('existing.plantId && existing.plantId !== recordPlantId');
+    expect(spareDetail).toContain('Spare part return plant does not match its work order');
+    expect(spareDetail).toContain('status: existing.status, updatedAt: existing.updatedAt');
     expect(spareDetail).toContain('canAccessPlantStrict(plantScope, recordPlantId)');
   });
 });

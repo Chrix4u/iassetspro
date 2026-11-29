@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/db';
 import { getSession } from '@/lib/auth';
 import { notifyUser } from '@/lib/notifications';
 import { authorizeMaterialRequestPlant } from '@/lib/plant-auth-helpers';
@@ -40,91 +39,15 @@ export async function POST(request: NextRequest) {
     if (!plantAuth.ok) return plantAuth.response;
 
     const resolvedWastedQty = wastedQty ?? 0;
-    const declaration = await db.repairMaterialRequest.findUnique({
-      where: { id },
-      select: {
-        declaredConsumedQty: true,
-        declaredWastedQty: true,
-        declaredReturnQty: true,
-        usageDeclaredAt: true,
-        usageDeclaredById: true,
-        quantityIssued: true,
-        quantityApproved: true,
-        quantityReturned: true,
-      },
-    });
-    if (!declaration) {
-      return NextResponse.json({ success: false, error: 'Material request not found' }, { status: 404 });
-    }
-
-    const hasTechnicianDeclaration = !!declaration.usageDeclaredAt;
-    const storeAdjustedDeclaration = hasTechnicianDeclaration && (
-      Math.abs((declaration.declaredConsumedQty ?? 0) - consumedQty) > 0.001 ||
-      Math.abs((declaration.declaredWastedQty ?? 0) - resolvedWastedQty) > 0.001
-    );
     const normalizedNotes = typeof notes === 'string' ? notes.trim() : '';
-    const issuedForCondition = Number(declaration.quantityIssued || declaration.quantityApproved || 0);
-    const targetReturned = Math.max(0, issuedForCondition - consumedQty - resolvedWastedQty);
-    const additionalReturn = Math.max(0, targetReturned - Number(declaration.quantityReturned || 0));
-    const validReturnConditions = ['serviceable', 'damaged', 'defective'];
-    if (additionalReturn > 0.001 && !validReturnConditions.includes(returnCondition)) {
-      return NextResponse.json({
-        success: false,
-        error: 'Return condition is required when physical material is returned to store',
-      }, { status: 400 });
-    }
-    if ((!hasTechnicianDeclaration || storeAdjustedDeclaration) && normalizedNotes.length < 5) {
-      return NextResponse.json({
-        success: false,
-        error: !hasTechnicianDeclaration
-          ? 'Technician usage declaration is missing. Document the reconciliation exception in Notes before continuing.'
-          : 'Store figures differ from the technician declaration. Add a reconciliation note explaining the adjustment.',
-      }, { status: 400 });
-    }
-
     const result = await reconcileMaterialRequest(
-      id, session.userId, consumedQty, resolvedWastedQty, normalizedNotes || undefined,
-      additionalReturn > 0.001 ? returnCondition : 'serviceable',
+      id, session.userId, consumedQty, resolvedWastedQty, normalizedNotes || undefined, returnCondition,
     );
     const matReq = result.updated;
     const reconciliationRate = result.issuedQty > 0 ? (consumedQty / result.issuedQty) * 100 : 0;
     const wasteRate = result.issuedQty > 0 ? (resolvedWastedQty / result.issuedQty) * 100 : 0;
 
     if (!result.replay) {
-      await db.auditLog.create({
-        data: {
-          userId: session.userId,
-          action: 'material_request_reconcile',
-          entityType: 'repair_material_request',
-          entityId: id,
-          newValues: JSON.stringify({
-            action: 'reconcile',
-            status: matReq.status,
-            issuedQty: result.issuedQty,
-            consumedQty,
-            wastedQty: resolvedWastedQty,
-            previousReturned: result.existingReturned,
-            targetReturned: result.targetReturned,
-            additionalReturnedToStock: result.additionalReturnedToStock,
-            additionalReturnedToHold: result.additionalReturnedToHold,
-            returnCondition: result.returnCondition,
-            returnHoldId: result.returnHold?.id ?? null,
-            reconciliationRate: `${reconciliationRate.toFixed(1)}%`,
-            wasteRate: `${wasteRate.toFixed(1)}%`,
-            itemId: matReq.itemId || null,
-            technicianDeclaration: hasTechnicianDeclaration ? {
-              declaredConsumedQty: declaration.declaredConsumedQty ?? 0,
-              declaredWastedQty: declaration.declaredWastedQty ?? 0,
-              declaredReturnQty: declaration.declaredReturnQty ?? 0,
-              declaredById: declaration.usageDeclaredById,
-              declaredAt: declaration.usageDeclaredAt,
-            } : null,
-            storeAdjustedDeclaration,
-            reconciliationNotes: normalizedNotes || null,
-          }),
-        },
-      });
-
       await notifyUser(
         matReq.requestedById,
         'repair_material_request',

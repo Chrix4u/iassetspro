@@ -380,24 +380,25 @@ export async function reconcileMaterialRequest(
   consumedQty: number,
   wastedQty: number,
   notes?: string | null,
-  returnConditionInput: MaterialReturnCondition = 'serviceable',
+  returnConditionInput?: MaterialReturnCondition,
 ) {
   if (!Number.isFinite(consumedQty) || consumedQty < 0 || !Number.isFinite(wastedQty) || wastedQty < 0) {
     throw new MaterialCustodyValidationError('Consumed and wasted quantities must be non-negative numbers');
   }
   const now = new Date();
-  const returnCondition = normalizeReturnCondition(returnConditionInput);
-  const qualityHold = requiresReturnQualityHold(returnCondition);
 
   return db.$transaction(async (tx) => {
     const request = await tx.repairMaterialRequest.findUnique({ where: { id: requestId }, include: materialInclude });
     if (!request) throw new MaterialCustodyNotFoundError('Material request not found');
     assertMaterialPlantIntegrity(request);
-    if (!['issued', 'picking', 'partially_returned', 'fully_returned', 'closed'].includes(request.status)) {
+    if (!['issued', 'partially_returned', 'fully_returned', 'closed'].includes(request.status)) {
       throw new MaterialCustodyConflictError(`Cannot reconcile: current status is ${request.status}`);
     }
 
-    const issued = request.quantityIssued || request.quantityApproved || 0;
+    const issued = request.quantityIssued;
+    if (!Number.isFinite(issued) || issued <= 0) {
+      throw new MaterialCustodyConflictError('Reconciliation requires an actual issued quantity; reserved or picked stock is not issued');
+    }
     if (consumedQty + wastedQty > issued + EPSILON) {
       throw new MaterialCustodyValidationError(`Consumed (${consumedQty}) + wasted (${wastedQty}) exceeds issued quantity (${issued})`);
     }
@@ -413,11 +414,29 @@ export async function reconcileMaterialRequest(
     const exactReplay = Math.abs((request.consumedQty ?? 0) - consumedQty) <= EPSILON &&
       Math.abs((request.wastedQty ?? 0) - wastedQty) <= EPSILON && additionalReturn <= EPSILON;
 
-    if (request.status === 'closed' && exactReplay) {
+    if (request.status === 'closed') {
+      if (!exactReplay) throw new MaterialCustodyConflictError('Reconciled material is closed; use an authorized audited adjustment instead');
       return {
         updated: request, issuedQty: issued, existingReturned, targetReturned, additionalReturn: 0, replay: true,
-        returnCondition, returnHold: null, additionalReturnedToStock: 0, additionalReturnedToHold: 0,
+        returnCondition: null, returnHold: null, additionalReturnedToStock: 0, additionalReturnedToHold: 0,
       };
+    }
+
+    if (additionalReturn > EPSILON && !['serviceable','damaged','defective'].includes(returnConditionInput || '')) {
+      throw new MaterialCustodyValidationError('Return condition is required when physical material is returned to store');
+    }
+    const returnCondition = normalizeReturnCondition(returnConditionInput);
+    const qualityHold = requiresReturnQualityHold(returnCondition);
+    const normalizedNotes = typeof notes === 'string' ? notes.trim() : '';
+    const hasTechnicianDeclaration = !!request.usageDeclaredAt;
+    const storeAdjustedDeclaration = hasTechnicianDeclaration && (
+      Math.abs((request.declaredConsumedQty ?? 0) - consumedQty) > EPSILON ||
+      Math.abs((request.declaredWastedQty ?? 0) - wastedQty) > EPSILON
+    );
+    if ((!hasTechnicianDeclaration || storeAdjustedDeclaration) && normalizedNotes.length < 5) {
+      throw new MaterialCustodyValidationError(!hasTechnicianDeclaration
+        ? 'Technician usage declaration is missing. Document the reconciliation exception in Notes before continuing.'
+        : 'Store figures differ from the technician declaration. Add a reconciliation note explaining the adjustment.');
     }
 
     const total = consumedQty + wastedQty + targetReturned;
@@ -428,6 +447,11 @@ export async function reconcileMaterialRequest(
       where: {
         id: requestId,
         status: request.status,
+        quantityIssued: request.quantityIssued,
+        usageDeclaredAt: request.usageDeclaredAt,
+        declaredConsumedQty: request.declaredConsumedQty,
+        declaredWastedQty: request.declaredWastedQty,
+        declaredReturnQty: request.declaredReturnQty,
         consumedQty: request.consumedQty,
         wastedQty: request.wastedQty,
         quantityReturned: request.quantityReturned,
@@ -464,11 +488,27 @@ export async function reconcileMaterialRequest(
     }
 
     const updated = await tx.repairMaterialRequest.findUniqueOrThrow({ where: { id: requestId }, include: materialInclude });
+    const additionalReturnedToStock = !qualityHold && request.itemId ? additionalReturn : 0;
+    const additionalReturnedToHold = qualityHold ? additionalReturn : 0;
+    // A committed stock movement must never exist without its matching audit record.
+    await tx.auditLog.create({data:{
+      userId:actorId, action:'material_request_reconcile', entityType:'repair_material_request', entityId:requestId,
+      plantId:request.workOrder.plantId || request.plantId,
+      newValues:JSON.stringify({
+        action:'reconcile',status:updated.status,issuedQty:issued,consumedQty,wastedQty,
+        previousReturned:existingReturned,targetReturned,additionalReturnedToStock,additionalReturnedToHold,
+        returnCondition,returnHoldId:returnHold?.id ?? null,
+        reconciliationRate:`${(consumedQty / issued * 100).toFixed(1)}%`,
+        wasteRate:`${(wastedQty / issued * 100).toFixed(1)}%`,itemId:request.itemId || null,
+        technicianDeclaration:hasTechnicianDeclaration?{
+          declaredConsumedQty:request.declaredConsumedQty ?? 0,declaredWastedQty:request.declaredWastedQty ?? 0,
+          declaredReturnQty:request.declaredReturnQty ?? 0,declaredById:request.usageDeclaredById,declaredAt:request.usageDeclaredAt,
+        }:null,storeAdjustedDeclaration,reconciliationNotes:normalizedNotes || null,
+      }),
+    }});
     return {
       updated, issuedQty: issued, existingReturned, targetReturned, additionalReturn, replay: false,
-      returnCondition, returnHold,
-      additionalReturnedToStock: !qualityHold && request.itemId ? additionalReturn : 0,
-      additionalReturnedToHold: qualityHold ? additionalReturn : 0,
+      returnCondition, returnHold, additionalReturnedToStock, additionalReturnedToHold,
     };
   });
 }

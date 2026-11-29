@@ -105,3 +105,8 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [x] Align rejected-record correction with locked planner fields; preserve original shift identity and previous review metadata in audit.
 - [x] Extend isolated production UAT with reject/resubmit, unauthorized attempts, meter immutability and audit assertions.
 - [ ] Exact-head CI, merge, combined release and verification. Continue core commissioning independently of Gemini.
+
+### Material reconciliation integrity — 2026-11-29
+- [x] Reject reconciliation before physical issue; never derive physical custody from approved quantity. Protect finalized consumption and stock from rewrites, permit exact replay only. Validate technician declaration and physical-return condition inside the transaction and persist the matching audit atomically.
+- [x] Extend existing isolated procurement/material browser UAT with premature reconciliation, closed-state rewrite and exact replay assertions.
+- [ ] Exact-head CI, combined release and VPS verification. No live stock or production records changed.

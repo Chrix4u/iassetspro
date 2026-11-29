@@ -10,12 +10,14 @@ import {
   lookupUserByKey,
   logTime,
   startWO,
+  verifyWO,
 } from './helpers/api';
 
 test('UAT-24: PM compliance analytics reflect real planned-window outcomes in the canonical API and Maintenance Analytics UI', async ({ page, context }) => {
   const suffix = Date.now().toString().slice(-7);
   const plannerToken = await getToken('planner');
   const technicianToken = await getToken('tech_single');
+  const supervisorToken = await getToken('supervisor');
   const assetId = await lookupAssetId(plannerToken, 'UAT-PUMP-001');
   const technicianId = await lookupUserByKey(plannerToken, 'tech_single');
   const supervisorId = await lookupUserByKey(plannerToken, 'supervisor');
@@ -88,10 +90,18 @@ test('UAT-24: PM compliance analytics reflect real planned-window outcomes in th
     expect(new Date(onTimeWo.actualEnd).getTime()).toBeLessThanOrEqual(new Date(onTimeWo.plannedEnd).getTime());
     expect(new Date(lateWo.actualEnd).getTime()).toBeGreaterThan(new Date(lateWo.plannedEnd).getTime());
 
+    // Supervisor verification must not make a genuinely completed PM disappear
+    // from either completion compliance or its monthly completion cohort.
+    await verifyWO(supervisorToken,woIds[0],5);
+    expect((await getWO(plannerToken,woIds[0])).status).toBe('verified');
     const after = await apiCall(plannerToken, 'GET', '/api/pm-analytics');
     expect(after.status).toBe(200);
     expect(Number(after.data.data?.complianceEvaluatedCount || 0)).toBe(baselineEligible + 2);
     expect(Number(after.data.data?.totalGenerated || 0)).toBeGreaterThanOrEqual(baselineGenerated + 2);
+    const month=new Date().toISOString().slice(0,7);
+    const baselineMonth=baseline.data.data.monthlyTrend.find((row:{month:string})=>row.month===month);
+    const afterMonth=after.data.data.monthlyTrend.find((row:{month:string})=>row.month===month);
+    expect(afterMonth.completed).toBe(baselineMonth.completed+2);
     const canonicalRate = after.data.data?.complianceRate;
     expect(canonicalRate).not.toBeNull();
     const expectedRate = `${canonicalRate}%`;

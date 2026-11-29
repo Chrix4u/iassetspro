@@ -25,29 +25,21 @@ export async function PUT(request:NextRequest,{params}:{params:Promise<{id:strin
     if(original.status!=='rejected'||original.meterReadingId||original.runtimeMeterReadingId)
       return NextResponse.json({success:false,error:'Only unposted, rejected records may be corrected'},{status:409});
     const raw=await request.json() as Record<string,unknown>;
-    let parsed:ReturnType<typeof parseProductionSurveyInput>;
-    try{parsed=parseProductionSurveyInput(raw);}
-    catch(error){return NextResponse.json({success:false,error:error instanceof Error?error.message:'Invalid correction'},{status:400});}
-    // A correction edits measured values, never the scheduled machine/date/shift.
-    // Moving a rejected record between plans could misattribute output or PM usage.
-    if(parsed.assetId!==original.assetId||
-       parsed.shiftTemplateId!==original.shiftTemplateId||
-       parsed.productionDate.getTime()!==original.productionDate.getTime())
-      return NextResponse.json({success:false,
-        error:'Machine, production date and shift cannot be changed when correcting a rejected record'},
-        {status:409});
-    const asset=await db.asset.findUnique({where:{id:parsed.assetId},select:{id:true,plantId:true}});
+    if(!raw||typeof raw!=='object'||Array.isArray(raw))
+      return NextResponse.json({success:false,error:'Production survey details are required'},{status:400});
+    const assetId=typeof raw.assetId==='string'?raw.assetId.trim():'';
+    const shiftTemplateId=typeof raw.shiftTemplateId==='string'?raw.shiftTemplateId.trim():'';
+    const productionDateText=typeof raw.productionDate==='string'?raw.productionDate:'';
+    // Preserve the original identity; planner-owned fields are validated only from the locked plan.
+    if(assetId!==original.assetId||shiftTemplateId!==original.shiftTemplateId||
+       productionDateText!==original.productionDate.toISOString().slice(0,10))
+      return NextResponse.json({success:false,error:'Machine, production date and shift cannot be changed when correcting a rejected record'},{status:409});
+    const asset=await db.asset.findUnique({where:{id:assetId},select:{id:true,plantId:true}});
     if(!asset||asset.plantId!==original.plantId)
       return NextResponse.json({success:false,error:'Corrected machine must belong to the original plant'},{status:400});
-    const shift=await db.productionShiftTemplate.findFirst({where:{
-      id:parsed.shiftTemplateId,plantId:original.plantId,isActive:true,
-    }});
+    const shift=await db.productionShiftTemplate.findFirst({where:{id:shiftTemplateId,plantId:original.plantId,isActive:true}});
     if(!shift)return NextResponse.json({success:false,error:'Shift is not configured for this plant'},{status:400});
-    if(parsed.assetMeterId){
-      const meter=await db.assetMeter.findFirst({where:{id:parsed.assetMeterId,assetId:asset.id,isActive:true}});
-      if(!meter||!allowedProductionMeter(meter.meterType)||meter.unit!==parsed.unit)
-        return NextResponse.json({success:false,error:'Production meter does not match machine or output unit'},{status:400});
-    }
+    const productionDate=original.productionDate;
     const record=await db.$transaction(async(tx)=>{
       await tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))','iassetspro:production-survey:'+id);
       const latest=await tx.productionShiftRecord.findUnique({where:{id}});
@@ -56,10 +48,10 @@ export async function PUT(request:NextRequest,{params}:{params:Promise<{id:strin
          latest.productionDate.getTime()!==original.productionDate.getTime())
         throw new Error('Shift correction status changed; reload before editing');
       await tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))',
-        'iassetspro:production-plan:'+parsed.assetId+':'+parsed.productionDate.toISOString().slice(0,10)+':'+parsed.shiftTemplateId);
+        'iassetspro:production-plan:'+assetId+':'+productionDate.toISOString().slice(0,10)+':'+shiftTemplateId);
       const plan=await tx.productionShiftPlan.findUnique({where:{
-        assetId_productionDate_shiftTemplateId:{assetId:parsed.assetId,productionDate:parsed.productionDate,
-          shiftTemplateId:parsed.shiftTemplateId}}});
+        assetId_productionDate_shiftTemplateId:{assetId:assetId,productionDate:productionDate,
+          shiftTemplateId:shiftTemplateId}}});
       if(!plan)throw new Error('Planner must configure this shift before it can be resubmitted');
       if(requiresCrewScope(session)){
         const assigned=await tx.productionShiftAssignment.findUnique({
@@ -72,11 +64,11 @@ export async function PUT(request:NextRequest,{params}:{params:Promise<{id:strin
             throw new Error('You are no longer assigned to this shift; ask a planner to review the correction');
         }
       }
-      const fromPlan=parseProductionSurveyInput({...raw,assetId:parsed.assetId,
-        productionDate:parsed.productionDate.toISOString().slice(0,10),shiftTemplateId:parsed.shiftTemplateId,
+      const fromPlan=parseProductionSurveyInput({...raw,assetId:assetId,
+        productionDate:productionDate.toISOString().slice(0,10),shiftTemplateId:shiftTemplateId,
         unit:plan.unit,targetQuantity:plan.targetQuantity,availableMinutes:plan.availableMinutes});
       if(fromPlan.assetMeterId){
-        const meter=await tx.assetMeter.findFirst({where:{id:fromPlan.assetMeterId,assetId:parsed.assetId,isActive:true}});
+        const meter=await tx.assetMeter.findFirst({where:{id:fromPlan.assetMeterId,assetId:assetId,isActive:true}});
         if(!meter||!allowedProductionMeter(meter.meterType)||meter.unit!==plan.unit)
           throw new Error('Select a production meter matching the planner-approved machine and unit');
       }
@@ -97,10 +89,10 @@ export async function PUT(request:NextRequest,{params}:{params:Promise<{id:strin
       }});
       await tx.auditLog.create({data:{userId:session.userId,action:'update',entityType:'production_shift_record',entityId:id,
         oldValues:JSON.stringify({assetId:latest.assetId,date:latest.productionDate,output:latest.outputQuantity,unit:latest.unit,
-          status:latest.status,meterId:latest.assetMeterId,
+          status:latest.status,reviewNote:latest.reviewNote,reviewedById:latest.reviewedById,reviewedAt:latest.reviewedAt,meterId:latest.assetMeterId,
           runtimeMeterId:latest.runtimeMeterId,runtimeCounterHours:latest.runtimeCounterHours}),
         newValues:JSON.stringify({assetId:updated.assetId,date:updated.productionDate,output:updated.outputQuantity,unit:updated.unit,
-          status:updated.status,meterId:updated.assetMeterId,defective:updated.defectiveQuantity,productCode:updated.productCode,
+          status:updated.status,target:updated.targetQuantity,availableMinutes:updated.availableMinutes,meterId:updated.assetMeterId,defective:updated.defectiveQuantity,productCode:updated.productCode,
           runtimeMeterId:updated.runtimeMeterId,runtimeCounterHours:updated.runtimeCounterHours})}});
       return updated;
     },{timeout:15000});
@@ -109,6 +101,6 @@ export async function PUT(request:NextRequest,{params}:{params:Promise<{id:strin
     const message=error instanceof Error?error.message:'Failed to correct survey';
     return NextResponse.json({success:false,error:/P2002|Unique constraint/i.test(message)?
       'This machine already has a record for the selected shift and day':message},
-      {status:/P2002|Unique constraint|status changed/i.test(message)?409:/assigned|must|required|invalid/i.test(message)?400:500});
+      {status:/P2002|Unique constraint|status changed/i.test(message)?409:/assigned|must|required|invalid|cannot exceed|positive productive time|Select a production meter|Select an active operating-hours meter/i.test(message)?400:500});
   }
 }

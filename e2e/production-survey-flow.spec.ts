@@ -139,7 +139,7 @@ test('isolated UAT: planner standards, operator entry, independent approval and 
   const entry=await request.post('/api/production-surveys',{headers:operator,data:{
     ...plan,assetMeterId:output.id,runtimeMeterId:runtime.id,
     runtimeCounterHours:125.5,runtimeEvidence:'Physical panel hour-meter display',
-    outputQuantity:1200,defectiveQuantity:75,startDelayMinutes:10,
+    outputQuantity:1100,defectiveQuantity:75,startDelayMinutes:10,
     targetQuantity:99999,availableMinutes:999,
     breakMinutes:30,repairMinutes:45,inputDeliveryMinutes:10,
     changeoverMinutes:5,startupCleaningMinutes:15,
@@ -154,6 +154,30 @@ test('isolated UAT: planner standards, operator entry, independent approval and 
   expect(record.runtimeCounterHours).toBe(125.5);
   const review='/api/production-surveys/'+record.id+'/review';
   expect((await request.post(review,{headers:operator,data:{action:'approve'}})).status()).toBe(403);
+  expect((await request.post(review,{headers:manager,data:{action:'reject'}})).status()).toBe(400);
+  const rejected=await request.post(review,{headers:manager,data:{action:'reject',note:'Reconcile the counted output'}});
+  expect(rejected.status(),await rejected.text()).toBe(200);
+  expect((await rejected.json()).data).toMatchObject({meterPosted:false,runtimeMeterPosted:false,record:{status:'rejected',reviewNote:'Reconcile the counted output'}});
+  const correction='/api/production-surveys/'+record.id;
+  const correctedInput={...plan,assetMeterId:output.id,runtimeMeterId:runtime.id,
+    runtimeCounterHours:125.5,runtimeEvidence:'Physical panel hour-meter display',
+    outputQuantity:1200,defectiveQuantity:75,startDelayMinutes:10,
+    // Invalid client copies of planner fields must not override or block the locked plan.
+    unit:'ignored',targetQuantity:-1,availableMinutes:0,
+    breakMinutes:30,repairMinutes:45,inputDeliveryMinutes:10,changeoverMinutes:5,
+    startupCleaningMinutes:15,otherMinutes:0,preventiveMinutes:0};
+  expect((await request.put(correction,{headers:manager,data:correctedInput})).status()).toBe(403);
+  expect((await request.put(correction,{headers:operatorOtherPlant,data:correctedInput})).status()).toBe(403);
+  expect((await request.put(correction,{headers:operator,data:{...correctedInput,shiftTemplateId:otherShiftId}})).status()).toBe(409);
+  expect((await request.put(correction,{headers:operator,data:{...correctedInput,defectiveQuantity:1300}})).status()).toBe(400);
+  const resubmitted=await request.put(correction,{headers:operator,data:correctedInput});
+  expect(resubmitted.status(),await resubmitted.text()).toBe(200);
+  expect((await resubmitted.json()).data).toMatchObject({id:record.id,status:'submitted',outputQuantity:1200,
+    unit:'yards',targetQuantity:1500,availableMinutes:480,reviewNote:null,reviewedById:null,reviewedAt:null});
+  expect((await request.put(correction,{headers:operator,data:correctedInput})).status()).toBe(409);
+  const beforeApproval=(await (await request.get('/api/assets/'+assetId+'/meters',{headers:admin})).json()).data as Array<{id:string;currentValue:number}>;
+  expect(beforeApproval.find(m=>m.id===runtime.id)?.currentValue).toBe(120);
+  expect(beforeApproval.find(m=>m.id===output.id)?.currentValue).toBe(0);
   const approved=await request.post(review,{headers:manager,data:{action:'approve'}});
   expect(approved.status()).toBe(200);
   const verified=(await approved.json()).data;
@@ -163,6 +187,14 @@ test('isolated UAT: planner standards, operator entry, independent approval and 
   const repeated=await request.post(review,{headers:manager,data:{action:'approve'}});
   expect(repeated.status()).toBe(200);
   expect((await repeated.json()).data.duplicate).toBe(true);
+  expect((await request.put(correction,{headers:operator,data:correctedInput})).status()).toBe(409);
+  const audit=await request.get('/api/audit-logs?entityType=production_shift_record&entityId='+record.id,{headers:admin});
+  expect(audit.status()).toBe(200);
+  const logs=(await audit.json()).data.logs as Array<{action:string;oldValues:string|null;newValues:string|null}>;
+  expect(logs.map(l=>l.action).sort()).toEqual(['approve','create','reject','update']);
+  const revision=logs.find(l=>l.action==='update')!;
+  expect(JSON.parse(revision.oldValues!)).toMatchObject({status:'rejected',output:1100,reviewNote:'Reconcile the counted output'});
+  expect(JSON.parse(revision.newValues!)).toMatchObject({status:'submitted',output:1200,target:1500,availableMinutes:480});
   const meterRes=await request.get('/api/assets/'+assetId+'/meters',{headers:admin});
   expect(meterRes.status()).toBe(200);
   const all=(await meterRes.json()).data as Array<{id:string;currentValue:number}>;

@@ -97,5 +97,10 @@ This is the public-safe engineering execution ledger. Do not include customer id
 ### Provider credential feedback and Gemini discovery diagnostics (2026-11-29)
 - [x] Implement explicit save success/error feedback, persisted last-saved timestamp, pending labels and safe Google error classification.
 - [x] Add synthetic unit and browser regression cases; no live generation or credential disclosure.
-- [ ] Require PR/main CI and immutable production deployment verification.
-- [ ] Verify actual Gemini account model catalogue from administrator UI; provider access remains unconfirmed until Google accepts the request.
+- [x] #750 PR CI 46213702217, main CI 46216599679 and Deploy 46217483118 passed; exact live release 00f47d42 verified.
+- [ ] DEFERRED by owner 2026-11-29: Google model discovery still rejects the free-tier project despite identity verification. Preserve credentials and do not enable paid usage. Resume provider troubleshooting separately; not a blocker for core operational UAT.
+
+### Production correction integrity — 2026-11-29
+- [x] Align rejected-record correction with locked planner fields; preserve original shift identity and previous review metadata in audit.
+- [x] Extend isolated production UAT with reject/resubmit, unauthorized attempts, meter immutability and audit assertions.
+- [ ] Exact-head CI, merge, combined release and verification. Continue core commissioning independently of Gemini.

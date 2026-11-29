@@ -34,14 +34,14 @@ const transferInclude = {
   requestedBy: { select: { id: true, fullName: true } },
 } satisfies Prisma.ToolTransferRequestInclude;
 
-async function resolveOriginatingRequestItem(tx: Tx, toolId: string, fromUserId: string) {
+async function resolveOriginatingRequestItem(tx: Tx, toolId: string, fromUserId: string, toolPlantId: string) {
   const requests = await tx.repairToolRequest.findMany({
     where: {
       requestedById: fromUserId,
       status: 'issued',
       OR: [{ toolId }, { items: { some: { toolId } } }],
     },
-    include: { items: true },
+    include: { items: true, workOrder: { select: { plantId: true } } },
   });
 
   const matches: { request: (typeof requests)[number]; item: (typeof requests)[number]['items'][number] | null }[] = [];
@@ -63,7 +63,12 @@ async function resolveOriginatingRequestItem(tx: Tx, toolId: string, fromUserId:
   if (matches.length > 1) {
     throw new ToolTransferConflictError('Ambiguous originating tool request; transfer cannot be completed safely');
   }
-  return matches[0];
+  const origin = matches[0];
+  if (origin.request.workOrder?.plantId !== toolPlantId ||
+      (origin.request.plantId && origin.request.plantId !== toolPlantId)) {
+    throw new ToolTransferConflictError('Originating tool custody belongs to a different or unassigned plant');
+  }
+  return origin;
 }
 
 async function assertEligibleTransferRecipient(
@@ -135,6 +140,9 @@ async function completeToolTransferTx(tx: Tx, transferId: string, now: Date) {
   if (!transfer.fromUserAcceptedAt || !transfer.toUserAcceptedAt) {
     return { transfer, completedNow: false };
   }
+  if (!transfer.tool.plantId || (transfer.plantId && transfer.plantId !== transfer.tool.plantId)) {
+    throw new ToolTransferConflictError('Transfer plant does not match the physical tool plant');
+  }
   if (transfer.tool.assignedToId !== transfer.fromUserId) {
     throw new ToolTransferConflictError('Tool custodian changed before transfer completion');
   }
@@ -146,7 +154,7 @@ async function completeToolTransferTx(tx: Tx, transferId: string, now: Date) {
   // user's status, role, or plant access changed after the request was created.
   await assertEligibleTransferRecipient(tx, transfer.toUserId, transfer.tool.plantId);
 
-  const origin = await resolveOriginatingRequestItem(tx, transfer.toolId, transfer.fromUserId);
+  const origin = await resolveOriginatingRequestItem(tx, transfer.toolId, transfer.fromUserId, transfer.tool.plantId);
 
   const claimed = await tx.toolTransferRequest.updateMany({
     where: {
@@ -165,7 +173,7 @@ async function completeToolTransferTx(tx: Tx, transferId: string, now: Date) {
   }
 
   const moved = await tx.tool.updateMany({
-    where: { id: transfer.toolId, assignedToId: transfer.fromUserId },
+    where: { id: transfer.toolId, assignedToId: transfer.fromUserId, plantId: transfer.tool.plantId },
     data: { assignedToId: transfer.toUserId, status: 'checked_out' },
   });
   if (moved.count !== 1) {
@@ -206,7 +214,7 @@ async function completeToolTransferTx(tx: Tx, transferId: string, now: Date) {
       toolName: transfer.tool.name,
       reason: 'Tool custody received via approved technician transfer',
       notes: transfer.notes || `Transfer custody from ${transfer.fromUserId} via ${transfer.id}`,
-      plantId: transfer.plantId || transfer.tool.plantId,
+      plantId: transfer.tool.plantId,
       source: 'technician_transfer_custody',
       status: 'issued',
       urgency: 'normal',
@@ -281,7 +289,7 @@ export async function createToolTransferRequest(input: CreateTransferInput) {
       throw new ToolTransferConflictError('An active transfer already exists for this tool');
     }
 
-    await resolveOriginatingRequestItem(tx, input.toolId, input.fromUserId);
+    await resolveOriginatingRequestItem(tx, input.toolId, input.fromUserId, tool.plantId);
 
     return tx.toolTransferRequest.create({
       data: {

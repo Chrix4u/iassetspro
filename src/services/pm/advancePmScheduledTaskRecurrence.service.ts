@@ -168,17 +168,22 @@ export async function advanceClosedPmScheduledTaskRecurrence(
       }
       let baseline: { id: string; value: number; meterName: string; unit: string; readingDate: Date } | null = null;
       if (scheduledTask.assetMeterId) {
+        const meter = await input.tx.assetMeter.findUnique({
+          where: { id: scheduledTask.assetMeterId },
+          select: { id: true, assetId: true, name: true, unit: true, currentValue: true, lastReadingAt: true, isActive: true },
+        });
+        if (!meter || !meter.isActive || meter.assetId !== input.assetId ||
+            meter.name !== scheduledTask.meterName || meter.unit !== scheduledTask.frequencyUnit) {
+          throw recurrenceError(`UBM Scheduled Task ${scheduledTask.id} has an invalid or mismatched meter source`);
+        }
         baseline = await input.tx.meterReading.findFirst({
-          where: { assetMeterId: scheduledTask.assetMeterId, readingDate: { lte: completedAt } },
+          where: { assetMeterId: scheduledTask.assetMeterId, assetId: input.assetId,
+            meterName: scheduledTask.meterName, unit: scheduledTask.frequencyUnit, readingDate: { lte: completedAt } },
           orderBy: [{ readingDate: 'desc' }, { createdAt: 'desc' }],
           select: { id: true, value: true, meterName: true, unit: true, readingDate: true },
         });
         if (!baseline) {
-          const meter = await input.tx.assetMeter.findUnique({
-            where: { id: scheduledTask.assetMeterId },
-            select: { id: true, assetId: true, name: true, unit: true, currentValue: true, lastReadingAt: true, isActive: true },
-          });
-          if (meter && meter.isActive && meter.assetId === input.assetId && meter.lastReadingAt && meter.lastReadingAt.getTime() <= completedAt.getTime()) {
+          if (meter.lastReadingAt && meter.lastReadingAt.getTime() <= completedAt.getTime()) {
             baseline = {
               id: meter.id,
               value: Number(meter.currentValue),
@@ -200,7 +205,7 @@ export async function advanceClosedPmScheduledTaskRecurrence(
           select: { id: true, value: true, meterName: true, unit: true, readingDate: true },
         });
       }
-      if (!baseline || !Number.isFinite(Number(baseline.value))) {
+      if (!baseline || !Number.isFinite(Number(baseline.value)) || Number(baseline.value) < 0) {
         throw recurrenceError(
           `UBM Scheduled Task ${scheduledTask.id} has no authoritative meter reading at or before completion`,
         );

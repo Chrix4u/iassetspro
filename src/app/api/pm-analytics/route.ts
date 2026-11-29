@@ -106,7 +106,7 @@ export async function GET(request: NextRequest) {
     // ── Compute compliance rate ──
     // PM WOs completed on or before their planned end date
     const completedPmWos = pmWorkOrders.filter(
-      (wo) => wo.status === 'completed' || wo.status === 'closed',
+      (wo) => ['completed', 'verified', 'closed'].includes(wo.status),
     );
     const complianceEligibleWos = completedPmWos.filter((wo) => wo.actualEnd && wo.plannedEnd);
     const completedOnTime = complianceEligibleWos.filter(
@@ -180,7 +180,7 @@ export async function GET(request: NextRequest) {
       const key = `${createdAt.getFullYear()}-${String(createdAt.getMonth() + 1).padStart(2, '0')}`;
       const entry = trendMap.get(key) || { generated: 0, completed: 0 };
       entry.generated += 1;
-      if (wo.actualEnd) entry.completed += 1;
+      if (wo.actualEnd && ['completed', 'verified', 'closed'].includes(wo.status)) entry.completed += 1;
       trendMap.set(key, entry);
     }
     const monthlyTrend: Array<{ month: string; generated: number; completed: number }> = [];

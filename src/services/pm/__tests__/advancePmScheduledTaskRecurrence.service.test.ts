@@ -6,6 +6,7 @@ const tx = {
   workOrderTaskExecution: { findMany: vi.fn() },
   pmScheduleTask: { update: vi.fn() },
   meterReading: { findFirst: vi.fn() },
+  assetMeter: { findUnique: vi.fn() },
   auditLog: { create: vi.fn() },
 };
 
@@ -337,6 +338,39 @@ describe('advanceClosedPmScheduledTaskRecurrence', () => {
 
     await expect(advanceClosedPmScheduledTaskRecurrence(input()))
       .rejects.toThrow(/schedule|provenance|mismatch/i);
+    expect(tx.pmScheduleTask.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects an explicit meter belonging to another asset before reading history', async () => {
+    tx.workOrderTaskExecution.findMany.mockResolvedValue([execution({
+      pmScheduleTask: task({maintenanceMode:'ubm',assetMeterId:'meter-other',meterName:'Hours',frequencyUnit:'hours',frequencyInterval:500}),
+    })]);
+    tx.assetMeter.findUnique.mockResolvedValue({id:'meter-other',assetId:'other-asset',name:'Hours',unit:'hours',isActive:true});
+    await expect(advanceClosedPmScheduledTaskRecurrence(input())).rejects.toThrow(/mismatched meter source/);
+    expect(tx.meterReading.findFirst).not.toHaveBeenCalled();
+    expect(tx.pmScheduleTask.update).not.toHaveBeenCalled();
+  });
+
+  it('accepts an observed zero meter baseline and scopes history to asset, meter, name and unit', async () => {
+    tx.workOrderTaskExecution.findMany.mockResolvedValue([execution({
+      pmScheduleTask: task({maintenanceMode:'ubm',assetMeterId:'meter-1',meterName:'Hours',frequencyUnit:'hours',frequencyInterval:500}),
+    })]);
+    tx.assetMeter.findUnique.mockResolvedValue({id:'meter-1',assetId:'asset-1',name:'Hours',unit:'hours',isActive:true,currentValue:0,lastReadingAt:taskCompletedAt});
+    tx.meterReading.findFirst.mockResolvedValue(null);
+    await advanceClosedPmScheduledTaskRecurrence(input());
+    expect(tx.meterReading.findFirst).toHaveBeenCalledWith(expect.objectContaining({where:{
+      assetMeterId:'meter-1',assetId:'asset-1',meterName:'Hours',unit:'hours',readingDate:{lte:taskCompletedAt},
+    }}));
+    expect(tx.pmScheduleTask.update).toHaveBeenCalledWith({where:{id:'scheduled-1'},data:{lastCompletedAt:taskCompletedAt,nextDueReading:500}});
+  });
+
+  it('does not use an unobserved or future meter value for recurrence', async () => {
+    tx.workOrderTaskExecution.findMany.mockResolvedValue([execution({
+      pmScheduleTask: task({maintenanceMode:'ubm',assetMeterId:'meter-1',meterName:'Hours',frequencyUnit:'hours',frequencyInterval:500}),
+    })]);
+    tx.assetMeter.findUnique.mockResolvedValue({id:'meter-1',assetId:'asset-1',name:'Hours',unit:'hours',isActive:true,currentValue:900,lastReadingAt:closedAt});
+    tx.meterReading.findFirst.mockResolvedValue(null);
+    await expect(advanceClosedPmScheduledTaskRecurrence(input())).rejects.toThrow(/authoritative meter reading/);
     expect(tx.pmScheduleTask.update).not.toHaveBeenCalled();
   });
 

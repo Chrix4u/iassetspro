@@ -3,7 +3,7 @@ import { db } from '@/lib/db';
 import { getSession, isAdmin, hasRole, hasPermission, hasAnyPermission } from '@/lib/auth';
 import { notifyUser } from '@/lib/notifications';
 import { acceptToolTransfer, completeToolTransfer, ToolTransferConflictError, ToolTransferNotFoundError } from '@/services/toolTransfer.service';
-import { getPlantScope, canAccessPlant } from '@/lib/plant-scope';
+import { getPlantScope, canAccessPlantStrict } from '@/lib/plant-scope';
 
 const VALID_CONDITIONS = ['new', 'good', 'fair', 'poor', 'damaged'];
 
@@ -28,9 +28,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
     // Plant scope validation
     const plantScope = await getPlantScope(request, session);
-    const recordPlantId = transfer.plantId || transfer.tool?.plantId;
-    if (plantScope.denyAccess || !canAccessPlant(plantScope, recordPlantId)) {
-      return NextResponse.json({ success: false, error: 'Access denied' }, { status: 403 });
+    const recordPlantId = transfer.tool?.plantId;
+    if (!recordPlantId || (transfer.plantId && transfer.plantId !== recordPlantId) ||
+        plantScope.denyAccess || !canAccessPlantStrict(plantScope, recordPlantId)) {
+      return NextResponse.json({ success: false, error: 'Access denied or inconsistent tool plant' }, { status: 403 });
     }
 
     const hasTransferView = hasAnyPermission(session, [
@@ -84,9 +85,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (!transfer) return NextResponse.json({ success: false, error: 'Transfer request not found' }, { status: 404 });
 
     const plantScope = await getPlantScope(request, session);
-    const recordPlantId = transfer.plantId || transfer.tool?.plantId;
-    if (plantScope.denyAccess || !canAccessPlant(plantScope, recordPlantId)) {
-      return NextResponse.json({ success: false, error: 'Access denied' }, { status: 403 });
+    const recordPlantId = transfer.tool?.plantId;
+    if (!recordPlantId || (transfer.plantId && transfer.plantId !== recordPlantId) ||
+        plantScope.denyAccess || !canAccessPlantStrict(plantScope, recordPlantId)) {
+      return NextResponse.json({ success: false, error: 'Access denied or inconsistent tool plant' }, { status: 403 });
     }
 
     const now = new Date();
@@ -218,6 +220,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       }
 
       case 'confirm_receipt': {
+        const canFinalize = session.userId === transfer.fromUserId || session.userId === transfer.toUserId ||
+          isAdmin(session) || hasRole(session, 'store_keeper') ||
+          hasRole(session, 'inventory_manager') || hasRole(session, 'tools_shop_attendant');
+        if (!canFinalize) return NextResponse.json({ success: false, error: 'Only a handover party or authorized store actor may finalize receipt' }, { status: 403 });
         if (transfer.status === 'transferred') {
           updated = transfer;
           break;

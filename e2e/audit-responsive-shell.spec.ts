@@ -23,7 +23,7 @@ test('isolated responsive audit: mobile account controls and digital twin action
   const main=page.getByRole('main');
   await expect(main.getByRole('heading',{name:'Digital Twin',exact:true})).toBeVisible({timeout:25_000});
   const header=page.locator('header').first();
-  for(const width of [320,360,390,768,1440]){
+  for(const width of [320,360,390,768,850,1024,1440]){
     await page.setViewportSize({width,height:844});
     await expectInsideViewport(header.getByRole('button',{name:'Account menu',exact:true}),width);
     await expectInsideViewport(header.getByRole('button',{name:'Toggle theme',exact:true}),width);

@@ -23,7 +23,7 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [ ] Verify equipment image/nameplate ingestion, AI suggestions, human approval, duplicate prevention and source provenance.
 - [ ] Verify licensed real CAD/scan import, model validation, component mapping, zoom/pan/rotate, exploded view and mobile controls. Clearly distinguish illustrative geometry; physical validation requires authorized evidence.
 - [x] Installed spare-part plant and provenance integrity (#723): ten regression tests, merged and deployed.
-- [ ] Component registry digital-twin ownership validation and concurrent duplicate response implemented with isolated manual create/edit acceptance. Exact-head CI pending; historical inconsistencies remain read-only audit work.
+- [x] #753 component registry digital-twin ownership and concurrent duplicate acceptance passed CI 46271751013; combined main CI 46273518798 and deploy 46274544175 succeeded. Historical inconsistencies remain read-only audit work.
 - [ ] Independently verify remaining cross-plant asset/component relationships, concurrent duplicate/quantity handling and historical inconsistencies without mutating real records. Added aggregate-only SQL integrity review and isolated schema verification; authorized live read-only execution remains outstanding.
 
 ## P0 — Production operations
@@ -33,7 +33,7 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [x] Compare production formula and period aggregation to controlled repository workbook mapping (#739, CI 46136357384); daily, Sunday-start weekly, monthly, quarterly, yearly, custom intervals, mixed units and unreported vs approved-zero shifts passed. Original external workbook and export parity remain separate acceptance tasks.
 - [ ] Confirm original owner workbook and exported figures against witnessed input.
 - [x] Integrated isolated production meter → PM due → work-order closure → 10,500-yard recurrence regression (#725, CI 46033149251); merged.
-- [ ] Complete owner-guided commissioning demonstration from fresh asset registration through production, PM and repairs. Extended isolated same-machine test now covers operator MR, supervisor approval, planner WO, technician usage, store reconciliation, stock balance and final closure; exact-head CI pending. Physical witness still required.
+- [ ] Complete owner-guided commissioning demonstration from fresh asset registration through production, PM and repairs. Extended isolated same-machine test now covers operator MR, supervisor approval, planner WO, technician usage, store reconciliation, stock balance and final closure; exact-head CI 46273805700 passed all ten gates; #758 merged 94066e49. Combined CI/deploy and physical witness still required.
 
 ## P0 — Preventive maintenance
 - [ ] Task library, templates, part-specific assignments, calendar and usage frequencies only.
@@ -41,7 +41,7 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [x] PM inspection filter layout and synthetic planner-to-A4 portrait worksheet (#736, #738 CI 46136160210); all 44 Repairs UAT cases passed, PDF attached.
 - [ ] Verify sight/instrument technique, actual parameter bounds and physical evidence with engineer.
 - [x] Existing isolated corrective WO lifecycle coverage (UAT-34, deployed baseline #750); pass after defect does not close corrective work, authorized planner closure advances due, replay does not regenerate.
-- [ ] Extend UAT-34 to cover early evidence and unavailable instrument audit truthfulness and concurrent request-key conflicts across inspection points. Implementation submitted; exact-head CI and deployment pending.
+- [x] #752 UAT-34 early evidence, unavailable measurements and concurrent request-key conflicts passed required CI; deployed via combined CI 46271768847 and deploy 46272964937.
 - [ ] Planner scheduling/assignment, supervisor verification, technician evidence, completion and next-due reset only at authorized closure.
 - [ ] Confirm PM reports, compliance, overdue, backlog and exports against controlled reference cases.
 
@@ -105,9 +105,17 @@ This is the public-safe engineering execution ledger. Do not include customer id
 ### Production correction integrity — 2026-11-29
 - [x] Align rejected-record correction with locked planner fields; preserve original shift identity and previous review metadata in audit.
 - [x] Extend isolated production UAT with reject/resubmit, unauthorized attempts, meter immutability and audit assertions.
-- [ ] Exact-head CI, merge, combined release and verification. Continue core commissioning independently of Gemini.
+- [x] #751 passed CI 46267666398; deployed with #752 via combined CI 46271768847 and deploy 46272964937. Continue core commissioning independently of Gemini.
 
 ### Material reconciliation integrity — 2026-11-29
 - [x] Reject reconciliation before physical issue; never derive physical custody from approved quantity. Protect finalized consumption and stock from rewrites, permit exact replay only. Validate technician declaration and physical-return condition inside the transaction and persist the matching audit atomically.
 - [x] Extend existing isolated procurement/material browser UAT with premature reconciliation, closed-state rewrite and exact replay assertions.
-- [ ] Exact-head CI, combined release and VPS verification. No live stock or production records changed.
+- [x] #754 exact-head CI 46272351742, combined CI 46273518798 and deploy 46274544175 succeeded. No live stock or production records changed.
+
+### Consolidated operational hardening checkpoint — 2026-11-29
+- [x] #755 spare-part custody: optimistic state guards, authoritative work-order plant validation, concurrent refurbishment/store-release acceptance. Exact-head CI 46272802723 passed 10/10.
+- [x] #756 tool transfer: physical tool and originating work-order plant authority, restricted receipt finalization and regression tests. Exact-head CI 46272927208 passed 10/10.
+- [x] #757 PM recurrence: explicit meter identity and historical observations, observed zero baseline, verified completion compliance, 850/1024px responsive checks. Exact-head CI 46273440003 passed 10/10.
+- [ ] Consolidate these three reviewed code changes against current main with full fresh required CI; original branches retained until combined merge. Only backlog edits conflict; all twelve non-document files verified unchanged on main since their respective merge bases.
+- [x] #758 integrated fresh-machine lifecycle and 13-check aggregate audit passed exact-head CI 46273805700. Isolated fixture only; no authorized live database audit yet. Main 94066e49 CI 46320903721 pending.
+- [ ] After combined release: verify active runtime, isolated test artifacts and targeted responsive screenshots. Real OEM source files, original owner workbook, physical witness and authorized off-host recovery remain external acceptance requirements. Gemini stays deferred.

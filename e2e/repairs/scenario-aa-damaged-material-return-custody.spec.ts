@@ -188,11 +188,12 @@ test('UAT-26: damaged material return stays out of usable stock until refurbishm
     expect(inspect.status).toBe(200);
     expect(inspect.data.data.status).toBe('inspected');
 
-    const startRefurbishment = await apiCall(supervisorToken, 'POST', `/api/repairs/spare-part-returns/${hold.id}`, {
+    const starts = await Promise.all([1,2].map(()=>apiCall(supervisorToken, 'POST', `/api/repairs/spare-part-returns/${hold.id}`, {
       action: 'start_refurbishment',
-    });
-    expect(startRefurbishment.status).toBe(200);
-    expect(startRefurbishment.data.data.status).toBe('refurbishing');
+    })));
+    expect(starts.filter(r=>r.status===200)).toHaveLength(1);
+    expect([400,409]).toContain(starts.find(r=>r.status!==200)?.status);
+    expect(starts.find(r=>r.status===200)?.data.data.status).toBe('refurbishing');
 
     const completeRefurbishment = await apiCall(supervisorToken, 'POST', `/api/repairs/spare-part-returns/${hold.id}`, {
       action: 'complete_refurbishment',
@@ -202,11 +203,12 @@ test('UAT-26: damaged material return stays out of usable stock until refurbishm
     expect(completeRefurbishment.data.data.status).toBe('refurbished');
     expect(await inventoryStock(inventoryToken, plantId, itemCode, item.id)).toBe(1);
 
-    const release = await apiCall(storeToken, 'POST', `/api/repairs/spare-part-returns/${hold.id}`, {
+    const releases = await Promise.all([1,2].map(()=>apiCall(storeToken, 'POST', `/api/repairs/spare-part-returns/${hold.id}`, {
       action: 'return_to_store',
-    });
-    expect(release.status).toBe(200);
-    expect(release.data.data.status).toBe('returned_to_store');
+    })));
+    expect(releases.filter(r=>r.status===200)).toHaveLength(1);
+    expect(releases.find(r=>r.status!==200)?.status).toBe(409);
+    expect(releases.find(r=>r.status===200)?.data.data.status).toBe('returned_to_store');
     expect(await inventoryStock(inventoryToken, plantId, itemCode, item.id)).toBe(3);
 
     const finalHold = await apiCall(storeToken, 'GET', `/api/repairs/spare-part-returns/${hold.id}`);

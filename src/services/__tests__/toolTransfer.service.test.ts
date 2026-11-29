@@ -36,7 +36,7 @@ function transfer(overrides: Record<string, unknown> = {}) {
 
 function sourceRequest(itemOverrides: Record<string, unknown> = {}) {
   return {
-    id: 'req-1', workOrderId: 'wo-1', requestedById: 'tech-1', status: 'issued',
+    id: 'req-1', workOrderId: 'wo-1', requestedById: 'tech-1', status: 'issued', plantId: 'plant-1', workOrder: {plantId:'plant-1'},
     items: [{ id: 'item-1', toolId: 'tool-1', quantityIssued: 1, quantityReturned: 0, quantityTransferred: 0, ...itemOverrides }],
   };
 }
@@ -98,7 +98,7 @@ describe('completeToolTransfer', () => {
     const result = await completeToolTransfer('xfer-1');
     expect(result.completedNow).toBe(true);
     expect(tx.tool.updateMany).toHaveBeenCalledWith({
-      where: { id: 'tool-1', assignedToId: 'tech-1' },
+      where: { id: 'tool-1', assignedToId: 'tech-1', plantId: 'plant-1' },
       data: { assignedToId: 'tech-2', status: 'checked_out' },
     });
     expect(tx.repairToolRequestItem.updateMany).toHaveBeenCalledTimes(1);
@@ -131,6 +131,31 @@ describe('completeToolTransfer', () => {
     expect(tx.toolTransaction.create).not.toHaveBeenCalled();
   });
 
+  it('rejects an inconsistent transfer plant before changing custody', async () => {
+    tx.toolTransferRequest.findUnique.mockResolvedValue(transfer({plantId:'plant-2'}));
+    await expect(completeToolTransfer('xfer-1')).rejects.toBeInstanceOf(ToolTransferConflictError);
+    expect(tx.tool.updateMany).not.toHaveBeenCalled();
+    expect(tx.repairToolRequest.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects a cross-plant originating work order at completion', async () => {
+    tx.toolTransferRequest.findUnique.mockResolvedValue(transfer());
+    tx.repairToolRequest.findMany.mockResolvedValue([{...sourceRequest(),workOrder:{plantId:'plant-2'}}]);
+    await expect(completeToolTransfer('xfer-1')).rejects.toBeInstanceOf(ToolTransferConflictError);
+    expect(tx.tool.updateMany).not.toHaveBeenCalled();
+    expect(tx.toolTransaction.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects a cross-plant originating request at creation', async () => {
+    tx.tool.findUnique.mockResolvedValue({id:'tool-1',assignedToId:'tech-1',plantId:'plant-1'});
+    tx.toolTransferRequest.findFirst.mockResolvedValue(null);
+    tx.repairToolRequest.findMany.mockResolvedValue([{...sourceRequest(),plantId:'plant-2'}]);
+    await expect(createToolTransferRequest({
+      toolId:'tool-1',fromUserId:'tech-1',toUserId:'tech-2',reason:'handover',requestedById:'tech-1',
+    })).rejects.toBeInstanceOf(ToolTransferConflictError);
+    expect(tx.toolTransferRequest.create).not.toHaveBeenCalled();
+  });
+
   it('fails safely when originating custody is ambiguous', async () => {
     tx.toolTransferRequest.findUnique.mockResolvedValue(transfer());
     tx.repairToolRequest.findMany.mockResolvedValue([sourceRequest(), { ...sourceRequest(), id: 'req-2', items: [{ ...sourceRequest().items[0], id: 'item-2' }] }]);
@@ -141,7 +166,7 @@ describe('completeToolTransfer', () => {
   it('completes legacy single-tool custody by closing the originating request', async () => {
     tx.toolTransferRequest.findUnique.mockResolvedValue(transfer());
     tx.repairToolRequest.findMany.mockResolvedValue([{
-      id: 'req-legacy', workOrderId: 'wo-legacy', requestedById: 'tech-1', status: 'issued', toolId: 'tool-1', items: [],
+      id: 'req-legacy', workOrderId: 'wo-legacy', requestedById: 'tech-1', status: 'issued', toolId: 'tool-1', items: [], plantId:null, workOrder:{plantId:'plant-1'},
     }]);
     tx.toolTransferRequest.findUniqueOrThrow.mockResolvedValue({ id: 'xfer-1', status: 'transferred' });
 

@@ -23,6 +23,7 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [ ] Verify equipment image/nameplate ingestion, AI suggestions, human approval, duplicate prevention and source provenance.
 - [ ] Verify licensed real CAD/scan import, model validation, component mapping, zoom/pan/rotate, exploded view and mobile controls. Clearly distinguish illustrative geometry; physical validation requires authorized evidence.
 - [x] Installed spare-part plant and provenance integrity (#723): ten regression tests, merged and deployed.
+- [ ] Component registry digital-twin ownership validation and concurrent duplicate response implemented with isolated manual create/edit acceptance. Exact-head CI pending; historical inconsistencies remain read-only audit work.
 - [ ] Independently verify remaining cross-plant asset/component relationships, concurrent duplicate/quantity handling and historical inconsistencies without mutating real records.
 
 ## P0 — Production operations

@@ -12,6 +12,7 @@ const { db, tx } = vi.hoisted(() => {
       updateMany: vi.fn(),
     },
     stockMovement: { create: vi.fn() },
+    auditLog: { create: vi.fn() },
     sparePartReturn: {
       findUnique: vi.fn(),
       findUniqueOrThrow: vi.fn(),
@@ -50,6 +51,7 @@ function material(overrides: Record<string, unknown> = {}) {
     id: 'mat-1', workOrderId: 'wo-1', plantId: 'plant-1', itemId: 'inv-1', itemName: 'Bearing', unit: 'pcs',
     status: 'issued', quantityRequested: 10, quantityApproved: 10, quantityIssued: 10, quantityReturned: 0,
     consumedQty: null, wastedQty: null, stockReserved: false, notes: null, returnedById: null, returnedAt: null,
+    usageDeclaredAt: null, declaredConsumedQty: null, declaredWastedQty: null, declaredReturnQty: null, usageDeclaredById: null,
     requestedById: 'tech-1', workOrder: { id: 'wo-1', woNumber: 'WO-1', title: 'Repair', plantId: 'plant-1', plannerId: 'p-1', assignedSupervisorId: 's-1' },
     requestedBy: { id: 'tech-1', fullName: 'Tech' }, item: { id: 'inv-1', itemCode: 'B-1', name: 'Bearing', currentStock: 20, plantId: 'plant-1' },
     ...overrides,
@@ -63,6 +65,7 @@ beforeEach(() => {
   tx.sparePartReturn.updateMany.mockResolvedValue({ count: 1 });
   tx.installedSparePart.updateMany.mockResolvedValue({ count: 1 });
   tx.stockMovement.create.mockResolvedValue({});
+  tx.auditLog.create.mockResolvedValue({});
 });
 
 describe('material custody CAS', () => {
@@ -183,9 +186,11 @@ describe('material reconciliation delta', () => {
     tx.inventoryItem.findUnique.mockResolvedValue({ id: 'inv-1', currentStock: 20 });
     tx.repairMaterialRequest.findUniqueOrThrow.mockResolvedValue({ ...req, consumedQty: 4, wastedQty: 1, quantityReturned: 5, status: 'closed' });
 
-    const result = await reconcileMaterialRequest('mat-1', 'store-1', 4, 1);
+    const result = await reconcileMaterialRequest('mat-1', 'store-1', 4, 1, 'Verified physical return', 'serviceable');
 
     expect(result.additionalReturn).toBe(3);
+    expect(tx.auditLog.create).toHaveBeenCalledTimes(1);
+    expect(tx.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({entityId:'mat-1',action:'material_request_reconcile',plantId:'plant-1'})}));
     expect(tx.inventoryItem.updateMany).toHaveBeenCalledWith({ where: { id: 'inv-1', currentStock: 20 }, data: { currentStock: 23 } });
     expect(tx.stockMovement.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ quantity: 3, previousStock: 20, newStock: 23 }) }));
   });
@@ -229,6 +234,37 @@ describe('material reconciliation delta', () => {
     expect(tx.repairMaterialRequest.updateMany).not.toHaveBeenCalled();
     expect(tx.inventoryItem.updateMany).not.toHaveBeenCalled();
     expect(tx.stockMovement.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects picking-state reconciliation without writing stock or audit', async () => {
+    tx.repairMaterialRequest.findUnique.mockResolvedValue(material({status:'picking',quantityIssued:0}));
+    await expect(reconcileMaterialRequest('mat-1','store-1',0,0,'Attempt before issue','serviceable')).rejects.toBeInstanceOf(MaterialCustodyConflictError);
+    expect(tx.repairMaterialRequest.updateMany).not.toHaveBeenCalled();
+    expect(tx.stockMovement.create).not.toHaveBeenCalled();
+    expect(tx.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects a closed reconciliation rewrite even with a return condition and note', async () => {
+    tx.repairMaterialRequest.findUnique.mockResolvedValue(material({status:'closed',consumedQty:10,wastedQty:0,quantityReturned:0}));
+    await expect(reconcileMaterialRequest('mat-1','store-1',9,0,'Attempted rewrite','serviceable')).rejects.toBeInstanceOf(MaterialCustodyConflictError);
+    expect(tx.repairMaterialRequest.updateMany).not.toHaveBeenCalled();
+    expect(tx.stockMovement.create).not.toHaveBeenCalled();
+    expect(tx.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  it('requires classification of a physical return and documentation for missing declaration', async () => {
+    tx.repairMaterialRequest.findUnique.mockResolvedValue(material());
+    await expect(reconcileMaterialRequest('mat-1','store-1',8,0,'Store inspection')).rejects.toBeInstanceOf(MaterialCustodyValidationError);
+    await expect(reconcileMaterialRequest('mat-1','store-1',8,0,undefined,'serviceable')).rejects.toBeInstanceOf(MaterialCustodyValidationError);
+    expect(tx.repairMaterialRequest.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('detects a concurrent technician declaration change before writing stock', async () => {
+    tx.repairMaterialRequest.findUnique.mockResolvedValue(material({usageDeclaredAt:new Date('2026-01-01T00:00:00Z'),declaredConsumedQty:8,declaredWastedQty:0,declaredReturnQty:2}));
+    tx.repairMaterialRequest.updateMany.mockResolvedValueOnce({count:0});
+    await expect(reconcileMaterialRequest('mat-1','store-1',8,0,undefined,'serviceable')).rejects.toBeInstanceOf(MaterialCustodyConflictError);
+    expect(tx.stockMovement.create).not.toHaveBeenCalled();
+    expect(tx.auditLog.create).not.toHaveBeenCalled();
   });
 
   it('rejects retroactive reduction of already physically returned stock', async () => {

@@ -250,6 +250,14 @@ test('UAT-17: purchased spare is received, requested from a repair, reserved, pi
     const picked = await apiCall(storeToken, 'GET', `/api/repairs/material-requests/${materialRequestId}`);
     expect(picked.data.data.status).toBe('picking');
     expect(await inventoryStock(inventoryToken, plantId, spareCode, spareItem.id)).toBe(1);
+    const premature=await apiCall(storeToken,'POST','/api/repairs/material-requests/reconcile',{
+      id:materialRequestId,consumedQty:0,wastedQty:0,returnCondition:'serviceable',notes:'Attempt before physical issue',
+    });
+    expect(premature.status,JSON.stringify(premature.data)).toBe(409);
+    const stillPicking=await apiCall(storeToken,'GET','/api/repairs/material-requests/'+materialRequestId);
+    expect(stillPicking.data.data.status).toBe('picking');
+    expect(Number(stillPicking.data.data.quantityIssued)).toBe(0);
+    expect(await inventoryStock(inventoryToken,plantId,spareCode,spareItem.id)).toBe(1);
 
     await expect(materialRow()).toContainText('Picking');
     const issueResponsePromise = waitForMaterialAction(storePage, materialRequestId, 'issue');
@@ -283,6 +291,18 @@ test('UAT-17: purchased spare is received, requested from a repair, reserved, pi
     expect(reconcile.status).toBe(200);
     expect(reconcile.data.data.materialRequest.status).toBe('closed');
     expect(await inventoryStock(inventoryToken, plantId, spareCode, spareItem.id)).toBe(1);
+    const replay=await apiCall(storeToken,'POST','/api/repairs/material-requests/reconcile',{
+      id:materialRequestId,consumedQty:2,wastedQty:0,
+    });
+    expect(replay.status,JSON.stringify(replay.data)).toBe(200);
+    expect(replay.data.data.reconciliation.replay).toBe(true);
+    const rewrite=await apiCall(storeToken,'POST','/api/repairs/material-requests/reconcile',{
+      id:materialRequestId,consumedQty:1,wastedQty:0,returnCondition:'serviceable',notes:'Attempt to rewrite closed reconciliation',
+    });
+    expect(rewrite.status,JSON.stringify(rewrite.data)).toBe(409);
+    expect(await inventoryStock(inventoryToken,plantId,spareCode,spareItem.id)).toBe(1);
+    const finalState=await apiCall(storeToken,'GET','/api/repairs/material-requests/'+materialRequestId);
+    expect(finalState.data.data).toMatchObject({status:'closed',consumedQty:2,quantityReturned:0});
 
   });
 

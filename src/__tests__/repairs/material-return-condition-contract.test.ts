@@ -11,8 +11,13 @@ describe('material return condition custody contract', () => {
     expect(source).toMatch(/reconcileMaterialRequest\([\s\S]*returnCondition/);
     expect(source).toContain('additionalReturnedToHold');
     expect(source).toContain('additionalReturnedToStock');
-    expect(source).toContain('quantityApproved: true');
-    expect(source).toMatch(/quantityIssued\s*\|\|\s*declaration\.quantityApproved/);
+    const service = read('src/services/materialCustody.service.ts');
+    const reconcile = service.slice(service.indexOf('export async function reconcileMaterialRequest('),
+      service.indexOf('export async function returnSparePartToStore('));
+    expect(reconcile).toContain('const issued = request.quantityIssued;');
+    expect(reconcile).not.toMatch(/quantityIssued\s*\|\|\s*request\.quantityApproved/);
+    expect(reconcile).toContain('Return condition is required when physical material is returned to store');
+    expect(reconcile).toContain('await tx.auditLog.create');
   });
 
   it('requires direct record_return to pass return condition into custody service', () => {

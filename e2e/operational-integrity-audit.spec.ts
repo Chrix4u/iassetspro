@@ -17,7 +17,7 @@ test('isolated historical integrity audit returns aggregate counts only',async()
     });
     expect(rows).toHaveLength(13);
     expect(new Set(rows.map(r=>r.check_name)).size).toBe(13);
-    expect(rows.every(r=>typeof r.flagged==='bigint'&&r.flagged>=0n)).toBe(true);
+    expect(rows.every(r=>typeof r.flagged==='bigint'&&Number(r.flagged)>=0)).toBe(true);
     expect(rows.every(r=>Object.keys(r).sort().join(',')==='check_name,flagged')).toBe(true);
   }finally{await db.$disconnect();}
 });

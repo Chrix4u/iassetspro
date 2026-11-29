@@ -10,6 +10,8 @@ const creds = {
   planner: ['planner1', 'password123'],
   technician: ['tech1', 'password123'],
   supervisor: ['supervisor1', 'password123'],
+  inventory: ['inv_mgr1', 'password123'],
+  storekeeper: ['store1', 'password123'],
 } as const;
 async function actor(request:APIRequestContext,role:keyof typeof creds) {
   const [username,password]=creds[role];
@@ -223,7 +225,7 @@ test('isolated demonstration: fresh machine, 5500 yards, task-level PM generatio
     if(process.env.CI)throw new Error('Demonstration must use isolated platform CI');
     test.skip(true,'Only isolated platform CI may create demonstration fixtures');
   }
-  test.setTimeout(240_000);
+  test.setTimeout(300_000);
   const [admin,manager,operator,planner,technician,supervisor,otherPlant]=await Promise.all([actor(request,'admin'),actor(request,'manager'),actor(request,'operator'),actor(request,'planner'),actor(request,'technician'),actor(request,'supervisor'),actor(request,'operatorOtherPlant')]);
   const seedAssets=await request.get('/api/assets?limit=50',{headers:operator});
   expect(seedAssets.status()).toBe(200);
@@ -446,6 +448,86 @@ test('isolated demonstration: fresh machine, 5500 yards, task-level PM generatio
     expect(rows[0].targetAchievementPct).toBeCloseTo(91.6667,3);
     expect(rows[0].engineeringEfficiencyPct).toBeCloseTo(95.8333,3);
   }
+  // Extend this exact fresh machine into the corrective maintenance chain.
+  // Create a supervised department explicitly so requester routing is deterministic.
+  const [inventory,storekeeper]=await Promise.all([actor(request,'inventory'),actor(request,'storekeeper')]);
+  const department=await request.post('/api/departments',{headers:admin,data:{
+    name:'Synthetic repair department '+suffix,code:'CI-RD-'+suffix,plantId,supervisorId,
+  }});
+  expect(department.status(),await department.text()).toBe(201);
+  const departmentId=(await department.json()).data.id;
+  const mr=await request.post('/api/maintenance-requests',{headers:operator,data:{
+    title:'Synthetic bearing repair '+suffix,description:'Synthetic abnormal vibration at the new machine',
+    assetId,plantId,departmentId,supervisorId,priority:'high',machineDownStatus:true,
+  }});
+  expect(mr.status(),await mr.text()).toBe(201);
+  const mrId=(await mr.json()).data.id;
+  expect((await request.post('/api/maintenance-requests/'+mrId+'/approve',{headers:operator,data:{}})).status()).toBe(403);
+  const approvedMr=await request.post('/api/maintenance-requests/'+mrId+'/approve',{headers:supervisor,data:{}});
+  expect(approvedMr.status(),await approvedMr.text()).toBe(200);
+  const convert=await request.post('/api/maintenance-requests/'+mrId+'/convert',{headers:planner,data:{
+    assignedTo:technicianId,assignedSupervisorId:supervisorId,assignmentType:'direct',
+    tradeActivity:'mechanical',workOrderType:'corrective',priority:'high',componentIds:[componentId],
+  }});
+  expect(convert.status(),await convert.text()).toBe(201);
+  const repairId=(await convert.json()).data.id as string;
+  expect((await getWO(plannerToken,repairId)).assetId).toBe(assetId);
+  await startWO(technicianToken,repairId);
+  const itemCode='CI-RBR-'+suffix;
+  const item=await request.post('/api/inventory',{headers:inventory,data:{
+    itemCode,name:'Synthetic replacement bearing '+suffix,category:'spare_part',unitOfMeasure:'each',
+    currentStock:3,minStockLevel:0,unitCost:120,plantId,
+  }});
+  expect(item.status(),await item.text()).toBe(201);
+  const itemId=(await item.json()).data.id as string;
+  const stock=async()=>{
+    const response=await request.get('/api/inventory?search='+encodeURIComponent(itemCode)+'&plantId='+plantId,{headers:inventory});
+    expect(response.status(),await response.text()).toBe(200);
+    const rows=(await response.json()).data;
+    expect(rows.find((i:{id:string})=>i.id===itemId)).toBeTruthy();
+    return Number(rows.find((i:{id:string})=>i.id===itemId).currentStock);
+  };
+  expect(await stock()).toBe(3);
+  const materials=await request.post('/api/work-orders/'+repairId+'/materials',{headers:technician,data:{
+    itemId,quantity:2,urgency:'high',reason:'Synthetic bearing replacement and spare',
+  }});
+  expect(materials.status(),await materials.text()).toBe(201);
+  const materialId=(await materials.json()).data.repairMaterialRequest.id as string;
+  const materialPath='/api/repairs/material-requests/'+materialId;
+  for(const [headers,action] of [[supervisor,'supervisor_approve'],[storekeeper,'storekeeper_approve']] as const){
+    const result=await request.post(materialPath,{headers,data:{action,approvedQuantity:2}});
+    expect(result.status(),await result.text()).toBe(200);
+  }
+  expect(await stock()).toBe(1);
+  const pick=await request.post('/api/repairs/material-requests/pick',{headers:storekeeper,data:{id:materialId}});
+  expect(pick.status(),await pick.text()).toBe(200);
+  const issued=await request.post(materialPath,{headers:storekeeper,data:{action:'issue',approvedQuantity:2}});
+  expect(issued.status(),await issued.text()).toBe(200);
+  const declaration=await request.post(materialPath,{headers:technician,data:{
+    action:'declare_usage',consumedQty:1,wastedQty:0,returnQty:1,notes:'One bearing installed; unused spare returned',
+  }});
+  expect(declaration.status(),await declaration.text()).toBe(200);
+  const reconciliation=await request.post('/api/repairs/material-requests/reconcile',{headers:storekeeper,data:{
+    id:materialId,consumedQty:1,wastedQty:0,returnCondition:'serviceable',
+  }});
+  expect(reconciliation.status(),await reconciliation.text()).toBe(200);
+  expect((await reconciliation.json()).data.materialRequest).toMatchObject({status:'closed',consumedQty:1,quantityReturned:1});
+  expect(await stock()).toBe(2);
+  const repairStop=await request.post('/api/work-orders/'+repairId+'/time-logs/stop',{headers:technician,data:{}});
+  expect(repairStop.status(),await repairStop.text()).toBe(200);
+  await logTime(technicianToken,repairId,{action:'start',manualHours:0.5,notes:'Synthetic corrective repair labor'});
+  await completeWO(technicianToken,repairId,'Synthetic bearing replacement completed');
+  await verifyWO(supervisorToken,repairId,5);
+  await closeWO(plannerToken,repairId);
+  const repairClosed=await getWO(plannerToken,repairId);
+  expect(repairClosed.status).toBe('closed');
+  expect(repairClosed.workOrderComponents?.some((link:{componentRegistry?:{id:string};componentRegistryId?:string})=>
+    (link.componentRegistry?.id??link.componentRegistryId)===componentId)).toBe(true);
+  expect(await stock()).toBe(2);
+  expect(await getThreshold()).toMatchObject({currentValue:5500,nextDueReading:10500});
+  // Neither the repair nor its stock reconciliation may alter production meters.
+  expect((await getMeters()).find(m=>m.id===output!.id)?.currentValue).toBe(5500);
+
   // Exercise the actual manager report UI and downloaded workbook-compatible
   // CSV, not just the JSON report endpoint.
   await context.addInitScript(({token,plantId})=>{

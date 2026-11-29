@@ -105,3 +105,8 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [x] Align rejected-record correction with locked planner fields; preserve original shift identity and previous review metadata in audit.
 - [x] Extend isolated production UAT with reject/resubmit, unauthorized attempts, meter immutability and audit assertions.
 - [ ] Exact-head CI, merge, combined release and verification. Continue core commissioning independently of Gemini.
+
+### Spare return workflow concurrency — 2026-11-29
+- [x] Add stale-row guards to spare return edits, inspections, refurbishment and terminal disposition; verify work-order/inventory plant ownership and boolean inspection outcome.
+- [x] Extend existing damaged material UAT to race refurbishment start and final store release, asserting a single winner and one stock credit.
+- [ ] Exact-head CI, combined release and VPS verification. No real records mutated.

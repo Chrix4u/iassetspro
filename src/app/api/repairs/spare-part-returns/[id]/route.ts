@@ -115,7 +115,10 @@ export async function PUT(
     }
 
     const plantScope = await getPlantScope(request, session);
-    const recordPlantId = existing.plantId || existing.workOrder?.plantId;
+    const recordPlantId = existing.workOrder?.plantId;
+    if (existing.plantId && existing.plantId !== recordPlantId) {
+      return NextResponse.json({ success: false, error: 'Spare part return plant does not match its work order' }, { status: 409 });
+    }
     if (plantScope.denyAccess || !canAccessPlantStrict(plantScope, recordPlantId)) {
       return NextResponse.json({ success: false, error: 'Access denied' }, { status: 403 });
     }
@@ -196,7 +199,7 @@ export async function PUT(
     }
 
     const updated = await db.sparePartReturn.update({
-      where: { id },
+      where: { id, status: existing.status, updatedAt: existing.updatedAt },
       data: updateData,
       include: {
         workOrder: { select: { id: true, woNumber: true, title: true } },
@@ -214,6 +217,9 @@ export async function PUT(
     return NextResponse.json({ success: true, data: updated });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to update spare part return';
+    if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2025') {
+      return NextResponse.json({ success: false, error: 'Spare part custody changed concurrently; refresh the record before retrying' }, { status: 409 });
+    }
     return NextResponse.json({ success: false, error: message }, { status: 500 });
   }
 }
@@ -250,6 +256,12 @@ export async function POST(
       return NextResponse.json({ success: false, error: 'Access denied' }, { status: 403 });
     }
 
+    if (existing.plantId && existing.plantId !== existing.workOrder?.plantId) {
+      return NextResponse.json({ success: false, error: 'Spare part return plant does not match its work order' }, { status: 409 });
+    }
+    if (existing.item && existing.item.plantId !== existing.workOrder?.plantId) {
+      return NextResponse.json({ success: false, error: 'Spare part inventory belongs to a different plant' }, { status: 409 });
+    }
     const now = new Date();
 
     if (action === 'inspect') {
@@ -261,12 +273,12 @@ export async function POST(
       }
 
       const { refurbishmentNeeded, inspectionNotes } = body;
-      if (refurbishmentNeeded === undefined) {
+      if (typeof refurbishmentNeeded !== 'boolean') {
         return NextResponse.json({ success: false, error: 'refurbishmentNeeded is required' }, { status: 400 });
       }
 
       const updated = await db.sparePartReturn.update({
-        where: { id },
+        where: { id, status: existing.status, updatedAt: existing.updatedAt },
         data: {
           status: 'inspected',
           inspectedById: session.userId,
@@ -309,7 +321,7 @@ export async function POST(
       }
 
       const updated = await db.sparePartReturn.update({
-        where: { id },
+        where: { id, status: existing.status, updatedAt: existing.updatedAt },
         data: {
           status: 'refurbishing',
           refurbisherId: session.userId,
@@ -339,7 +351,7 @@ export async function POST(
       const { actualRefurbCost } = body;
 
       const updated = await db.sparePartReturn.update({
-        where: { id },
+        where: { id, status: existing.status, updatedAt: existing.updatedAt },
         data: {
           status: 'refurbished',
           refurbishmentEnd: now,
@@ -404,7 +416,7 @@ export async function POST(
 
       const updated = await db.$transaction(async (tx) => {
         const disposed = await tx.sparePartReturn.update({
-          where: { id },
+          where: { id, status: existing.status, updatedAt: existing.updatedAt },
           data: {
             status: 'disposed',
             disposedById: session.userId,
@@ -453,7 +465,7 @@ export async function POST(
       }
 
       const updated = await db.sparePartReturn.update({
-        where: { id },
+        where: { id, status: existing.status, updatedAt: existing.updatedAt },
         data: {
           status: 'rejected',
           inspectionNotes: `Rejected: ${reason}`,
@@ -485,6 +497,9 @@ export async function POST(
     return NextResponse.json({ success: false, error: `Unknown action: ${action}` }, { status: 400 });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to process spare part return action';
+    if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2025') {
+      return NextResponse.json({ success: false, error: 'Spare part custody changed concurrently; refresh the record before retrying' }, { status: 409 });
+    }
     if (error instanceof MaterialCustodyNotFoundError) return NextResponse.json({ success: false, error: message }, { status: 404 });
     if (error instanceof MaterialCustodyConflictError) return NextResponse.json({ success: false, error: message }, { status: 409 });
     return NextResponse.json({ success: false, error: message }, { status: 500 });

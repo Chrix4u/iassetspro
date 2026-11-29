@@ -782,7 +782,7 @@ function TrendViewer({ tagMonitor }: { tagMonitor: TagMonitor[] }) {
 function ComparisonView({ tagMonitor }: { tagMonitor: TagMonitor[] }) {
   const [selectedSources, setSelectedSources] = useState<string[]>([]);
   const [timeRange, setTimeRange] = useState<TimeRange>('24h');
-  const [chartData, setChartData] = useState<Record<string, number | null>[]>([]);
+  const [chartData, setChartData] = useState<Array<{ time: string } & Record<string, string | number | null>>>([]);
   const [chartLoading, setChartLoading] = useState(false);
 
   const toggleSource = (srcId: string) => {

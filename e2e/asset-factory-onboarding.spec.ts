@@ -183,10 +183,20 @@ test('isolated UAT: manual component create and edit keep digital twins on their
  const assets=(await assetsResponse.json()).data as Array<{id:string;plantId:string;categoryId:string}>;
  const first=assets.find(a=>a.plantId&&a.categoryId);
  expect(first).toBeTruthy();
- const other=assets.find(a=>a.plantId&&a.plantId!==first!.plantId);
- expect(other).toBeTruthy();
- // Create a dedicated isolated machine without modifying a seeded twin.
  const suffix=String(Date.now());
+ // Create a deterministic second plant and machine in the isolated CI database.
+ const plantFixture=await request.post('/api/plants',{headers,data:{
+  name:'CI secondary plant '+suffix,code:'CI-TP-'+suffix,
+ }});
+ expect(plantFixture.status(),await plantFixture.text()).toBe(201);
+ const otherPlantId=(await plantFixture.json()).data.id as string;
+ const machineFixture=await request.post('/api/assets',{headers,data:{
+  name:'CI secondary machine '+suffix,assetTag:'CI-TP-M-'+suffix,
+  categoryId:first!.categoryId,plantId:otherPlantId,acquisitionCondition:'new',
+  status:'operational',criticality:'medium',
+ }});
+ expect(machineFixture.status(),await machineFixture.text()).toBe(201);
+ const other={id:(await machineFixture.json()).data.id as string,plantId:otherPlantId};
  const machine=await request.post('/api/assets',{headers,data:{
   name:'CI twin integrity machine '+suffix,assetTag:'CI-TWIN-'+suffix,
   categoryId:first!.categoryId,plantId:first!.plantId,acquisitionCondition:'new',
@@ -199,30 +209,30 @@ test('isolated UAT: manual component create and edit keep digital twins on their
  const twinId=(await twinResponse.json()).data.id as string;
  const endpoint='/api/component-registry';
  const input={componentCode:'CI-TWIN-PART-'+suffix,name:'CI bearing',componentType:'part',assetId,twinId};
- const bad=await request.post(endpoint,{headers,data:{...input,assetId:other!.id}});
+ const bad=await request.post(endpoint,{headers,data:{...input,assetId:other.id}});
  expect(bad.status(),await bad.text()).toBe(400);
- const scoped=await request.post(endpoint,{headers:{...headers,'X-Plant-ID':other!.plantId},data:{...input,assetId:other!.id}});
+ const scoped=await request.post(endpoint,{headers:{...headers,'X-Plant-ID':other.plantId},data:{...input,assetId:other.id}});
  expect(scoped.status(),await scoped.text()).toBe(404);
  const orphan=await request.post(endpoint,{headers,data:{...input,assetId:null}});
  expect(orphan.status(),await orphan.text()).toBe(400);
  const good=await request.post(endpoint,{headers,data:input});
  expect(good.status(),await good.text()).toBe(201);
  const id=(await good.json()).data.id as string;
- const move=await request.put(endpoint+'/'+id,{headers,data:{assetId:other!.id}});
+ const move=await request.put(endpoint+'/'+id,{headers,data:{assetId:other.id}});
  expect(move.status(),await move.text()).toBe(400);
  const unchanged=await request.get(endpoint+'/'+id,{headers});
  expect(unchanged.status()).toBe(200);
  expect((await unchanged.json()).data).toMatchObject({assetId,twinId});
- const otherPart=await request.post(endpoint,{headers,data:{...input,twinId:null,assetId:other!.id,componentCode:'CI-OTHER-PART-'+suffix}});
+ const otherPart=await request.post(endpoint,{headers,data:{...input,twinId:null,assetId:other.id,componentCode:'CI-OTHER-PART-'+suffix}});
  expect(otherPart.status(),await otherPart.text()).toBe(201);
  const otherId=(await otherPart.json()).data.id as string;
  const link=await request.put(endpoint+'/'+otherId,{headers,data:{twinId}});
  expect(link.status(),await link.text()).toBe(400);
- const scopedLink=await request.put(endpoint+'/'+otherId,{headers:{...headers,'X-Plant-ID':other!.plantId},data:{twinId}});
+ const scopedLink=await request.put(endpoint+'/'+otherId,{headers:{...headers,'X-Plant-ID':other.plantId},data:{twinId}});
  expect(scopedLink.status(),await scopedLink.text()).toBe(404);
  const otherUnchanged=await request.get(endpoint+'/'+otherId,{headers});
  expect(otherUnchanged.status()).toBe(200);
- expect((await otherUnchanged.json()).data).toMatchObject({assetId:other!.id,twinId:null});
+ expect((await otherUnchanged.json()).data).toMatchObject({assetId:other.id,twinId:null});
  const duplicate={...input,componentCode:'CI-RACE-PART-'+suffix,twinId:null};
  const race=await Promise.all([request.post(endpoint,{headers,data:duplicate}),request.post(endpoint,{headers,data:duplicate})]);
  expect(race.map(r=>r.status()).sort()).toEqual([201,409]);

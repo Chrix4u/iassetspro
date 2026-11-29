@@ -92,3 +92,10 @@ This is the public-safe engineering execution ledger. Do not include customer id
 ### Global application dialog modernization — 2026-11-28
 
 - #748 credential acceptance CI 46200792599 passed all ten gates and merged b517678d; main CI 46201679265 pending. User requested all native browser alert/confirm/prompt replaced. Audited application source/public scripts and migrated all discovered executable native calls to shared AppDialogProvider. Added explicit action labels, warning/destructive styling, keyboard focus, safe cancellation and lint guard. Existing browser-owned security/permission prompts cannot be replaced by the app. Updated browser acceptance tests and synthetic prompt/alert coverage. See docs/application-dialogs.md. Final CI, merge and verified deployment pending.
+
+
+### Provider credential feedback and Gemini discovery diagnostics (2026-11-29)
+- [x] Implement explicit save success/error feedback, persisted last-saved timestamp, pending labels and safe Google error classification.
+- [x] Add synthetic unit and browser regression cases; no live generation or credential disclosure.
+- [ ] Require PR/main CI and immutable production deployment verification.
+- [ ] Verify actual Gemini account model catalogue from administrator UI; provider access remains unconfirmed until Google accepts the request.

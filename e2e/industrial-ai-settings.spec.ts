@@ -119,6 +119,8 @@ test('provider credential entry is write-only and free-tier preset uses the disc
  expect(await saved.text()).not.toContain(key);
  await expect(panel.getByLabel('New API key')).toHaveValue('');
  await expect(panel.getByText('Google Gemini: Configured',{exact:true})).toBeVisible();
+ await expect(panel.getByRole('status')).toContainText('API key saved successfully');
+ await expect(panel.getByText(/Last saved:/)).toBeVisible();
  const latest=await request.get(endpoint,{headers:admin});
  const latestText=await latest.text();
  expect(latestText).not.toContain(key);
@@ -132,14 +134,21 @@ test('provider credential entry is write-only and free-tier preset uses the disc
  expect((await stat(stored)).mode&0o777).toBe(0o600);
  // Simulate the account catalogue only in the browser. No external provider
  // connection, billable request or actual Gemini entitlement is asserted.
+ let rejectDiscovery=true;
  await page.route('**/api/ai/config/credentials',async route=>{
   if(route.request().method()==='POST'&&route.request().postDataJSON().action==='models'){
+   if(rejectDiscovery)return route.fulfill({status:400,contentType:'application/json',body:JSON.stringify({success:false,error:'Gemini credential is configured, but Google rejected model discovery.'})});
    return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({success:true,data:{models:[{id:'gemini-2.5-flash-lite',name:'Flash Lite fixture'},{id:'gemini-3-pro-image',name:'Paid image fixture'}],partial:false,note:'Synthetic model catalogue — no external request'}})});
   }
   return route.continue();
  });
  await panel.getByRole('button',{name:'Check Gemini key & list models'}).click();
+ await expect(panel.getByRole('alert')).toContainText('Google rejected model discovery');
+ await expect(panel.getByText(/Last saved:/)).toBeVisible();
+ rejectDiscovery=false;
+ await panel.getByRole('button',{name:'Check Gemini key & list models'}).click();
  await expect(panel.getByText('Flash Lite fixture · gemini-2.5-flash-lite',{exact:true})).toBeVisible();
+ await expect(panel.getByRole('status')).toContainText('Gemini connection verified');
  const workspace=page.getByTestId('industrial-ai-specialist-profiles');
  await workspace.getByRole('button',{name:'Stage free-tier Gemini setup'}).click();
  for(const cap of ['intelligence','vision','documents']){

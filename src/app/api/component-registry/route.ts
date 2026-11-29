@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession, hasPermission, isAdmin } from '@/lib/auth';
 import { canCreateComponentHierarchy } from '@/lib/component-registry-permissions';
-import { canAccessPlant, getPlantScope } from '@/lib/plant-scope';
+import { canAccessPlant, canAccessPlantStrict, getPlantScope } from '@/lib/plant-scope';
 import { normalizeCommissioningParameters, normalizeCommissioningMeters, partMeterName } from '@/lib/asset-onboarding';
 
 export async function GET(request: NextRequest) {
@@ -203,11 +203,17 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Validate twinId if provided
+    // A twin is a representation of exactly one machine, not a separate
+    // authority to access components belonging to another asset or plant.
     if (twinId) {
-      const twin = await db.digitalTwin.findUnique({ where: { id: twinId } });
-      if (!twin) {
-        return NextResponse.json({ success: false, error: 'Digital twin not found' }, { status: 404 });
+      const twin = await db.digitalTwin.findUnique({
+        where: { id: twinId }, select: { assetId: true, asset: { select: { plantId: true } } },
+      });
+      if (!twin || !canAccessPlantStrict(plantScope, twin.asset.plantId)) {
+        return NextResponse.json({ success: false, error: 'Digital twin not found or access denied' }, { status: 404 });
+      }
+      if (!assetId || twin.assetId !== assetId) {
+        return NextResponse.json({ success: false, error: 'Digital twin must belong to the selected machine' }, { status: 400 });
       }
     }
 
@@ -302,6 +308,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: true, data: component }, { status: 201 });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to create component';
+    if (/P2002|Unique constraint/i.test(message)) {
+      return NextResponse.json({ success: false, error: 'Component code or serial number already exists' }, { status: 409 });
+    }
     // Log full details for debugging
     console.error('[API /api/component-registry POST] Failed:', {
       message,

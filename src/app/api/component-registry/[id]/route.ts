@@ -7,7 +7,7 @@ import {
   canViewComponentHierarchy,
 } from '@/lib/component-registry-permissions';
 import { createAuditLog } from '@/lib/audit';
-import { canAccessPlant, getPlantScope } from '@/lib/plant-scope';
+import { canAccessPlant, canAccessPlantStrict, getPlantScope } from '@/lib/plant-scope';
 
 export async function GET(
   request: NextRequest,
@@ -273,6 +273,22 @@ export async function PUT(
       }
     }
 
+    // Validate the effective twin even when only the asset is being changed.
+    // An existing inconsistent link must be cleared or corrected explicitly.
+    const targetTwinId = updateData.twinId !== undefined
+      ? (updateData.twinId as string | null) : existing.twinId;
+    if (targetTwinId) {
+      const twin = await db.digitalTwin.findUnique({
+        where: { id: targetTwinId }, select: { assetId: true, asset: { select: { plantId: true } } },
+      });
+      if (!twin || !canAccessPlantStrict(plantScope, twin.asset.plantId)) {
+        return NextResponse.json({ success: false, error: 'Digital twin not found or access denied' }, { status: 404 });
+      }
+      if (!targetAssetId || twin.assetId !== targetAssetId) {
+        return NextResponse.json({ success: false, error: 'Digital twin must belong to the selected machine' }, { status: 400 });
+      }
+    }
+
     // Validate serialNumber uniqueness if changing
     if (updateData.serialNumber && updateData.serialNumber !== existing.serialNumber) {
       const existingSerial = await db.componentRegistry.findUnique({ where: { serialNumber: updateData.serialNumber as string } });
@@ -308,6 +324,9 @@ export async function PUT(
     return NextResponse.json({ success: true, data: updated });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to update component';
+    if (/P2002|Unique constraint/i.test(message)) {
+      return NextResponse.json({ success: false, error: 'Component code or serial number already exists' }, { status: 409 });
+    }
     return NextResponse.json({ success: false, error: message }, { status: 500 });
   }
 }

@@ -40,6 +40,16 @@ describe('tool-transfer candidate and custody boundaries', () => {
     expect(transferService).toContain('Receiving user must be a maintenance technician');
   });
 
+  it('uses physical tool and work order plant authority and restricts receipt finalization', () => {
+    const detail = read('src/app/api/repairs/tool-transfers/[id]/route.ts');
+    expect(detail).toContain('const recordPlantId = transfer.tool?.plantId');
+    expect(detail).toContain('transfer.plantId && transfer.plantId !== recordPlantId');
+    expect(detail).toContain('canAccessPlantStrict(plantScope, recordPlantId)');
+    expect(detail).toContain('Only a handover party or authorized store actor may finalize receipt');
+    expect(transferService).toContain('origin.request.workOrder?.plantId !== toolPlantId');
+    expect(transferService).toContain('plantId: transfer.tool.plantId');
+  });
+
   it('notifies only store/tool attendants assigned to the tool plant', () => {
     expect(transfersApi).toContain('plantAccess: { some: { plantId: tool.plantId } }');
     expect(transfersApi).toContain("role: { slug: 'store_keeper' }");

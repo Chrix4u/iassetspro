@@ -105,3 +105,8 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [x] Align rejected-record correction with locked planner fields; preserve original shift identity and previous review metadata in audit.
 - [x] Extend isolated production UAT with reject/resubmit, unauthorized attempts, meter immutability and audit assertions.
 - [ ] Exact-head CI, merge, combined release and verification. Continue core commissioning independently of Gemini.
+
+### Tool transfer plant and custody authority — 2026-11-29
+- [x] Require originating work order and request plant to agree with physical tool plant at creation and completion; reject mismatched historical transfers, restrict receipt finalization to participants or authorized store actors, and guard the final tool update by plant.
+- [x] Extend service and route-contract tests for mismatched plant and custody authority.
+- [ ] Exact-head CI, combined release and VPS verification. Historical inconsistencies remain read-only audit work.

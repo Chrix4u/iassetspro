@@ -21,8 +21,13 @@ describe('RWOP material usage declaration accountability contract', () => {
     expect(route).toContain('declaredReturnQty');
     expect(reconcile).toContain("isResourceStoreActor(session, 'repair_material_requests.update')");
     expect(reconcile).toContain('Only admin, store keeper, inventory manager, or tools shop attendant can reconcile material requests');
-    expect(reconcile).toContain('storeAdjustedDeclaration');
-    expect(reconcile).toContain('Store figures differ from the technician declaration');
+    const service = read('src/services/materialCustody.service.ts');
+    const transaction = service.slice(service.indexOf('export async function reconcileMaterialRequest('),
+      service.indexOf('export async function returnSparePartToStore('));
+    expect(transaction).toContain('storeAdjustedDeclaration');
+    expect(transaction).toContain('Store figures differ from the technician declaration');
+    expect(transaction).toContain('usageDeclaredAt: request.usageDeclaredAt');
+    expect(transaction).toContain('await tx.auditLog.create');
   });
 
   it('persists declaration provenance without treating it as a physical store return', () => {

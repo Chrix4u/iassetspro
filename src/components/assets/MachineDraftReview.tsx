@@ -1,15 +1,20 @@
 'use client';
-import {useRef,useState} from 'react';
+import type {Dispatch,SetStateAction} from 'react';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Checkbox} from '@/components/ui/checkbox';
 import {GoogleGroundedAnswer} from './GoogleGroundedAnswer';
 import {initialDraftSelection,type DraftPreview,type DraftSelection} from '@/lib/assets/machine-draft-preview';
-export function MachineDraftReview({preview,busy,onBack,onCommit,error}:{preview:DraftPreview;busy:boolean;onBack:()=>void;onCommit:(selection:DraftSelection)=>void;error:string}){
- const [selection,setSelection]=useState(()=>initialDraftSelection(preview.machine));
+export function MachineDraftReview({preview,selection,setSelection,busy,onBack,onCommit,error}:{preview:DraftPreview;selection:DraftSelection;setSelection:Dispatch<SetStateAction<DraftSelection>>;busy:boolean;onBack:()=>void;onCommit:(selection:DraftSelection)=>void;error:string}){
  const original=initialDraftSelection(preview.machine),identityChanged=JSON.stringify(selection.identity)!==JSON.stringify(original.identity),changed=identityChanged||JSON.stringify(selection.assemblies)!==JSON.stringify(original.assemblies);
- const nextManual=useRef(-1);
- const add=(ai?:number,ci?:number)=>{const index=nextManual.current--,childIndex=ai===undefined?nextManual.current--:null;setSelection(old=>({...old,assemblies:ai===undefined?[...old.assemblies,{index,name:'',components:[{index:childIndex!,name:'',parts:[]}]}]:old.assemblies.map(a=>a.index!==ai?a:ci===undefined?{...a,components:[...a.components,{index,name:'',parts:[]}]}:{...a,components:a.components.map(c=>c.index===ci?{...c,parts:[...c.parts,{index,name:''}]}:c)})}));};
+ // Allocate a negative identity from the current draft, not a mutable
+ // render-time ref. This remains deterministic across responsive remounts.
+ const add=(ai?:number,ci?:number)=>setSelection(old=>{
+  const indexes=old.assemblies.flatMap(a=>[a.index,...a.components.flatMap(c=>[c.index,...c.parts.map(p=>p.index)])]);
+  const index=Math.min(0,...indexes)-1;
+  if(index< -9999)return old;
+  return {...old,assemblies:ai===undefined?[...old.assemblies,{index,name:'',components:[{index:index-1,name:'',parts:[]}]}]:old.assemblies.map(a=>a.index!==ai?a:ci===undefined?{...a,components:[...a.components,{index,name:'',parts:[]}]}:{...a,components:a.components.map(c=>c.index===ci?{...c,parts:[...c.parts,{index,name:''}]}:c)})};
+ });
  const assemblyLabel=(i:number)=>i>=0?String(i+1):'new '+Math.abs(i);
  const assemblyOriginal=(i:number)=>preview.machine.subsystems[i];
  const rename=(ai:number,ci:number|null,pi:number|null,value:string)=>setSelection(old=>({...old,assemblies:old.assemblies.map(a=>a.index!==ai?a:ci===null?{...a,name:value}:{...a,components:a.components.map(c=>c.index!==ci?c:pi===null?{...c,name:value}:{...c,parts:c.parts.map(p=>p.index===pi?{...p,name:value}:p)})})}));

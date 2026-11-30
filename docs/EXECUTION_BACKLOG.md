@@ -187,3 +187,5 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [ ] Exact-head CI, merge and immutable deploy. Continue independent fixture-based operational checks. Actual OEM sources, original production workbook, owner-witnessed physical and authorized live audit/restore remain external; do not mark as witnessed. 
 
 - [x] AI generator sends selected form plant for preview and commit rather than stale global header; labels accessible, small-screen selectors stacked, no customer-identifier prompt example. Extend isolated browser fixture with visible reviewer edits, mobile overflow check, error display and actual atomic import of captured selection; provider output simulated only in test.
+
+- [x] Responsive dialog switches mount boundaries at 768px: lift reviewer selection to the stable generator parent and allocate manual IDs deterministically from existing selections. Protect against a stale response after closing/reopening the generator and accidental rapid duplicate submission. The mobile review test explicitly crosses the breakpoint with edited items and must preserve them.

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import { useNavigationStore } from '@/stores/navigationStore';
@@ -14,7 +14,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import type {NameResearch} from '@/lib/assets/name-first-research';
-import type {DraftPreview,DraftSelection} from '@/lib/assets/machine-draft-preview';
+import {initialDraftSelection,type DraftPreview,type DraftSelection} from '@/lib/assets/machine-draft-preview';
 import {MachineDraftReview} from '@/components/assets/MachineDraftReview';
 import { ResponsiveDialog } from '@/components/shared/ResponsiveDialog';
 import { AsyncSearchableSelect } from '@/components/ui/searchable-select';
@@ -78,9 +78,14 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
   const [progressLabel, setProgressLabel] = useState('');
   const [result, setResult] = useState<GenerateResult | null>(null);
   const [preview,setPreview]=useState<DraftPreview|null>(null);
+  // ResponsiveDialog swaps desktop/mobile containers. Keep reviewer edits in
+  // this stable parent so a viewport change cannot discard a reviewed hierarchy.
+  const [reviewSelection,setReviewSelection]=useState<DraftSelection>({assemblies:[],includePm:false});
+  const requestSeq=useRef(0),inFlight=useRef(false);
   const [error, setError] = useState('');
 
   const reset = () => {
+    requestSeq.current++;inFlight.current=false;
     setStep('input');
     setMachineName('');
     setMachineCode('');
@@ -95,6 +100,7 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
     setProgressLabel('');
     setResult(null);
     setPreview(null);
+    setReviewSelection({assemblies:[],includePm:false});
     setError('');
   };
 
@@ -106,7 +112,7 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
   const { navigate } = useNavigationStore();
 
   const handleGenerate = async (selection?:DraftSelection) => {
-    if(generating)return;
+    if(generating||inFlight.current)return;
     if (!machineName.trim()) {
       toast.error('Please enter a machine name');
       return;
@@ -120,6 +126,7 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
       toast.error('Please acknowledge that AI-generated details must be verified by an engineer');
       return;
     }
+    const seq=++requestSeq.current;inFlight.current=true;
     if(!selection)setStep('generating');
     setGenerating(true);
     setProgress(0);
@@ -133,10 +140,11 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
       if (plantId) payload.plantId = plantId;
       if (categoryId) payload.categoryId = categoryId;
 
-      const res = await api.post('/api/assets/ai-generate', payload, { timeout: 300_000 }); // 5 min for research, proposal generation or import
+      const res = await api.post('/api/assets/ai-generate', payload, { timeout: 300_000, headers:{'x-plant-id':plantId} }); // The selected form plant must override the shell context.
 
 
-      if(res.success&&res.data&&!selection){setPreview(res.data as DraftPreview);setStep('review');return;}
+      if(seq!==requestSeq.current)return;
+      if(res.success&&res.data&&!selection){const next=res.data as DraftPreview;setPreview(next);setReviewSelection(initialDraftSelection(next.machine));setStep('review');return;}
       if (res.success && res.data) {
         setProgress(100);
         setProgressLabel('Complete!');
@@ -150,11 +158,12 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
         setStep(selection?'review':'input');
       }
     } catch (err: any) {
+      if(seq!==requestSeq.current)return;
       setError(err.message || 'An unexpected error occurred');
       toast.error('AI generation failed');
       setStep(selection?'review':'input');
     } finally {
-      setGenerating(false);
+      if(seq===requestSeq.current){inFlight.current=false;setGenerating(false);}
     }
   };
 
@@ -182,9 +191,9 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
           <div className="grid gap-4 py-2">
             {/* Machine name */}
             <div className="space-y-2">
-              <Label className="text-sm font-medium">Machine Name *</Label>
+              <Label htmlFor="ai-machine-name" className="text-sm font-medium">Machine Name *</Label>
               <Input
-                placeholder="e.g., CNC Lathe Machine, Rotary Screen Printing Machine, Air Compressor..."
+                id="ai-machine-name" placeholder="e.g., CNC Lathe Machine, Rotary Screen Printing Machine, Air Compressor..."
                 value={machineName}
                 maxLength={180}
                 onChange={e => setMachineName(e.target.value)}
@@ -197,9 +206,9 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
             </div>
 
             <div className="space-y-2">
-              <Label className="text-sm font-medium">Internal Machine Code (optional)</Label>
+              <Label htmlFor="ai-machine-code" className="text-sm font-medium">Internal Machine Code (optional)</Label>
               <Input
-                placeholder="e.g. ST-001"
+                id="ai-machine-code" placeholder="e.g. ST-001"
                 value={machineCode}
                 onChange={event => setMachineCode(event.target.value.toUpperCase())}
                 maxLength={40}
@@ -228,9 +237,9 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
             <p className="text-xs text-muted-foreground">AI generation sends the machine name and optional context to the configured intelligence provider. For free-tier Gemini, enter public/non-confidential information only. No paid image generation is triggered here.</p>
             {/* Additional context */}
             <div className="space-y-2">
-              <Label className="text-sm font-medium">Additional Context (optional)</Label>
+              <Label htmlFor="ai-additional-context" className="text-sm font-medium">Additional Context (optional)</Label>
               <Textarea
-                placeholder="e.g., Used at Ghana Tema Factory, 8-color configuration, manufactured 2021 by Stork Prints, model RD-I Plus 1850..."
+                id="ai-additional-context" placeholder="e.g., Public model name, 8-color configuration, published manufacturer specifications..."
                 value={additionalContext}
                 onChange={e => setAdditionalContext(e.target.value)}
                 rows={3}
@@ -240,7 +249,7 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
             <Separator className="my-1" />
 
             {/* Plant & Category */}
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label>Plant</Label>
                 <AsyncSearchableSelect
@@ -375,7 +384,7 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
         </div>
       )}
 
-      {step==='review'&&preview&&<MachineDraftReview key={preview.previewId} preview={preview} busy={generating} error={error} onBack={()=>{setPreview(null);setError('');setStep('input');}} onCommit={selection=>void handleGenerate(selection)}/>}
+      {step==='review'&&preview&&<MachineDraftReview key={preview.previewId} preview={preview} selection={reviewSelection} setSelection={setReviewSelection} busy={generating} error={error} onBack={()=>{setPreview(null);setError('');setStep('input');}} onCommit={selection=>void handleGenerate(selection)}/>}
       {/* ── STEP 3: Result ── */}
       {step === 'result' && result && (
         <>

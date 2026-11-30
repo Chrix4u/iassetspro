@@ -392,6 +392,20 @@ describe('spare-part custody accounting', () => {
     expect(tx.stockMovement.create).toHaveBeenCalledTimes(1);
   });
 
+  it('rejects a stale authorized quantity/revision before a stock credit or audit',async()=>{
+    const original=new Date('2026-01-01T00:00:00Z'),modified=new Date('2026-01-02T00:00:00Z');
+    tx.sparePartReturn.findUnique.mockResolvedValue({id:'spr-stale',status:'inspected',refurbishmentNeeded:false,updatedAt:modified,quantity:3,workOrderId:'wo-1',itemId:'inv-1',plantId:'plant-1',workOrder:{plantId:'plant-1'},item:{plantId:'plant-1'}});
+    await expect(returnSparePartToStore('spr-stale','store-1',{updatedAt:original,quantity:2,workOrderId:'wo-1',itemId:'inv-1',plantId:'plant-1'})).rejects.toBeInstanceOf(MaterialCustodyConflictError);
+    expect(tx.sparePartReturn.updateMany).not.toHaveBeenCalled();expect(tx.stockMovement.create).not.toHaveBeenCalled();expect(tx.auditLog.create).not.toHaveBeenCalled();
+  });
+  it('claims the exact quantity and row revision and records the authoritative credit audit',async()=>{
+    const rev=new Date('2026-01-01T00:00:00Z');
+    tx.sparePartReturn.findUnique.mockResolvedValue({id:'spr-current',returnNumber:'SPR-CURRENT',status:'inspected',refurbishmentNeeded:false,updatedAt:rev,quantity:2,workOrderId:'wo-1',itemId:'inv-1',plantId:'plant-1',installedSparePartId:null,workOrder:{plantId:'plant-1',woNumber:'WO-1'},item:{plantId:'plant-1'}});
+    tx.inventoryItem.findUnique.mockResolvedValue({id:'inv-1',currentStock:4});tx.sparePartReturn.findUniqueOrThrow.mockResolvedValue({id:'spr-current',status:'returned_to_store'});
+    await returnSparePartToStore('spr-current','store-1',{updatedAt:rev,quantity:2,workOrderId:'wo-1',itemId:'inv-1',plantId:'plant-1'});
+    expect(tx.sparePartReturn.updateMany).toHaveBeenCalledWith(expect.objectContaining({where:expect.objectContaining({updatedAt:rev,quantity:2,itemId:'inv-1',workOrderId:'wo-1',plantId:'plant-1'})}));
+    expect(tx.auditLog.create).toHaveBeenCalledWith({data:expect.objectContaining({action:'return_to_store',entityId:'spr-current',plantId:'plant-1',newValues:expect.stringContaining('"stockCredited":2')})});
+  });
   it('returns refurbished spare to store exactly once', async () => {
     tx.sparePartReturn.findUnique.mockResolvedValue({
       id: 'spr-1', returnNumber: 'SPR-1', status: 'refurbished', returnedToStoreAt: null, itemId: 'inv-1', quantity: 2,

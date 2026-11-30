@@ -4,7 +4,7 @@ import { getSession } from '@/lib/auth';
 import { createAuditLog } from '@/lib/audit';
 import { notifyUser } from '@/lib/notifications';
 import { getPlantScope, canAccessPlantStrict } from '@/lib/plant-scope';
-import { MaterialCustodyConflictError, MaterialCustodyNotFoundError, returnSparePartToStore } from '@/services/materialCustody.service';
+import { MaterialCustodyConflictError, MaterialCustodyNotFoundError, MaterialCustodyValidationError, returnSparePartToStore } from '@/services/materialCustody.service';
 import {
   canCompleteSpareRefurbishment,
   canDisposeSparePartReturn,
@@ -384,11 +384,7 @@ export async function POST(
         return NextResponse.json({ success: false, error: 'Only admin, store keeper, inventory manager, or tools shop attendant can return parts to store' }, { status: 403 });
       }
 
-      const updated = await returnSparePartToStore(id, session.userId);
-
-      await createAuditLog(session.userId, 'SparePartReturn', 'return_to_store', id, {
-        newValues: { status: 'returned_to_store', itemId: existing.itemId, quantity: existing.quantity },
-      });
+      const updated = await returnSparePartToStore(id, session.userId,{updatedAt:existing.updatedAt,workOrderId:existing.workOrderId,plantId:existing.workOrder?.plantId??null,quantity:existing.quantity,itemId:existing.itemId});
 
       await notifyUser(
         existing.requestedById,
@@ -502,6 +498,7 @@ export async function POST(
     }
     if (error instanceof MaterialCustodyNotFoundError) return NextResponse.json({ success: false, error: message }, { status: 404 });
     if (error instanceof MaterialCustodyConflictError) return NextResponse.json({ success: false, error: message }, { status: 409 });
+    if (error instanceof MaterialCustodyValidationError) return NextResponse.json({ success: false, error: message }, { status: 400 });
     return NextResponse.json({ success: false, error: message }, { status: 500 });
   }
 }

@@ -513,7 +513,7 @@ export async function reconcileMaterialRequest(
   });
 }
 
-export async function returnSparePartToStore(sparePartReturnId: string, actorId: string) {
+export async function returnSparePartToStore(sparePartReturnId: string, actorId: string, expected?: {updatedAt:Date;workOrderId:string;plantId:string|null;quantity:number;itemId:string|null}) {
   const now = new Date();
   return db.$transaction(async (tx) => {
     const record = await tx.sparePartReturn.findUnique({
@@ -528,6 +528,7 @@ export async function returnSparePartToStore(sparePartReturnId: string, actorId:
     if (record.item && operationalPlantId && record.item.plantId !== operationalPlantId) {
       throw new MaterialCustodyValidationError('Spare part inventory item belongs to a different plant');
     }
+    if(expected&&(record.updatedAt.getTime()!==expected.updatedAt.getTime()||record.workOrderId!==expected.workOrderId||record.workOrder?.plantId!==expected.plantId||record.quantity!==expected.quantity||record.itemId!==expected.itemId))throw new MaterialCustodyConflictError('Spare part custody changed since authorization; refresh the record before retrying');
     const returnQuantity = positiveQuantity(record.quantity, 'Spare part quantity');
     const readyWithoutRefurbishment = record.status === 'inspected' && !record.refurbishmentNeeded;
     const readyAfterRefurbishment = record.status === 'refurbished';
@@ -542,6 +543,12 @@ export async function returnSparePartToStore(sparePartReturnId: string, actorId:
         id: sparePartReturnId,
         status: record.status,
         refurbishmentNeeded: record.refurbishmentNeeded,
+        updatedAt: record.updatedAt,
+        quantity: record.quantity,
+        itemId: record.itemId,
+        workOrderId: record.workOrderId,
+        plantId: record.plantId,
+        installedSparePartId: record.installedSparePartId,
         returnedToStoreAt: null,
       },
       data: { status: 'returned_to_store', returnedToStoreById: actorId, returnedToStoreAt: now },
@@ -569,6 +576,8 @@ export async function returnSparePartToStore(sparePartReturnId: string, actorId:
       });
     }
 
+    // Stock, linked installed-spare custody and authoritative audit commit together.
+    await tx.auditLog.create({data:{userId:actorId,entityType:'SparePartReturn',action:'return_to_store',entityId:sparePartReturnId,plantId:operationalPlantId||null,oldValues:JSON.stringify({status:record.status,quantity:returnQuantity,itemId:record.itemId}),newValues:JSON.stringify({status:'returned_to_store',itemId:record.itemId,quantity:returnQuantity,stockCredited:record.itemId?returnQuantity:0})}});
     return tx.sparePartReturn.findUniqueOrThrow({
       where: { id: sparePartReturnId },
       include: {

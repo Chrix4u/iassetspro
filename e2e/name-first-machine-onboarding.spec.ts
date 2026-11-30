@@ -31,6 +31,8 @@ test('reviewed machine proposal: one-time import, linked assemblies and retained
   expect((await request.post(endpoint,{headers,data:{...input,previewId:randomUUID()}})).status()).toBe(409);
   expect((await request.post(endpoint,{headers,data:{...input,machineCode:binding.machineCode+'-OTHER'}})).status()).toBe(409);
   expect((await request.post(endpoint,{headers,data:{...input,selection:{assemblies:[],includePm:true}}})).status()).toBe(400);
+  // New reviewer items are accepted by the same atomic import, not fabricated AI source claims.
+  selection.assemblies.push({index:-1,name:'Reviewer cooling assembly',components:[{index:-2,name:'Reviewer fan',parts:[{index:-3,name:'Reviewer coupling'}]}]});
   const race=await Promise.all([request.post(endpoint,{headers,data:input}),request.post(endpoint,{headers,data:input})]);
   expect(race.map(r=>r.status()).sort(),await Promise.all(race.map(r=>r.text()))+'').toEqual([201,409]);
   const imported=(await race.find(r=>r.status()===201)!.json()).data.asset;
@@ -41,9 +43,14 @@ test('reviewed machine proposal: one-time import, linked assemblies and retained
   expect(retainedCondition.status(),await retainedCondition.text()).toBe(200);
   expect((await retainedCondition.json()).data.acquisitionCondition).toBe('unknown');
   const rows=await db.componentRegistry.findMany({where:{assetId:imported.id}});
-  expect(rows).toHaveLength(2);
-  const assembly=rows.find(r=>r.componentType==='assembly')!;
-  expect(rows.find(r=>r.componentType==='component')).toMatchObject({parentId:assembly.id,lifecycleStatus:'uncommissioned'});
+  expect(rows).toHaveLength(4);
+  const assembly=rows.find(r=>r.componentType==='assembly'&&r.name==='Drive')!;
+  expect(rows.find(r=>r.componentType==='component'&&r.name==='Motor')).toMatchObject({parentId:assembly.id,lifecycleStatus:'uncommissioned'});
+  const reviewerAssembly=rows.find(r=>r.name==='Reviewer cooling assembly')!;
+  const reviewerFan=rows.find(r=>r.name==='Reviewer fan')!;
+  expect(reviewerFan).toMatchObject({parentId:reviewerAssembly.id,lifecycleStatus:'uncommissioned'});
+  expect(JSON.parse(reviewerFan.specification||'{}').aiDraft).toMatchObject({sourceRefs:[],draftOrigin:'reviewer_proposal'});
+  expect(await db.inventoryItem.findFirst({where:{itemCode:binding.machineCode+'-A02-C01-P01'}})).toMatchObject({name:'Reviewer coupling',isActive:false,currentStock:0});
   const spare=await db.inventoryItem.findFirst({where:{itemCode:binding.machineCode+'-A01-C01-P01'}});
   expect(spare).toMatchObject({isActive:false,currentStock:0});
   const refs=await request.get('/api/assets/'+imported.id+'/engineering-sources',{headers});

@@ -189,28 +189,33 @@ async function acquire(req:NextRequest,asset:Asset,userId:string){
  },{timeout:20000}).catch(async error=>{if(written)await unlink(path).catch(()=>{});throw error;});
  return record;
 }
-async function referenceMarkers(asset:Asset,sourceId:string,actorId?:string,input?:unknown){
+async function referenceMarkers(asset:Asset,sourceId:string,actorId?:string,input?:unknown,expectedRevision?:unknown){
  if(!uuid.test(sourceId))throw new SourceError('Invalid image reference',400);
  const source=(await listFiles(asset)).find(x=>x.id===sourceId);
  if(!source||!isImageSource(source.format))throw new SourceError('Protected image reference not found',404);
  const entityType='machine_reference_markers';
  if(!actorId){
-  const row=await db.auditLog.findFirst({where:{entityType,entityId:sourceId,plantId:asset.plantId},orderBy:[{createdAt:'desc'},{id:'desc'}],select:{newValues:true}});
+  const row=await db.auditLog.findFirst({where:{entityType,entityId:sourceId,plantId:asset.plantId},orderBy:[{createdAt:'desc'},{id:'desc'}],select:{id:true,newValues:true}});
   const value=parse(row?.newValues||null);
-  return {sourceId,markers:value.assetId===asset.id&&Array.isArray(value.markers)?value.markers:[]};
+  return {sourceId,revision:row?.id||null,markers:value.assetId===asset.id&&Array.isArray(value.markers)?value.markers:[]};
  }
+ if(expectedRevision!==null&&(typeof expectedRevision!=='string'||expectedRevision.length>128||!expectedRevision))throw new SourceError('Load the saved reference markers before editing',400);
  if(!Array.isArray(input)||input.length>60)throw new SourceError('At most 60 component markers are supported',400);
  const markers:ReferenceMarker[]=input.map(x=>{
   if(!x||typeof x!=='object'||typeof x.componentId!=='string'||x.componentId.length>128||typeof x.x!=='number'||typeof x.y!=='number'||!Number.isFinite(x.x)||!Number.isFinite(x.y)||x.x<0||x.x>1||x.y<0||x.y>1)throw new SourceError('Invalid reference marker',400);
   return {componentId:x.componentId,x:x.x,y:x.y};
  });
  const ids=[...new Set(markers.map(m=>m.componentId))];
- if(ids.length!==markers.length||await db.componentRegistry.count({where:{id:{in:ids},assetId:asset.id}})!==ids.length)throw new SourceError('Select unique components from this machine only',400);
- await db.$transaction(async tx=>{
+ if(ids.length!==markers.length)throw new SourceError('Select unique components from this machine only',400);
+ const revision=await db.$transaction(async tx=>{
   await tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))','iassetspro:reference-markers:'+sourceId);
-  await tx.auditLog.create({data:{entityType,entityId:sourceId,userId:actorId,plantId:asset.plantId,action:'map_reference',newValues:JSON.stringify({assetId:asset.id,markers,evidenceStatus:'model_reference_only'})}});
+  const previous=await tx.auditLog.findFirst({where:{entityType,entityId:sourceId,plantId:asset.plantId},orderBy:[{createdAt:'desc'},{id:'desc'}],select:{id:true}});
+  if((previous?.id||null)!==expectedRevision)throw new SourceError('Reference markers changed since you opened the image. Reload saved markers before editing again.',409);
+  if(await tx.componentRegistry.count({where:{id:{in:ids},assetId:asset.id}})!==ids.length)throw new SourceError('Select unique components from this machine only',400);
+  const saved=await tx.auditLog.create({data:{entityType,entityId:sourceId,userId:actorId,plantId:asset.plantId,action:'map_reference',newValues:JSON.stringify({assetId:asset.id,markers,evidenceStatus:'model_reference_only'})},select:{id:true}});
+  return saved.id;
  });
- return {sourceId,markers};
+ return {sourceId,markers,revision};
 }
 async function run(req:NextRequest,ctx:Context,write:boolean){
  try{
@@ -237,7 +242,7 @@ async function run(req:NextRequest,ctx:Context,write:boolean){
   }
   if(req.headers.get('content-type')?.startsWith('multipart/form-data'))return ok(await acquire(req,asset,session.userId),201);
   const body=await readBoundedJsonObject(req,24*1024);
-  if(body.action==='map-reference'&&typeof body.sourceId==='string')return ok(await referenceMarkers(asset,body.sourceId,session.userId,body.markers));
+  if(body.action==='map-reference'&&typeof body.sourceId==='string')return ok(await referenceMarkers(asset,body.sourceId,session.userId,body.markers,body.expectedRevision));
   if(body.action!=='search'||body.confirmPublicSearch!==true)return fail('Explicit public search confirmation required',400);
   const publicName=typeof body.publicName==='string'?body.publicName.trim():undefined;
   if(publicName&&publicName.length>180)return fail('Public machine name must be at most 180 characters',400);

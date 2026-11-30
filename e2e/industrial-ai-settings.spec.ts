@@ -138,7 +138,7 @@ test('provider credential entry is write-only and free-tier preset uses the disc
  await page.route('**/api/ai/config/credentials',async route=>{
   if(route.request().method()==='POST'&&route.request().postDataJSON().action==='models'){
    if(rejectDiscovery)return route.fulfill({status:400,contentType:'application/json',body:JSON.stringify({success:false,error:'Gemini credential is configured, but Google rejected model discovery.'})});
-   return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({success:true,data:{models:[{id:'gemini-2.5-flash-lite',name:'Flash Lite fixture'},{id:'gemini-3-pro-image',name:'Paid image fixture'}],partial:false,note:'Synthetic model catalogue — no external request'}})});
+   return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({success:true,data:{models:[{id:'gemini-2.5-flash-lite',name:'Older Flash Lite fixture'},{id:'gemini-3.5-flash-lite',name:'Current Flash Lite fixture'},{id:'gemini-3-pro-image',name:'Paid image fixture'}],partial:false,note:'Synthetic model catalogue — no external request'}})});
   }
   return route.continue();
  });
@@ -147,12 +147,12 @@ test('provider credential entry is write-only and free-tier preset uses the disc
  await expect(panel.getByText(/Last saved:/)).toBeVisible();
  rejectDiscovery=false;
  await panel.getByRole('button',{name:'Check Gemini key & list models'}).click();
- await expect(panel.getByText('Flash Lite fixture · gemini-2.5-flash-lite',{exact:true})).toBeVisible();
+ await expect(panel.getByText('Current Flash Lite fixture · gemini-3.5-flash-lite',{exact:true})).toBeVisible();
  await expect(panel.getByRole('status')).toContainText('Gemini connection verified');
  const workspace=page.getByTestId('industrial-ai-specialist-profiles');
  await workspace.getByRole('button',{name:'Stage free-tier Gemini setup'}).click();
  for(const cap of ['intelligence','vision','documents']){
-  await expect(workspace.locator('#ai-model-'+cap)).toHaveValue('gemini-2.5-flash-lite');
+  await expect(workspace.locator('#ai-model-'+cap)).toHaveValue('gemini-3.5-flash-lite');
   await expect(workspace.locator('#ai-daily-'+cap)).toHaveValue('20');
  }
  for(const cap of ['research','image','economyImage','fallback']){

@@ -9,7 +9,7 @@ import {Label} from '@/components/ui/label';
 import {Badge} from '@/components/ui/badge';
 import {Card,CardContent,CardHeader,CardTitle} from '@/components/ui/card';
 import {Select,SelectContent,SelectItem,SelectTrigger,SelectValue} from '@/components/ui/select';
-import {capabilities,capabilityLabels,capabilityProviders,credentialNames,suggestedModels,type SpecialistProfiles,type SpecialistProfile,type SpecialistProvider,type Capability} from '@/lib/ai/industrial-profiles';
+import {capabilities,capabilityLabels,capabilityProviders,credentialNames,suggestedModels,chooseGeminiFreeTextModel,type SpecialistProfiles,type SpecialistProfile,type SpecialistProvider,type Capability} from '@/lib/ai/industrial-profiles';
 type Snapshot={profiles:SpecialistProfiles;credentials:Record<string,boolean>;revision:string|null;usage:{cap:Capability;daily:number;monthly:number}[]};
 const endpoint='/api/ai/config/specialists';
 export function IndustrialAIProfiles({onGeminiModels}:{onGeminiModels?:(models:{id:string;name:string}[])=>void}){
@@ -38,9 +38,8 @@ export function IndustrialAIProfiles({onGeminiModels}:{onGeminiModels?:(models:{
  };
  const stageFree=()=>{
   if(!draft)return;
-  const usable=discovered.filter(m=>/^gemini-/.test(m.id)&&/flash/.test(m.id)&&!/(image|banana|audio|tts|live|robotics|preview)/i.test(m.id));
-  const model=usable.find(m=>m.id==='gemini-2.5-flash-lite')?.id||usable.find(m=>m.id==='gemini-2.5-flash')?.id||usable.find(m=>/flash-lite/.test(m.id))?.id||usable[0]?.id;
-  if(!model){setError('First save your Google key and click Check Gemini key & list models. Select an available model manually if no stable Flash model is listed.');return;}
+  const model=chooseGeminiFreeTextModel(discovered);
+  if(!model){setError('First check your Gemini key and list models. No supported free-tier text model was returned. Review the account catalogue and Google pricing before selecting a model manually.');return;}
   setError('');
   const next={...draft};
   for(const cap of ['intelligence','vision','documents'] as const)next[cap]={provider:'gemini',model,dailyLimit:20,monthlyLimit:300};
@@ -48,7 +47,7 @@ export function IndustrialAIProfiles({onGeminiModels}:{onGeminiModels?:(models:{
   next.image={...draft.image,provider:'disabled',model:''};
   next.economyImage={...draft.economyImage,provider:'disabled',model:''};
   next.fallback={...draft.fallback,provider:'disabled',model:''};
-  setDraft(next);setDirty(true);setMessage('Free-tier-oriented text/vision/PDF choices staged; paid illustration and grounded search disabled. Confirm actual Google quota and model access before saving.');
+  setDraft(next);setDirty(true);setMessage('Account-listed '+model+' staged for text, vision and PDF. Grounded search, generated images and fallback are disabled. Free-tier eligibility and quota must still be verified; Google may use free-tier inputs to improve its products. Use public/non-confidential inputs only.');
  };
  const save=async()=>{
   if(!data||!draft||busy)return;
@@ -70,7 +69,7 @@ export function IndustrialAIProfiles({onGeminiModels}:{onGeminiModels?:(models:{
    {message&&<p role="status" className="text-sm text-muted-foreground">{message}</p>}
    {!draft||!data?<p className="text-sm text-muted-foreground">Loading specialist settings…</p>:<>
     <div className="flex flex-wrap gap-2"><Button size="sm" type="button" variant="outline" onClick={recommended} disabled={busy}>Stage recommended Gemini configuration</Button><Button type="button" size="sm" variant="outline" disabled={busy} onClick={stageFree}>Stage free-tier Gemini setup</Button><Button size="sm" type="button" variant="outline" onClick={()=>void load()} disabled={busy}>Reload</Button></div>
-    <p className="text-xs text-muted-foreground">Credentials are isolated by vendor. Save independent keys above, or use an existing same-provider key. Keys are never returned. Staging does not activate a vendor.</p>
+    <p className="text-xs text-muted-foreground">Credentials are isolated by vendor. Save independent keys above, or use an existing same-provider key. Keys are never returned. Staging does not activate a vendor. The Gemini 2.5 Flash alias changes on December 1, 2026; use current account-listed models. <a href="https://aistudio.google.com/docs/pricing" target="_blank" rel="noopener noreferrer" className="underline">Google pricing</a> · <a href="https://aistudio.google.com/docs/deprecations" target="_blank" rel="noopener noreferrer" className="underline">Model lifecycle</a>.</p>
     <div className="grid gap-3 xl:grid-cols-2">
      {capabilities.map(cap=>{
       const p=draft[cap],available=!!data.credentials[p.provider],usage=data.usage.find(u=>u.cap===cap),models=p.provider==='gemini'&&discovered.length?discovered.filter(m=>cap==='image'||cap==='economyImage'?/image|banana/.test(m.id):!/(image|banana|audio|tts|live|robotics)/i.test(m.id)).map(m=>m.id):(suggestedModels[p.provider]?.[cap]||[]);

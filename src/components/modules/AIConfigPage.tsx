@@ -192,7 +192,7 @@ const PROVIDERS: ProviderOption[] = [
 const MODEL_SUGGESTIONS: Record<string, string[]> = {
   'zai-sdk': ['z-ai-default'],
   'zai-api': ['glm-5.3', 'glm-4.6', 'glm-4.5'],
-  'gemini': ['gemini-2.5-flash-lite','gemini-2.5-flash','gemini-3.5-flash-lite','gemini-3.1-pro-preview'],
+  'gemini': ['gemini-3.5-flash-lite','gemini-3.1-flash-lite','gemini-2.5-flash-lite','gemini-3.1-pro-preview'],
   'groq': ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'mixtral-8x7b-32768', 'gemma2-9b-it'],
   'openrouter': ['google/gemini-2.5-flash-preview', 'meta-llama/llama-3.3-70b-instruct:free', 'qwen/qwen-2.5-72b-instruct:free', 'mistralai/mistral-7b-instruct:free'],
   'cerebras': ['llama-3.3-70b', 'llama3.1-8b'],

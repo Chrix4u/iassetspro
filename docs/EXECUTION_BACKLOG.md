@@ -134,3 +134,7 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [ ] Exact-head CI, merge, immutable deploy and actual provider smoke test; Z.ai connectivity not verified and Gemini deferred.
 - [ ] Separate editable hierarchy preview before import, per-component evidence/variant resolution, authorized document/image acquisition and optional source-backed 2D/3D pipeline. Never label synthetic CAD authentic.
 - [ ] Original production workbook supplied in conversation; compare actual formulas privately without publishing customer data.
+
+### Reviewed machine-name onboarding import
+- [x] Implement private bounded preview, 30-minute actor/plant/installation binding, single-use transactional import, editable assembly/component/spare names and removal, and PM exclusion after topology changes. Preserve numbered candidate source links, not verification claims.
+- [ ] Exact-head CI, browser acceptance, deployment and live provider verification.

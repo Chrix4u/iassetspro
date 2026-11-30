@@ -15,6 +15,8 @@ import { Separator } from '@/components/ui/separator';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Progress } from '@/components/ui/progress';
 import type {NameResearch} from '@/lib/assets/name-first-research';
+import type {DraftPreview,DraftSelection} from '@/lib/assets/machine-draft-preview';
+import {MachineDraftReview} from '@/components/assets/MachineDraftReview';
 import { ResponsiveDialog } from '@/components/shared/ResponsiveDialog';
 import { AsyncSearchableSelect } from '@/components/ui/searchable-select';
 import { FunctionalLocationPicker } from '@/components/assets/FunctionalLocationPicker';
@@ -60,7 +62,7 @@ interface AIAssetGeneratorProps {
   onSuccess?: () => void;
 }
 
-type GenStep = 'input' | 'generating' | 'result';
+type GenStep = 'input' | 'generating' | 'review' | 'result';
 
 export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGeneratorProps) {
   const [step, setStep] = useState<GenStep>('input');
@@ -76,6 +78,7 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
   const [progress, setProgress] = useState(0);
   const [progressLabel, setProgressLabel] = useState('');
   const [result, setResult] = useState<GenerateResult | null>(null);
+  const [preview,setPreview]=useState<DraftPreview|null>(null);
   const [error, setError] = useState('');
   const [threeDStatus, setThreeDStatus] = useState<'idle' | 'generating' | 'completed' | 'failed'>('idle');
   const [threeDProgress, setThreeDProgress] = useState(0);
@@ -98,6 +101,7 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
     setProgress(0);
     setProgressLabel('');
     setResult(null);
+    setPreview(null);
     setError('');
     setThreeDStatus('idle');
     setThreeDProgress(0);
@@ -208,7 +212,8 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
     };
   }, []);
 
-  const handleGenerate = async () => {
+  const handleGenerate = async (selection?:DraftSelection) => {
+    if(generating)return;
     if (!machineName.trim()) {
       toast.error('Please enter a machine name');
       return;
@@ -222,14 +227,14 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
       toast.error('Please acknowledge that AI-generated details must be verified by an engineer');
       return;
     }
-    setStep('generating');
+    if(!selection)setStep('generating');
     setGenerating(true);
     setProgress(0);
     setProgressLabel(publicNameResearch?'Searching public engineering sources and preparing the draft…':'Preparing an engineering draft from the machine name…');
     setError('');
 
     try {
-      const payload: any = { machineName: machineName.trim(), functionalLocationId, acknowledgeUnverified: true, confirmPublicNameResearch:publicNameResearch };
+      const payload: any = { machineName: machineName.trim(), functionalLocationId, acknowledgeUnverified: true, confirmPublicNameResearch:publicNameResearch,action:selection?'commit':'preview',...(selection?{previewId:preview?.previewId,selection}:{}) };
       if (machineCode.trim()) payload.machineCode = machineCode.trim().toUpperCase();
       if (additionalContext.trim()) payload.additionalContext = additionalContext.trim();
       if (plantId) payload.plantId = plantId;
@@ -238,6 +243,7 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
       const res = await api.post('/api/assets/ai-generate', payload, { timeout: 300_000 }); // 5 min for LLM + image + DB
 
 
+      if(res.success&&res.data&&!selection){setPreview(res.data as DraftPreview);setStep('review');return;}
       if (res.success && res.data) {
         setProgress(100);
         setProgressLabel('Complete!');
@@ -248,12 +254,12 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
       } else {
         setError(res.error || 'Failed to generate asset');
         toast.error(res.error || 'AI generation failed');
-        setStep('input');
+        setStep(selection?'review':'input');
       }
     } catch (err: any) {
       setError(err.message || 'An unexpected error occurred');
       toast.error('AI generation failed');
-      setStep('input');
+      setStep(selection?'review':'input');
     } finally {
       setGenerating(false);
     }
@@ -436,12 +442,12 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
           <div className="flex flex-col-reverse gap-2 mt-4 sm:flex-row sm:justify-end">
             <Button variant="outline" onClick={() => handleClose(false)}>Cancel</Button>
             <Button
-              onClick={handleGenerate}
+              onClick={()=>void handleGenerate()}
               disabled={!machineName.trim() || !plantId || !functionalLocationId || !acknowledgeUnverified || (!!machineCode.trim() && (machineCode.trim().length < 3 || !/^[A-Z0-9]+(?:-[A-Z0-9]+)*$/.test(machineCode.trim())))}
               className="bg-violet-600 hover:bg-violet-700 text-white gap-2"
             >
               <Sparkles className="h-4 w-4" />
-              Create AI Draft
+              Generate engineering proposal
             </Button>
           </div>
         </>
@@ -475,6 +481,7 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
         </div>
       )}
 
+      {step==='review'&&preview&&<MachineDraftReview key={preview.previewId} preview={preview} busy={generating} error={error} onBack={()=>{setPreview(null);setError('');setStep('input');}} onCommit={selection=>void handleGenerate(selection)}/>}
       {/* ── STEP 3: Result ── */}
       {step === 'result' && result && (
         <>

@@ -1245,7 +1245,7 @@ export function MachineVisualExplorer({
             )}
 
             <TabsContent value="hierarchy3d" className="mt-3"><HierarchyReference3D components={components} selectedId={selectedId} onSelect={setSelectedId}/>{renderDrillPanel()}</TabsContent>
-            {canLinkAnatomy&&<TabsContent value="source-references" className="mt-3"><EngineeringSourceWorkspace assetId={asset.id} selectedComponent={selected} components={components} onComponentSelect={setSelectedId}/></TabsContent>}
+            {canLinkAnatomy&&<TabsContent value="source-references" className="mt-3"><EngineeringSourceWorkspace key={asset.id} assetId={asset.id} selectedComponent={selected} components={components} onComponentSelect={setSelectedId}/></TabsContent>}
             <TabsContent value="site-scan" className="mt-3 space-y-2">
               <SiteScanPanel assetId={asset.id} components={components}
                 canManage={canLinkAnatomy} onComponentSelect={id=>handle3DComponentSelect(id,'site-scan-hotspot')}/>

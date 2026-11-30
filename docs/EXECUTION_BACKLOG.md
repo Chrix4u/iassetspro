@@ -197,3 +197,7 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [ ] Combined exact-head CI, merge, deployment; no external inference or paid request made. Continue independently with owner acceptance and real engineering evidence when supplied.
 
 - [x] Distinguish uncommissioned component defaults from health assessments in the machine details, visual explorer, maintenance picker and plant-authorized health API. Preserve legitimate stored zero and all existing rows. The existing operational weighted score is explicitly a historical heuristic (asset-level IoT alerts and absence of observations do not prove condition). Add isolated API/unit tests; no claim of calibrated prediction or physical acceptance.
+
+### Owner acceptance preparation — 2026-11-30
+- [x] #767 combined main CI 46438204687 and deploy 46440355265 succeeded; live 7cad8e4d healthy 16:34 UTC. #768 exact-head 448ca4a0 CI 46439268239 passed 10/10 (3782 unit, 276 browser, 47 Repairs UAT). Merged cd07117b; main tree 5c0d3f0b equals tested branch; combined CI 46463643526 pending.
+- [x] Isolate engineering source workspace by machine ID; reset authorization when revision or retention statement changes, clear selected file after success, and extend isolated browser UAT for actual protected image placement, stale revision rejection and reload. Refresh source acquisition instructions to reflect Gemini/Z.ai, image limits, and reference-only mapping. CI and deployment pending; physical match remains independently witnessed.

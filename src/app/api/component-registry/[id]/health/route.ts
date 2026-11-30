@@ -37,6 +37,9 @@ export async function GET(
       return NextResponse.json({ success: false, error: 'Component not found' }, { status: 404 });
     }
 
+    // A draft has no verified operating baseline. Do not convert absent evidence into 100% health.
+    if(component.lifecycleStatus==='uncommissioned')return NextResponse.json({success:true,data:{componentId:id,componentCode:component.componentCode,componentName:component.name,healthScore:null,assessmentStatus:'not_assessed',factors:null,recommendations:['Commission the component and record the observed engineering baseline before assessing health.'],computedAt:new Date().toISOString()}});
+
     // Factor 1: Recent failures (weight 30%)
     const ninetyDaysAgo = new Date();
     ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - 90);
@@ -136,7 +139,7 @@ export async function GET(
       recommendations.push('Active IoT alerts detected — review sensor data and address anomalies');
     }
     if (clampedScore >= 80) {
-      recommendations.push('Component health is good — maintain current maintenance schedule');
+      recommendations.push('The available proxy score is high; confirm inspection and condition evidence before making maintenance decisions');
     }
 
     return NextResponse.json({
@@ -146,6 +149,8 @@ export async function GET(
         componentCode: component.componentCode,
         componentName: component.name,
         healthScore: clampedScore,
+        assessmentStatus: 'heuristic_estimate',
+        limitations: 'Weighted historical proxy; absent failures, lifetime limits or IoT alerts do not establish physical condition. IoT alert contribution is asset-level, not necessarily component-level.',
         factors: {
           failure: { score: failureScore, weight: 0.30, recentFailureCount: recentFailures.length, criticalFailures: criticalRecentFailures },
           lifecycle: { score: lifeScore, weight: 0.25, operatingHours: component.operatingHours, expectedLifeHours: component.expectedLifeHours },

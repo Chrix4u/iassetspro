@@ -3,6 +3,7 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
+import { componentHealthEstimate } from '@/lib/assets/component-health-estimate';
 import { readMachineParameters } from '@/lib/asset-onboarding';
 import { useAuthStore } from '@/stores/authStore';
 import { useNavigationStore } from '@/stores/navigationStore';
@@ -1245,8 +1246,8 @@ export function AssetDetailPage({ id }: { id: string }) {
                     {[
                       { label: 'Total', value: components.length, color: 'bg-slate-50 text-slate-700' },
                       { label: 'Operational', value: components.filter((c: any) => c.lifecycleStatus === 'operational').length, color: 'bg-emerald-50 text-emerald-700' },
-                      { label: 'Needs Attention', value: components.filter((c: any) => c.healthScore < 70).length, color: 'bg-amber-50 text-amber-700' },
-                      { label: 'Critical', value: components.filter((c: any) => c.healthScore < 40).length, color: 'bg-red-50 text-red-700' },
+                      { label: 'Needs Attention', value: components.filter((c: any) => (componentHealthEstimate(c)??Infinity) < 70).length, color: 'bg-amber-50 text-amber-700' },
+                      { label: 'Critical', value: components.filter((c: any) => (componentHealthEstimate(c)??Infinity) < 40).length, color: 'bg-red-50 text-red-700' },
                     ].map(k => (
                       <div key={k.label} className={`${k.color} rounded-lg p-3 text-center`}>
                         <p className="text-xl font-bold">{k.value}</p>
@@ -1257,7 +1258,7 @@ export function AssetDetailPage({ id }: { id: string }) {
                   <Card className="border-0 shadow-sm">
                     <CardContent className="p-0">
                       <div className="w-full max-w-full overflow-x-auto overscroll-x-contain pb-2">
-                        <Table className="min-w-[860px] xl:min-w-full"><TableHeader><TableRow><TableHead>Code</TableHead><TableHead>Name</TableHead><TableHead className="hidden sm:table-cell">Type</TableHead><TableHead className="hidden lg:table-cell">Parent</TableHead><TableHead className="hidden md:table-cell">Criticality</TableHead><TableHead className="text-right">Health</TableHead><TableHead className="hidden lg:table-cell">Life (hrs)</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader><TableBody>
+                        <Table className="min-w-[860px] xl:min-w-full"><TableHeader><TableRow><TableHead>Code</TableHead><TableHead>Name</TableHead><TableHead className="hidden sm:table-cell">Type</TableHead><TableHead className="hidden lg:table-cell">Parent</TableHead><TableHead className="hidden md:table-cell">Criticality</TableHead><TableHead className="text-right">Health estimate</TableHead><TableHead className="hidden lg:table-cell">Life (hrs)</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader><TableBody>
                           {components.map((c: any) => (
                             <TableRow key={c.id}>
                               <TableCell className="font-mono text-xs">{c.componentCode}</TableCell>
@@ -1271,10 +1272,10 @@ export function AssetDetailPage({ id }: { id: string }) {
                               <TableCell className="text-xs text-muted-foreground hidden lg:table-cell">{c.parent?.name || 'Machine root'}</TableCell>
                               <TableCell className="hidden md:table-cell"><Badge variant="outline" className={`text-[10px] uppercase ${criticalityColors[c.criticality] || ''}`}>{c.criticality}</Badge></TableCell>
                               <TableCell className="text-right">
-                                <div className="flex items-center justify-end gap-2">
-                                  <Progress value={c.healthScore || 0} className="h-1.5 w-16" />
-                                  <span className="text-xs font-medium">{c.healthScore || 0}%</span>
-                                </div>
+                                {componentHealthEstimate(c)===null?<span className="text-xs text-muted-foreground">Not assessed</span>:<div className="flex items-center justify-end gap-2" title="Stored estimate; not physical inspection certification">
+                                  <Progress value={componentHealthEstimate(c)??0} className="h-1.5 w-16" />
+                                  <span className="text-xs font-medium">{componentHealthEstimate(c)}%</span>
+                                </div>}
                               </TableCell>
                               <TableCell className="text-xs text-muted-foreground hidden lg:table-cell">
                                 {c.operatingHours ?? '-'} / {c.expectedLifeHours ?? '-'}

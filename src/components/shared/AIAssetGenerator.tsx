@@ -133,7 +133,7 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
       if (plantId) payload.plantId = plantId;
       if (categoryId) payload.categoryId = categoryId;
 
-      const res = await api.post('/api/assets/ai-generate', payload, { timeout: 300_000 }); // 5 min for research, proposal generation or import
+      const res = await api.post('/api/assets/ai-generate', payload, { timeout: 300_000, headers:{'x-plant-id':plantId} }); // The selected form plant must override the shell context.
 
 
       if(res.success&&res.data&&!selection){setPreview(res.data as DraftPreview);setStep('review');return;}
@@ -182,9 +182,9 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
           <div className="grid gap-4 py-2">
             {/* Machine name */}
             <div className="space-y-2">
-              <Label className="text-sm font-medium">Machine Name *</Label>
+              <Label htmlFor="ai-machine-name" className="text-sm font-medium">Machine Name *</Label>
               <Input
-                placeholder="e.g., CNC Lathe Machine, Rotary Screen Printing Machine, Air Compressor..."
+                id="ai-machine-name" placeholder="e.g., CNC Lathe Machine, Rotary Screen Printing Machine, Air Compressor..."
                 value={machineName}
                 maxLength={180}
                 onChange={e => setMachineName(e.target.value)}
@@ -197,9 +197,9 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
             </div>
 
             <div className="space-y-2">
-              <Label className="text-sm font-medium">Internal Machine Code (optional)</Label>
+              <Label htmlFor="ai-machine-code" className="text-sm font-medium">Internal Machine Code (optional)</Label>
               <Input
-                placeholder="e.g. ST-001"
+                id="ai-machine-code" placeholder="e.g. ST-001"
                 value={machineCode}
                 onChange={event => setMachineCode(event.target.value.toUpperCase())}
                 maxLength={40}
@@ -228,9 +228,9 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
             <p className="text-xs text-muted-foreground">AI generation sends the machine name and optional context to the configured intelligence provider. For free-tier Gemini, enter public/non-confidential information only. No paid image generation is triggered here.</p>
             {/* Additional context */}
             <div className="space-y-2">
-              <Label className="text-sm font-medium">Additional Context (optional)</Label>
+              <Label htmlFor="ai-additional-context" className="text-sm font-medium">Additional Context (optional)</Label>
               <Textarea
-                placeholder="e.g., Used at Ghana Tema Factory, 8-color configuration, manufactured 2021 by Stork Prints, model RD-I Plus 1850..."
+                id="ai-additional-context" placeholder="e.g., Public model name, 8-color configuration, published manufacturer specifications..."
                 value={additionalContext}
                 onChange={e => setAdditionalContext(e.target.value)}
                 rows={3}
@@ -240,7 +240,7 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
             <Separator className="my-1" />
 
             {/* Plant & Category */}
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label>Plant</Label>
                 <AsyncSearchableSelect

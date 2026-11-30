@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState } from 'react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import { useNavigationStore } from '@/stores/navigationStore';
@@ -13,7 +13,6 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Progress } from '@/components/ui/progress';
 import type {NameResearch} from '@/lib/assets/name-first-research';
 import type {DraftPreview,DraftSelection} from '@/lib/assets/machine-draft-preview';
 import {MachineDraftReview} from '@/components/assets/MachineDraftReview';
@@ -24,7 +23,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import {
   Sparkles, Loader2, CheckCircle2, Building2, Wrench, Package,
   ClipboardList, Activity, Cpu, AlertTriangle, Layers, GitBranch,
-  ChevronDown, ChevronRight, Box, Image, Zap, Crown,
+  ChevronDown, ChevronRight, Box, Image, Zap,
 } from 'lucide-react';
 
 interface GenerateSummary {
@@ -80,12 +79,6 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
   const [result, setResult] = useState<GenerateResult | null>(null);
   const [preview,setPreview]=useState<DraftPreview|null>(null);
   const [error, setError] = useState('');
-  const [threeDStatus, setThreeDStatus] = useState<'idle' | 'generating' | 'completed' | 'failed'>('idle');
-  const [threeDProgress, setThreeDProgress] = useState(0);
-  const [threeDMessage, setThreeDMessage] = useState('');
-  const [threeDError, setThreeDError] = useState('');
-  const [threeDProvider, setThreeDProvider] = useState<'programmatic' | 'meshy'>('programmatic');
-  const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const reset = () => {
     setStep('input');
@@ -103,14 +96,6 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
     setResult(null);
     setPreview(null);
     setError('');
-    setThreeDStatus('idle');
-    setThreeDProgress(0);
-    setThreeDMessage('');
-    setThreeDError('');
-    if (pollingRef.current) {
-      clearInterval(pollingRef.current);
-      pollingRef.current = null;
-    }
   };
 
   const handleClose = (open: boolean) => {
@@ -119,98 +104,6 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
   };
 
   const { navigate } = useNavigationStore();
-
-  const start3DGeneration = useCallback(async () => {
-    if (!result) return;
-    setThreeDStatus('generating');
-    setThreeDProgress(10);
-    setThreeDError('');
-
-    const isProgrammatic = threeDProvider === 'programmatic';
-    setThreeDMessage(isProgrammatic
-      ? 'AI is generating 3D geometry from machine description...'
-      : 'Starting premium 3D model generation...'
-    );
-
-    try {
-      const res = await api.post<any>('/api/ai/generate-3d', {
-        machineName: result.asset.name,
-        description: result.asset.description,
-        assetId: result.asset.id,
-        provider3d: threeDProvider,
-      });
-
-      if (!res.success) {
-        setThreeDStatus('failed');
-        setThreeDError(res.error || 'Failed to start 3D generation');
-        return;
-      }
-
-      // ── Programmatic: immediate result (status: 'succeeded') ──
-      if (res.data?.status === 'succeeded' || res.data?.model) {
-        setThreeDStatus('completed');
-        setThreeDProgress(100);
-        setThreeDMessage('3D model generated successfully!');
-        toast.success('3D model generated and linked to Digital Twin');
-        return;
-      }
-
-      // ── Meshy/Premium: async polling needed ──
-      if (res.data?.taskId) {
-        const taskId = res.data.taskId;
-        setThreeDProgress(20);
-        setThreeDMessage('3D model generation in progress...');
-
-        pollingRef.current = setInterval(async () => {
-          try {
-            const statusRes = await api.get<{ status: string; progress: number; message: string }>(
-              `/api/ai/generate-3d/status?taskId=${taskId}&assetId=${result.asset.id}&provider3d=${threeDProvider}`
-            );
-
-            if (statusRes.success && statusRes.data) {
-              const { status, progress, message } = statusRes.data;
-              setThreeDProgress(progress);
-              setThreeDMessage(message);
-
-              if (status === 'succeeded') {
-                setThreeDStatus('completed');
-                setThreeDProgress(100);
-                if (pollingRef.current) {
-                  clearInterval(pollingRef.current);
-                  pollingRef.current = null;
-                }
-              } else if (status === 'failed') {
-                setThreeDStatus('failed');
-                setThreeDError(message || '3D model generation failed');
-                if (pollingRef.current) {
-                  clearInterval(pollingRef.current);
-                  pollingRef.current = null;
-                }
-              }
-            }
-          } catch {
-            // Continue polling on transient errors
-          }
-        }, 5000);
-      } else {
-        // No taskId and no immediate success — edge case
-        setThreeDStatus('failed');
-        setThreeDError('Unexpected response from 3D generation API');
-      }
-    } catch (err: any) {
-      setThreeDStatus('failed');
-      setThreeDError(err.message || 'Failed to start 3D generation');
-    }
-  }, [result, threeDProvider]);
-
-  // Cleanup polling on unmount
-  useEffect(() => {
-    return () => {
-      if (pollingRef.current) {
-        clearInterval(pollingRef.current);
-      }
-    };
-  }, []);
 
   const handleGenerate = async (selection?:DraftSelection) => {
     if(generating)return;
@@ -240,7 +133,7 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
       if (plantId) payload.plantId = plantId;
       if (categoryId) payload.categoryId = categoryId;
 
-      const res = await api.post('/api/assets/ai-generate', payload, { timeout: 300_000 }); // 5 min for LLM + image + DB
+      const res = await api.post('/api/assets/ai-generate', payload, { timeout: 300_000 }); // 5 min for research, proposal generation or import
 
 
       if(res.success&&res.data&&!selection){setPreview(res.data as DraftPreview);setStep('review');return;}
@@ -574,99 +467,24 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
                 ))}
               </div>
 
-              {/* 3D Model Generation Status */}
-              {result && (
-                <Card className="border-0 shadow-sm py-0">
-                  <CardContent className="p-4 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <Box className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
-                        <h4 className="text-sm font-semibold">3D Model Generation</h4>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <Badge variant="outline" className={`text-[10px] gap-1 ${threeDProvider === 'programmatic' ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/30 dark:text-emerald-400' : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/30 dark:text-amber-400'}`}>
-                          {threeDProvider === 'programmatic' ? <Zap className="h-2.5 w-2.5" /> : <Crown className="h-2.5 w-2.5" />}
-                          {threeDProvider === 'programmatic' ? 'Free' : 'Premium'}
-                        </Badge>
-                        {threeDStatus === 'idle' && (
-                          <button
-                            type="button"
-                            onClick={() => setThreeDProvider(p => p === 'programmatic' ? 'meshy' : 'programmatic')}
-                            className="px-2 py-0.5 rounded text-[10px] font-medium border border-border bg-muted hover:bg-muted/80 transition-colors"
-                          >
-                            Switch to {threeDProvider === 'programmatic' ? 'Premium' : 'Free'}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {threeDProvider === 'programmatic' && threeDStatus === 'idle' && (
-                      <p className="text-xs text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/20 rounded-md px-2.5 py-1.5">
-                        Creates an illustrative 3D shape model, NOT the manufacturer's actual exploded mechanical assembly. The configured AI provider may still incur usage charges.
-                      </p>
-                    )}
-                    {threeDProvider === 'meshy' && threeDStatus === 'idle' && (
-                      <p className="text-xs text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/20 rounded-md px-2.5 py-1.5">
-                        Uses Meshy.ai for photorealistic 3D models. Requires an active Meshy.ai subscription and API key configured in AI Settings.
-                      </p>
-                    )}
-
-                    {threeDStatus === 'idle' && (
-                      <Button onClick={start3DGeneration} className="gap-2" variant="outline">
-                        <Sparkles className="h-4 w-4" /> Generate 3D Model
-                      </Button>
-                    )}
-
-                    {threeDStatus === 'generating' && (
-                      <div className="space-y-2">
-                        <Progress value={threeDProgress} className="h-2" />
-                        <p className="text-xs text-muted-foreground flex items-center gap-1.5">
-                          <Loader2 className="h-3 w-3 animate-spin" /> {threeDMessage}
-                        </p>
-                      </div>
-                    )}
-
-                    {threeDStatus === 'completed' && (
-                      <div className="flex items-center justify-between flex-wrap gap-2">
-                        <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
-                          <CheckCircle2 className="h-4 w-4" />
-                          <span className="text-xs font-medium">3D model generated! View it in the Digital Twin viewer.</span>
-                        </div>
-                        <Button
-                          size="sm"
-                          className="gap-1.5"
-                          onClick={() => navigate('assets-digital-twin', { id: result.asset.id })}
-                        >
-                          Open Digital Twin
-                        </Button>
-                      </div>
-                    )}
-
-                    {threeDStatus === 'failed' && (
-                      <div className="flex items-center justify-between flex-wrap gap-2">
-                        <div className="flex items-center gap-1.5 text-red-500">
-                          <AlertTriangle className="h-4 w-4" />
-                          <span className="text-xs">{threeDError}</span>
-                        </div>
-                        <Button size="sm" variant="outline" onClick={start3DGeneration} className="gap-1.5">
-                          Retry
-                        </Button>
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
-              )}
+              <Card className="border-0 shadow-sm py-0">
+                <CardContent className="p-4 space-y-2">
+                  <h4 className="text-sm font-semibold">Engineering visualization</h4>
+                  <p className="text-xs text-muted-foreground">Open the registered machine and select Visual Explorer. Explore the hierarchy in 3D, retain authorized images and engineering references, map reference hotspots, or load genuine CAD for independent review. No AI-generated model can replace verified manufacturer geometry.</p>
+                  <Badge variant="outline">No additional generation charge</Badge>
+                </CardContent>
+              </Card>
 
               {/* What you can do now */}
               <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800">
                 <p className="text-sm font-medium text-emerald-700 dark:text-emerald-400 mb-1.5">What you can do now:</p>
                 <ul className="text-xs text-emerald-600 dark:text-emerald-500 space-y-0.5">
-                  <li>• View the illustrative (not OEM-certified) machine image on the asset card</li>
+                  <li>• Retain authorized machine photographs and manufacturer reference images</li>
                   <li>• Explore the interactive system diagram with all labeled components</li>
                   <li>• Check the Bill of Materials and spare parts inventory</li>
                   <li>• Review and approve draft PM schedules before activation</li>
                   <li>• Explore the digital twin configuration</li>
-                  <li>• Create maintenance requests and work orders for this machine</li>
+                  <li>• Confirm the installed configuration before maintenance commissioning</li>
                 </ul>
               </div>
             </div>

@@ -13,10 +13,25 @@ describe('AI draft asset commissioning safety guards', () => {
     expect(route).toContain("installation.hierarchyLevel.allowAssetAssignment");
     expect(route).toContain('installation.plantId !== plantId');
     expect(route.indexOf('body.acknowledgeUnverified !== true')).toBeLessThan(
-      route.indexOf('generateMachineDataWithLLM(\n        machineName.trim()'),
+      route.indexOf('machineData=await generateMachineDataWithLLM(binding.machineName'),
     );
     expect(route).toContain('functionalLocationAssignments: { create: {');
     expect(route).toContain('functionalLocationId: installation.id');
+  });
+
+  it('binds reviewed preview to its creator, location and one-time transactional import',()=>{
+    expect(route).toContain("body.action!=='preview'&&body.action!=='commit'");
+    expect(route).toContain('sameDraftBinding(binding,proposal.binding)');
+    expect(route).toContain("userId:session.userId,plantId,createdAt:{gte:");
+    expect(route).toContain('applyDraftSelection(normalizeMachineDraft(proposal.machine,research),body.selection)');
+    const start=route.indexOf('const mainAsset = await db.$transaction(async tx => {');
+    const transaction=route.slice(start,route.indexOf('// 7. CREATE DIGITAL TWIN',start));
+    expect(transaction).toContain('pg_advisory_xact_lock');
+    expect(transaction).toContain("action:'import'");
+    expect(transaction).toContain('Proposal expired');
+    expect(transaction).toContain('parentId:assemblyRegistryId');
+    expect(transaction).toContain('proposedSpareCodes');
+    expect(dialog).not.toContain('/api/ai/generate-3d');
   });
 
   it('never asserts speculative manufacturer, year, prices or specifications as verified machine facts', () => {
@@ -53,7 +68,7 @@ describe('AI draft asset commissioning safety guards', () => {
   });
 
   it('preflights the unique machine code family before persisting AI draft assets and parts', () => {
-    expect(route).toContain('normalizeAiMachineCode(requestedMachineCode');
+    expect(route).toContain('normalizeAiMachineCode(String(requestedMachineCode)');
     expect(route).toContain('generateAssetTag(shortName, next)');
     expect(route).toContain("assetTag: { startsWith: prefix }");
     expect(route).toContain('first free root');
@@ -160,7 +175,9 @@ describe('AI draft asset commissioning safety guards', () => {
     expect(dialog).toContain('plantId={plantId}');
     expect(dialog).toContain('acknowledgeUnverified: true');
     expect(dialog).toContain('!functionalLocationId || !acknowledgeUnverified');
-    expect(dialog).toContain('Create AI Draft');
+    expect(dialog).toContain('Generate engineering proposal');
+    expect(dialog).toContain('MachineDraftReview');
+    expect(dialog).toContain("action:selection?'commit':'preview'");
     expect(dialog).toContain('not manufacturer/OEM evidence');
   });
 });

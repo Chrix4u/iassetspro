@@ -151,3 +151,7 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [ ] Combined CI, full isolated browser acceptance and deployment. Live Z.ai search, model-specific genuine CAD retrieval and physical match remain external verification items.
 
 - Name-first commissioning release: updated legacy one-click contract checks for reviewed preview/import, added isolated database-backed one-time import and source-retention acceptance, and removed legacy paid/overwriting 3D-generation entry point from onboarding. Use Visual Explorer for hierarchy 3D and authorized CAD. CI must pass before merge/deployment; synthetic fixtures do not validate live vendor access.
+
+### Combined onboarding acceptance correction (2026-11-30)
+- Run 46333873548: seven jobs passed; two browser suites failed (database acquisitionCondition rejected unknown; mobile explorer expected the old seven-tab count). Do not deploy this head.
+- Add non-data-changing acquisition-condition migration permitting explicit unknown for AI drafts; normal manual creation remains New/Used; existing unknown can be retained or resolved on edit. Expand mobile test for eight required modes and optional engineering-source access, three-row layout and actual hierarchy selection/focus. Full CI and deployment evidence pending.

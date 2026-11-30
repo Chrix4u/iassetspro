@@ -34,7 +34,12 @@ test('reviewed machine proposal: one-time import, linked assemblies and retained
   const race=await Promise.all([request.post(endpoint,{headers,data:input}),request.post(endpoint,{headers,data:input})]);
   expect(race.map(r=>r.status()).sort(),await Promise.all(race.map(r=>r.text()))+'').toEqual([201,409]);
   const imported=(await race.find(r=>r.status()===201)!.json()).data.asset;
-  expect(imported).toMatchObject({assetTag:binding.machineCode,manufacturer:null,model:null,status:'standby'});
+  expect(imported).toMatchObject({assetTag:binding.machineCode,manufacturer:null,model:null,status:'standby',condition:'unknown'});
+  const stored=await db.asset.findUniqueOrThrow({where:{id:imported.id}});
+  expect(stored.acquisitionCondition).toBe('unknown');
+  const retainedCondition=await request.put('/api/assets/'+imported.id,{headers,data:{acquisitionCondition:'unknown',description:'CI reviewed description'}});
+  expect(retainedCondition.status(),await retainedCondition.text()).toBe(200);
+  expect((await retainedCondition.json()).data.acquisitionCondition).toBe('unknown');
   const rows=await db.componentRegistry.findMany({where:{assetId:imported.id}});
   expect(rows).toHaveLength(2);
   const assembly=rows.find(r=>r.componentType==='assembly')!;

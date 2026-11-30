@@ -583,7 +583,7 @@ export async function POST(request: NextRequest) {
       // Create subsystem asset (child of main asset)
       const ssAssetTag = aiAssemblyCode(mainAssetTag, ssIdx);
       const assemblyRegistryId=randomUUID();
-      componentRegistryEntries.push({id:assemblyRegistryId,parentId:null,componentCode:ssAssetTag,name:subsystem.name,description:subsystem.description,componentType:'assembly',criticality:'medium',specification:JSON.stringify({aiDraft:{verified:false,source:'ai_suggestion',sourceRefs:subsystem.sourceRefs||[],evidenceStatus:'candidate_not_verified'}}),assetId:mainAsset.id,sortOrder:ssIdx*100,expectedLifeHours:null});
+      componentRegistryEntries.push({id:assemblyRegistryId,parentId:null,componentCode:ssAssetTag,name:subsystem.name,description:subsystem.description,componentType:'assembly',criticality:'medium',specification:JSON.stringify({aiDraft:{verified:false,source:subsystem.draftOrigin||'ai_suggestion',sourceRefs:subsystem.sourceRefs||[],evidenceStatus:'candidate_not_verified'}}),assetId:mainAsset.id,sortOrder:ssIdx*100,expectedLifeHours:null});
       const subsystemAsset = await tx.asset.create({
         data: {
           name: subsystem.name,
@@ -597,6 +597,7 @@ export async function POST(request: NextRequest) {
             subsystem: true,
             aiDraft: {
               verified: false, source: 'ai_suggestion',
+              draftOrigin:subsystem.draftOrigin||'ai_suggestion',
               suggestedCriticality: subsystem.criticality,
               sourceRefs:subsystem.sourceRefs||[],evidenceStatus:'candidate_not_verified',
             },
@@ -645,6 +646,7 @@ export async function POST(request: NextRequest) {
               aiDraft: {
                 verified: false, source: 'ai_suggestion',
                 suggestedCriticality: component.criticality,
+                draftOrigin:component.draftOrigin||'ai_suggestion',
                 suggestedSpecifications: component.specification || {},
                 sourceRefs:component.sourceRefs||[],evidenceStatus:'candidate_not_verified',
               },
@@ -667,7 +669,8 @@ export async function POST(request: NextRequest) {
           specification: JSON.stringify({
             aiDraft: {
               verified: false, source: 'ai_suggestion',
-              suggestedSpecifications: component.specification || {},
+              draftOrigin:component.draftOrigin||'ai_suggestion',
+                suggestedSpecifications: component.specification || {},
                 sourceRefs:component.sourceRefs||[],evidenceStatus:'candidate_not_verified',
               suggestedCriticality: component.criticality,
             },
@@ -686,7 +689,8 @@ export async function POST(request: NextRequest) {
             aiDraft: {
               verified: false, source: 'ai_suggestion',
               suggestedCriticality: component.criticality,
-              suggestedSpecifications: component.specification || {},
+              draftOrigin:component.draftOrigin||'ai_suggestion',
+                suggestedSpecifications: component.specification || {},
                 sourceRefs:component.sourceRefs||[],evidenceStatus:'candidate_not_verified',
                 proposedSpareCodes:component.spareParts.map((_,partIdx)=>aiPartCode(mainAssetTag,ssIdx,compIdx,partIdx)),
             },
@@ -717,6 +721,7 @@ export async function POST(request: NextRequest) {
                 aiDraft: {
                   verified: false,
                   source: 'ai_suggestion',
+                  draftOrigin:sparePart.draftOrigin||'ai_suggestion',
                   suggestedManufacturerPartCode: sparePart.code,
                   suggestedUnitCost: sparePart.unitCost,
                   suggestedSupplier: sparePart.supplier,

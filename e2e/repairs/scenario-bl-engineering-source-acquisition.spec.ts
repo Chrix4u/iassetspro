@@ -1,5 +1,6 @@
 import {test,expect} from '@playwright/test';
 import {randomUUID,createHash} from 'node:crypto';
+import sharp from 'sharp';
 import {getToken,lookupPlantId} from './helpers/api';
 import {authenticateAs} from './helpers/auth';
 
@@ -71,6 +72,30 @@ test('UAT: protected original engineering source acquisition, integrity and plan
  expect((await download).suggestedFilename()).toBe(filename);
  const listing=await request.get(endpoint,{headers:b});
  expect((await listing.json()).data.files).toEqual([expect.objectContaining({id:record.id,sha256:hash})]);
+ // Retain a genuine decodable synthetic image as model-level reference, not an installed photo.
+ const png=await sharp({create:{width:64,height:64,channels:3,background:'#94a3b8'}}).png().toBuffer();
+ const image=await request.post(endpoint,{headers:a,multipart:{...multipart,candidateReference:'true',file:{name:'CI-reference-'+stamp+'.png',mimeType:'image/png',buffer:png}}});
+ expect(image.status(),await image.text()).toBe(201);
+ const ref=(await image.json()).data;
+ expect(ref).toMatchObject({identityScope:'model_candidate',format:'png',sha256:createHash('sha256').update(png).digest('hex')});
+ const downloaded=await request.get(endpoint+'?file='+ref.id,{headers:b});
+ expect(downloaded.status()).toBe(200);expect((await downloaded.body()).equals(png)).toBe(true);
+ const part=await request.post('/api/component-registry/bulk',{headers:p,data:{assetId,rows:[{componentCode:'CI-SRC-PART-'+stamp,name:'CI mapped component',componentType:'part',criticality:'medium'}]}});
+ expect(part.status(),await part.text()).toBe(201);
+ const components=await request.get('/api/component-registry?assetId='+assetId,{headers:a});
+ expect(components.status()).toBe(200);
+ const id=(await components.json()).data.find((c:{componentCode:string})=>c.componentCode==='CI-SRC-PART-'+stamp).id;
+ const map={action:'map-reference',sourceId:ref.id,markers:[{componentId:id,x:0.5,y:0.25}]};
+ expect((await request.post(endpoint,{headers:v,data:map})).status()).toBe(403);
+ expect((await request.post(endpoint,{headers:a,data:{...map,markers:[{componentId:'foreign-or-missing',x:0.5,y:0.25}]}})).status()).toBe(400);
+ expect((await request.post(endpoint,{headers:a,data:{...map,markers:[{componentId:id,x:1.1,y:0.25}]}})).status()).toBe(400);
+ expect((await request.post(endpoint,{headers:a,data:map})).status()).toBe(200);
+ const markers=await request.get(endpoint+'?markers='+ref.id,{headers:b});
+ expect(markers.status()).toBe(200);
+ expect((await markers.json()).data.markers).toEqual(map.markers);
+ expect((await request.get(endpoint+'?markers='+ref.id,{headers:{Authorization:'Bearer '+other}})).status()).not.toBe(200);
+ expect((await request.post(endpoint,{headers:a,data:{...map,markers:[]}})).status()).toBe(200);
+ expect((await (await request.get(endpoint+'?markers='+ref.id,{headers:b})).json()).data.markers).toEqual([]);
  const ready=await request.get('/api/assets/'+assetId+'/commissioning-readiness',{headers:p});
  expect(ready.status()).toBe(200);
  expect((await ready.json()).data).toMatchObject({physicalAcceptanceComplete:false});

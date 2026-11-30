@@ -52,7 +52,7 @@ export function ProviderCredentialsPanel({onChanged,onModels}:{onChanged:()=>voi
  };
  return <section className="min-w-0 space-y-3 rounded-lg border p-4" data-testid="provider-credentials-panel">
   <h3 className="text-sm font-semibold">Provider API keys</h3>
-  <p className="text-xs text-muted-foreground">Store separate provider credentials here without replacing the current Z.ai configuration. Keys are write-only, encrypted at rest, and never returned to the browser. Saving a key does not activate a model or generate billable content.</p>
+  <p className="text-xs text-muted-foreground">Store separate provider credentials here without changing active model routes. Keys are write-only, encrypted at rest, and never returned to the browser. Saving a key does not activate a model or generate billable content.</p>
   {error&&<div role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{error}</div>}
   {message&&<div role="status" className="rounded-md border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm text-emerald-800 dark:text-emerald-300">{message}</div>}
   {snapshot&&<>

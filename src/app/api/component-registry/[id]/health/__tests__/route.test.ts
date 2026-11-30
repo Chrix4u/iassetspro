@@ -66,6 +66,18 @@ describe('GET /api/component-registry/[id]/health plant isolation', () => {
     mockDb.iotAlert.count.mockResolvedValue(0);
   });
 
+  it('does not compute a numeric health claim for an uncommissioned proposal', async()=>{
+    mockGetComponentPlantAccess.mockResolvedValue({exists:true,allowed:true,plantId:'plant-b'});
+    mockDb.componentRegistry.findUnique.mockResolvedValueOnce({id:'component-b',componentCode:'DRAFT-1',name:'Draft motor',lifecycleStatus:'uncommissioned',healthScore:100});
+    const response=await GET(request(),{params:Promise.resolve({id:'component-b'})});
+    expect(response.status).toBe(200);expect((await response.json()).data).toMatchObject({healthScore:null,assessmentStatus:'not_assessed',factors:null});
+    expect(mockDb.failureRecord.findMany).not.toHaveBeenCalled();expect(mockDb.iotAlert.count).not.toHaveBeenCalled();
+  });
+  it('labels commissioned health as a historical proxy and not certified condition',async()=>{
+    mockGetComponentPlantAccess.mockResolvedValue({exists:true,allowed:true,plantId:'plant-b'});
+    const response=await GET(request(),{params:Promise.resolve({id:'component-b'})});
+    expect(response.status).toBe(200);const data=(await response.json()).data;expect(data.assessmentStatus).toBe('heuristic_estimate');expect(data.limitations).toContain('not establish physical condition');expect(typeof data.healthScore).toBe('number');
+  });
   it('denies a cross-plant health read before querying component health data', async () => {
     const req = request();
     const response = await GET(req, { params: Promise.resolve({ id: 'component-b' }) });

@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { useAuthStore } from '@/stores/authStore';
 import { useNavigationStore } from '@/stores/navigationStore';
 import { api, hasClientAuthToken } from '@/lib/api';
+import { componentHealthEstimate } from '@/lib/assets/component-health-estimate';
 import type { MaintenanceRequest as BaseMaintenanceRequest, WorkOrder as BaseWorkOrder, WOTimeLog as BaseWOTimeLog, WOComment as BaseWOComment, WOTeamMember, PersonalTool, User, PageName, DashboardStats, FunctionalLocationProjection } from '@/types';
 
 import { Button } from '@/components/ui/button';
@@ -8026,9 +8027,9 @@ export function WODetailPage({ id, onUpdate }: { id: string; onUpdate: () => voi
                               {comp.criticality}
                             </Badge>
                           )}
-                          {comp.healthScore != null && (
-                            <span className={`text-[10px] font-medium ${comp.healthScore >= 80 ? 'text-emerald-600' : comp.healthScore >= 50 ? 'text-amber-600' : 'text-red-600'}`}>
-                              {comp.healthScore}%
+                          {componentHealthEstimate(comp)===null?<span className="text-[10px] text-muted-foreground">Not assessed</span>:(
+                            <span title="Stored health estimate; not physical inspection certification" className={`text-[10px] font-medium ${comp.healthScore >= 80 ? 'text-emerald-600' : comp.healthScore >= 50 ? 'text-amber-600' : 'text-red-600'}`}>
+                              {componentHealthEstimate(comp)}%
                             </span>
                           )}
                         </div>

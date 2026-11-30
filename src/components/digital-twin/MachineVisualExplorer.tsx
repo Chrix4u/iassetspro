@@ -3,6 +3,7 @@
 import { formatUiDate } from '@/lib/date-display';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/lib/api';
+import { componentHealthEstimate } from '@/lib/assets/component-health-estimate';
 import { useAuthStore } from '@/stores/authStore';
 import { toast } from 'sonner';
 import {
@@ -1661,7 +1662,7 @@ export function MachineVisualExplorer({
             </div>
             {selected && (
               <div className="grid grid-cols-2 gap-2 rounded-lg bg-muted/40 p-2.5">
-                <div><div className="text-[10px] text-muted-foreground">Health</div><div className="font-semibold">{selected.healthScore}%</div></div>
+                <div title="Stored health estimate; not physical inspection certification"><div className="text-[10px] text-muted-foreground">Health estimate</div><div className="font-semibold">{componentHealthEstimate(selected)===null?'Not assessed':componentHealthEstimate(selected)+'%'}</div></div>
                 <div><div className="text-[10px] text-muted-foreground">Runtime</div><div className="font-semibold">{selected.operatingHours.toLocaleString()} h</div></div>
                 <div><div className="text-[10px] text-muted-foreground">PM schedules</div><div className="font-semibold">{detail?.pmSchedules?.length ?? selected._count?.pmSchedules ?? 0}</div></div>
                 <div><div className="text-[10px] text-muted-foreground">Spare links</div><div className="font-semibold">{detail?.sparePartLinks?.length ?? selected._count?.sparePartLinks ?? 0}</div></div>

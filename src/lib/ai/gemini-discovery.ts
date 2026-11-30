@@ -9,14 +9,14 @@ export function geminiDiscoveryError(http:number,payload:unknown):{message:strin
  const prefix='Gemini credential is configured, but Google rejected model discovery. ';
  if(has('API_KEY_INVALID','API_KEY_EXPIRED','API_KEY_NOT_FOUND')||/api key not valid|api key expired/i.test(msg))
   return {message:prefix+'The API key is invalid or expired. Create or copy an active Gemini API key from Google AI Studio and replace it here.',status:400};
+ if(e?.status==='FAILED_PRECONDITION'&&/location|region|country/i.test(msg))
+  return {message:prefix+'Google reports a location eligibility issue. Verify the account country and server egress eligibility with Google. Do not bypass regional restrictions.',status:400};
  if(/free tier (?:is )?(?:not available|unavailable)|free-tier (?:is )?(?:not available|unavailable)/i.test(msg))
   return {message:prefix+'Google reports that this project is not eligible for the free tier. Check the project in AI Studio and Google account verification; contact Google support if eligibility is denied. Billing has not been enabled by iAssetsPro.',status:400};
  if(http===404)
   return {message:prefix+'The requested model or resource is not available to this project. Refresh the account model catalogue and test a current model; a listed model does not guarantee inference access.',status:400};
  if(has('API_KEY_SERVICE_BLOCKED','API_KEY_IP_ADDRESS_BLOCKED','API_KEY_HTTP_REFERRER_BLOCKED','SERVICE_DISABLED')||http===401||http===403)
   return {message:prefix+'Check project access, Gemini API enablement and key restrictions for the application server in Google AI Studio or Google Cloud.',status:400};
- if(e?.status==='FAILED_PRECONDITION'&&/location|region|country/i.test(msg))
-  return {message:prefix+'Google reports a location eligibility issue. Verify the account country and server egress eligibility with Google. Do not bypass regional restrictions.',status:400};
  if(e?.status==='FAILED_PRECONDITION')
   return {message:prefix+'Google reports an unmet prerequisite. Check the project’s free-tier eligibility, account verification and supported server region.',status:400};
  if(http===429)return {message:'Gemini model discovery is rate limited by Google. Your saved key is unchanged; retry later.',status:429};

@@ -26,10 +26,11 @@ test('industrial AI profiles are independently configurable, quota-bounded and c
   await openPage(page,'ai-config','AI Configuration');
   const workspace=page.getByTestId('industrial-ai-specialist-profiles');
   await expect(workspace).toBeVisible();
-  await expect(workspace.getByRole('button',{name:'Stage recommended Gemini configuration'})).toBeVisible();
-  await workspace.getByRole('button',{name:'Stage recommended Gemini configuration'}).click();
-  await expect(workspace.locator('#ai-model-image')).toHaveValue('gemini-3-pro-image');
-  await expect(workspace.locator('#ai-model-economyImage')).toHaveValue('gemini-nano-banana-2.1');
+  await expect(workspace.getByRole('button',{name:'Stage advanced Gemini configuration'})).toBeVisible();
+  await workspace.getByRole('button',{name:'Stage advanced Gemini configuration'}).click();
+  await expect(workspace.getByRole('alert').filter({hasText:'No supported account-listed text candidate'})).toBeVisible();
+  await expect(workspace.locator('#ai-provider-image')).toHaveText(before.profiles.image.provider);
+  await expect(workspace.getByRole('button',{name:'Save specialist configuration'})).toBeDisabled();
   // Staging must not activate a provider or change persistent data.
   expect((await (await request.get(endpoint,{headers:admin})).json()).data.profiles).toEqual(before.profiles);
   await workspace.getByRole('button',{name:'Reload',exact:true}).click();
@@ -150,6 +151,15 @@ test('provider credential entry is write-only and free-tier preset uses the disc
  await expect(panel.getByText('Current Flash Lite fixture · gemini-3.5-flash-lite',{exact:true})).toBeVisible();
  await expect(panel.getByRole('status')).toContainText('Gemini connection verified');
  const workspace=page.getByTestId('industrial-ai-specialist-profiles');
+ await workspace.getByRole('button',{name:'Stage advanced Gemini configuration'}).click();
+ const advanced=page.getByRole('alertdialog',{name:'Stage advanced Gemini configuration?'});
+ await expect(advanced).toBeVisible();await advanced.getByRole('button',{name:'Cancel',exact:true}).click();
+ expect((await (await request.get(specialist,{headers:admin})).json()).data.profiles).toEqual(original.profiles);
+ await workspace.getByRole('button',{name:'Stage advanced Gemini configuration'}).click();
+ await advanced.getByRole('button',{name:'Stage advanced choices'}).click();
+ await expect(workspace.locator('#ai-model-image')).toHaveValue('gemini-3-pro-image');
+ await expect(workspace.locator('#ai-provider-economyImage')).toHaveText('disabled');
+ await expect(workspace.locator('#ai-provider-fallback')).toHaveText('disabled');
  await workspace.getByRole('button',{name:'Stage free-tier Gemini setup'}).click();
  for(const cap of ['intelligence','vision','documents']){
   await expect(workspace.locator('#ai-model-'+cap)).toHaveValue('gemini-3.5-flash-lite');

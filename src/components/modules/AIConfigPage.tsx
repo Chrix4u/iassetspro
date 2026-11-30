@@ -567,7 +567,7 @@ export function AIConfigPage() {
                   placeholder={config.provider==='gemini'?'Enter an account-listed model ID':'Enter model name...'}
                   className="h-9 text-sm"
                 />
-                {config.provider==='gemini'&&<p className="text-xs text-muted-foreground">Use Provider API keys above to discover Gemini models. Prefer specialist settings to keep Z.ai active. Model IDs are editable; examples are not guaranteed available.</p>}
+                {config.provider==='gemini'&&<p className="text-xs text-muted-foreground">Use Provider API keys above to discover Gemini models. Prefer specialist settings to configure each capability independently. Model IDs are editable; examples are not guaranteed available.</p>}
                 {modelChoices.length > 0 && (
                   <div className="flex flex-wrap gap-1 mt-1">
                     {modelChoices.map((model) => (

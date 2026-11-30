@@ -26,6 +26,21 @@ export const geminiFreeTextPreference=['gemini-3.5-flash-lite','gemini-3.1-flash
 export function chooseGeminiFreeTextModel(models:readonly {id:string}[]):string|null{
  const listed=new Set(models.map(m=>m.id));return geminiFreeTextPreference.find(id=>listed.has(id))||null;
 }
+/** Account-listed candidates, not proof of modality, quota or inference entitlement. */
+export function geminiCatalogueCandidates(cap:Capability,models:readonly {id:string}[]):string[]{
+ const isImage=cap==='image'||cap==='economyImage';
+ return [...new Set(models.map(m=>m.id))].filter(id=>/^gemini-[A-Za-z0-9.-]+$/.test(id)&&(isImage?/(image|banana)/i.test(id):!/(image|banana|audio|tts|live|robotics|omni|transcribe|embedding|computer-use)/i.test(id)));
+}
+/** Advanced preset is explicitly opt-in and never guesses a model or selects a fallback. */
+export function stageGeminiAdvanced(current:SpecialistProfiles,models:readonly {id:string}[]):SpecialistProfiles|null{
+ const text=new Set(geminiCatalogueCandidates('intelligence',models)),images=new Set(geminiCatalogueCandidates('image',models));
+ const textModel=['gemini-3.5-flash','gemini-3.1-pro-preview',...geminiFreeTextPreference].find(id=>text.has(id));
+ if(!textModel)return null;
+ const next={...current};
+ for(const cap of ['intelligence','vision','documents','research'] as const)next[cap]={...current[cap],provider:'gemini',model:textModel};
+ for(const cap of ['image','economyImage'] as const){const model=(suggestedModels.gemini?.[cap]||[]).find(id=>images.has(id));next[cap]={...current[cap],provider:model?'gemini':'disabled',model:model||''};}
+ next.fallback={...current.fallback,provider:'disabled',model:''};return next;
+}
 export const credentialNames:Partial<Record<SpecialistProvider,string>>={
  gemini:'IASSETSPRO_GEMINI_API_KEY',openai:'IASSETSPRO_OPENAI_API_KEY','zai-api':'IASSETSPRO_ZAI_API_KEY',
  anthropic:'IASSETSPRO_ANTHROPIC_API_KEY',groq:'IASSETSPRO_GROQ_API_KEY',openrouter:'IASSETSPRO_OPENROUTER_API_KEY',cerebras:'IASSETSPRO_CEREBRAS_API_KEY',

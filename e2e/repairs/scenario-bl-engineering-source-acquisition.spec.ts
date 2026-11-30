@@ -99,6 +99,8 @@ test('UAT: protected original engineering source acquisition, integrity and plan
  expect((await request.post(endpoint,{headers:a,data:{...map,markers:[{componentId:id,x:1.1,y:0.25}]}})).status()).toBe(400);
  // Exercise the protected reference image through the real browser, not only the API.
  await page.reload();
+ await page.getByRole('tab',{name:'Visual Explorer',exact:true}).click();
+ await page.getByRole('tab',{name:'Engineering sources & references',exact:true}).click();
  await expect(workspace.getByRole('button',{name:'View protected reference image'})).toBeVisible({timeout:30000});
  await workspace.getByRole('button',{name:'View protected reference image'}).click();
  const referenceImage=workspace.getByTestId('protected-reference-image');

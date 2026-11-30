@@ -144,3 +144,8 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [x] Preserve original returned research references after registration; support public-name source refresh, authorized image retrieval from allowlisted hosts, decoded PNG/JPEG/WebP intake, protected previews and model-level reference retention before nameplate confirmation.
 - [x] Add engineering-source workspace directly in Visual Explorer and one-click retained GLB selection for existing private CAD review; real STEP/IGES/BREP conversion still requires the protected offline engineering handoff. No image or geometry is promoted automatically to installed-machine evidence.
 - [ ] Combined CI and live provider acceptance; advanced source-backed geometry still depends on authentic authorized original geometry.
+
+### Interactive reference visualization and source-backed part mapping
+- [x] Add registered-hierarchy 3D navigation, orbit/zoom, branch focus and exploded schematic spacing tied to real registry IDs; never claim model geometry is authentic. Source-specific protected image hotspots allow component drill-down with plant-scoped reference-only audits.
+- [x] Persist original numbered candidate evidence separately from fresh search results and show per-component links in Visual Explorer. Authentic GLB files enter existing protected CAD mapping/approval; raw CAD conversion remains offline.
+- [ ] Combined CI, full isolated browser acceptance and deployment. Live Z.ai search, model-specific genuine CAD retrieval and physical match remain external verification items.

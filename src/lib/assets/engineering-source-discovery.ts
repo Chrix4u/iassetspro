@@ -2,7 +2,8 @@
 export type SourceCandidate={title:string;url:string;host:string;snippet:string;published:string|null;kind:'manual'|'cad'|'drawing'|'image'|'reference';identityMatch:boolean};
 export type LocalEngineeringSource={id:string;title:string;documentNumber:string;revision:string;status:string;category:string;hasFile:boolean};
 export type AcquiredSource={id:string;filename:string;format:string;size:number;sha256:string;sourceUrl:string|null;revision:string;authorization:string;acquiredAt:string;method:'upload'|'public-download';identityScope?:'model_candidate'|'installed_identity_recorded'};
-export type EngineeringSources={provider:'zai'|'gemini'|'unconfigured';searchStatus:'not-requested'|'complete'|'unavailable'|'limited';candidates:SourceCandidate[];documents:LocalEngineeringSource[];files:AcquiredSource[];note:string;groundedAnswer?:{text:string;citations:{title:string;uri:string}[];searchSuggestionsHtml:string}};
+export type EngineeringSources={provider:'zai'|'gemini'|'unconfigured';searchStatus:'not-requested'|'complete'|'unavailable'|'limited';candidates:SourceCandidate[];draftCandidates?:SourceCandidate[];documents:LocalEngineeringSource[];files:AcquiredSource[];note:string;groundedAnswer?:{text:string;citations:{title:string;uri:string}[];searchSuggestionsHtml:string}};
+export type ReferenceMarker={componentId:string;x:number;y:number};
 export const MAX_SOURCE_BYTES=25*1024*1024;
 export const SOURCE_EXTENSIONS=['pdf','step','stp','iges','igs','brep','glb','png','jpg','jpeg','webp'] as const;
 export type SourceExtension=typeof SOURCE_EXTENSIONS[number];

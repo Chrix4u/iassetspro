@@ -10,9 +10,10 @@ import {Checkbox} from '@/components/ui/checkbox';
 import {Badge} from '@/components/ui/badge';
 import {Download,ExternalLink,Search,Upload} from 'lucide-react';
 import {isImageSource} from '@/lib/assets/engineering-source-discovery';
-import type {EngineeringSources,SourceCandidate,AcquiredSource} from '@/lib/assets/engineering-source-discovery';
+import type {EngineeringSources,SourceCandidate,AcquiredSource,ReferenceMarker} from '@/lib/assets/engineering-source-discovery';
 
-export function EngineeringSourceWorkspace({assetId}:{assetId:string}){
+type ReferenceComponent={id:string;componentCode:string;name:string;specification?:string|null};
+export function EngineeringSourceWorkspace({assetId,components=[],selectedComponent,onComponentSelect}:{assetId:string;components?:ReferenceComponent[];selectedComponent?:ReferenceComponent|null;onComponentSelect?:(id:string)=>void}){
  const endpoint='/api/assets/'+encodeURIComponent(assetId)+'/engineering-sources';
  const [data,setData]=useState<EngineeringSources|null>(null);
  const [busy,setBusy]=useState(false);
@@ -21,6 +22,12 @@ export function EngineeringSourceWorkspace({assetId}:{assetId:string}){
  const [publicName,setPublicName]=useState('');
  const [candidateReference,setCandidateReference]=useState(true);
  const [imagePreview,setImagePreview]=useState<{id:string;url:string}|null>(null);
+ const [markers,setMarkers]=useState<ReferenceMarker[]>([]);
+ const [markerTarget,setMarkerTarget]=useState('');
+ const [markerEditing,setMarkerEditing]=useState(false);
+ const [markerNotice,setMarkerNotice]=useState('');
+ let linkedRefs:number[]=[];
+ try{const raw=JSON.parse(selectedComponent?.specification||'{}')?.aiDraft?.sourceRefs;if(Array.isArray(raw))linkedRefs=raw.filter((n:unknown)=>typeof n==='number'&&Number.isInteger(n)&&n>0&&n<=12);}catch{/* unrecognized draft */}
  useEffect(()=>()=>{if(imagePreview)URL.revokeObjectURL(imagePreview.url);},[imagePreview]);
  const [authorized,setAuthorized]=useState(false);
  const [file,setFile]=useState<File|null>(null);
@@ -65,9 +72,11 @@ export function EngineeringSourceWorkspace({assetId}:{assetId:string}){
   if(busy||!isImageSource(source.format))return;setBusy(true);setError('');
   try{const response=await api.getRaw(endpoint+'?file='+encodeURIComponent(source.id),{cache:'no-store',timeout:60000});if(!response.ok)throw Error('Protected reference retrieval failed');
    const mime=source.format==='jpg'||source.format==='jpeg'?'image/jpeg':'image/'+source.format;
-   const url=URL.createObjectURL(new Blob([await response.arrayBuffer()],{type:mime}));setImagePreview({id:source.id,url});
+   const url=URL.createObjectURL(new Blob([await response.arrayBuffer()],{type:mime}));setImagePreview({id:source.id,url});setMarkers([]);setMarkerEditing(false);setMarkerNotice('');
+   const mapped=await api.get<{markers:ReferenceMarker[]}>(endpoint+'?markers='+encodeURIComponent(source.id));if(mapped.success)setMarkers(mapped.data?.markers||[]);
   }catch{setError('Unable to preview protected reference');}finally{setBusy(false);}
  };
+ const saveMarkers=async()=>{if(!imagePreview||busy)return;setBusy(true);setMarkerNotice('');setError('');try{const res=await api.post(endpoint,{action:'map-reference',sourceId:imagePreview.id,markers});if(!res.success)throw Error(res.error||'Unable to save reference markers');setMarkerNotice('Reference markers saved. They are not installed-machine evidence.');setMarkerEditing(false);}catch(e){setError(e instanceof Error?e.message:'Unable to save reference markers');}finally{setBusy(false);}};
  const retrieve=async(source:AcquiredSource)=>{
   setBusy(true);setError('');
   try{
@@ -90,6 +99,7 @@ export function EngineeringSourceWorkspace({assetId}:{assetId:string}){
       <Button size="sm" variant="ghost" type="button" onClick={()=>{setAuthorization(old=>(old?old+'\n':'')+'Existing plant document '+doc.documentNumber+' revision '+doc.revision);setRevision(doc.revision);}}>Use document reference</Button>
     </div>):<p className="text-xs text-muted-foreground">No matching permitted plant documents were found.</p>}
    </div>
+   {selectedComponent&&<div className="rounded border p-2 space-y-1 text-xs"><strong>Candidate evidence: {selectedComponent.name}</strong><p className="text-muted-foreground">Model-linked search excerpts only, not verified component identity.</p>{linkedRefs.length?linkedRefs.map(n=>{const source=data.draftCandidates?.[n-1];return source?<a key={n} href={source.url} target="_blank" rel="noopener noreferrer" className="block break-words underline">#{n} {source.title}</a>:null;}):<p>No source linked to this proposed component.</p>}</div>}
    <div className="space-y-2 rounded border p-2">
     <div className="flex flex-wrap items-center gap-2"><strong className="text-xs">Live manufacturer search</strong><Badge variant="outline">{data.provider==='gemini'?'Configured Gemini grounding':data.provider==='zai'?'Configured Z.ai provider':'Provider unavailable'}</Badge></div>
     <div className="space-y-1"><Label htmlFor="engineering-public-name">Public machine name / model (optional)</Label><Input id="engineering-public-name" value={publicName} onChange={e=>{setPublicName(e.target.value);setConsent(false);}} maxLength={180} placeholder="Only public equipment name; no factory or serial"/></div>
@@ -128,7 +138,7 @@ export function EngineeringSourceWorkspace({assetId}:{assetId:string}){
       <p className="text-muted-foreground">Revision {source.revision} · {(source.size/1024).toFixed(1)} KB · {source.method==='upload'?'Uploaded':'Public retrieval'}</p>
       <p className="break-all font-mono text-[10px]">SHA-256: {source.sha256}</p>
       <p className="break-words text-muted-foreground">{source.authorization}</p>
-      {isImageSource(source.format)&&<><Button size="sm" type="button" variant="outline" disabled={busy} onClick={()=>void previewImage(source)}>View protected reference image</Button>{imagePreview?.id===source.id&&<div className="space-y-1"><img src={imagePreview.url} alt={source.filename+' · model reference, not site evidence'} className="max-w-full max-h-96 object-contain rounded border"/><p className="text-xs text-muted-foreground">Reference image only; exact installed-machine match not certified.</p><Button type="button" size="sm" variant="ghost" onClick={()=>setImagePreview(null)}>Close image</Button></div>}</>}
+      {isImageSource(source.format)&&<><Button size="sm" type="button" variant="outline" disabled={busy} onClick={()=>void previewImage(source)}>View protected reference image</Button>{imagePreview?.id===source.id&&<div className="space-y-1"><div className="relative inline-block max-w-full"><img src={imagePreview.url} alt={source.filename+' · model reference, not site evidence'} className={'block max-w-full max-h-96 object-contain rounded border '+(markerEditing?'cursor-crosshair':'')} onClick={event=>{if(!markerEditing||!markerTarget)return;const box=event.currentTarget.getBoundingClientRect();const x=(event.clientX-box.left)/box.width,y=(event.clientY-box.top)/box.height;setMarkers(old=>[...old.filter(m=>m.componentId!==markerTarget),{componentId:markerTarget,x:Math.max(0,Math.min(1,x)),y:Math.max(0,Math.min(1,y))}].slice(0,60));}}/>{markers.map(m=><button type="button" key={m.componentId} disabled={markerEditing} aria-label={'Open '+(components.find(c=>c.id===m.componentId)?.name||'reference component')} onClick={()=>onComponentSelect?.(m.componentId)} className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-cyan-700 text-white w-6 h-6 shadow" style={{left:(m.x*100)+'%',top:(m.y*100)+'%'}}>+</button>)}</div>{components.length>0&&<div className="space-y-2"><label className="block text-xs">Map component on this reference<select aria-label="Reference marker component" value={markerTarget} onChange={e=>setMarkerTarget(e.target.value)} className="block w-full rounded border bg-background p-2"><option value="">Select registered component</option>{components.map(c=><option key={c.id} value={c.id}>{c.componentCode} · {c.name}</option>)}</select></label><div className="flex flex-wrap gap-2"><Button type="button" variant="outline" size="sm" disabled={!markerTarget||busy} onClick={()=>setMarkerEditing(x=>!x)}>{markerEditing?'Stop placing markers':'Place reference marker'}</Button><Button type="button" variant="outline" size="sm" disabled={!markerTarget||busy} onClick={()=>setMarkers(old=>old.filter(m=>m.componentId!==markerTarget))}>Remove selected marker</Button><Button type="button" size="sm" disabled={busy} onClick={()=>void saveMarkers()}>Save reference markers</Button></div>{markerEditing&&<p className="text-xs">Click the component position on the source image. This mapping describes the reference, not the installed machine.</p>}{markerNotice&&<p role="status" className="text-xs">{markerNotice}</p>}</div>}<p className="text-xs text-muted-foreground">Reference image only; exact installed-machine match not certified.</p><Button type="button" size="sm" variant="ghost" onClick={()=>setImagePreview(null)}>Close image</Button></div>}</>}
       <Button size="sm" type="button" variant="outline" disabled={busy} onClick={()=>void retrieve(source)}><Download className="mr-1 h-3.5 w-3.5"/>Retrieve original for review / conversion</Button>
     </div>)}
     <p className="text-xs text-muted-foreground">Retained originals are protected by plant access and verified on retrieval. Convert CAD using the existing offline handoff, then perform independent source checksum and component mapping review. Acquiring an original alone never certifies the machine.</p>

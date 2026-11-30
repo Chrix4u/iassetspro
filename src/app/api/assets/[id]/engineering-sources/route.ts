@@ -15,7 +15,7 @@ import {readBoundedMultipart,MultipartUploadError} from '@/lib/smart-anatomy/lim
 import {privateCadStorageRoot,assertPrivateCadStorageReady} from '@/lib/smart-anatomy/private-cad-storage';
 import {inspectSelfContainedGlb} from '@/lib/smart-anatomy/validate-glb';
 import {engineeringSearchQuery,normalizeSourceResults,safeSourceUrl,validateSourceFilename,validateSourceBytes,
- validateAcquisitionNotes,isImageSource,MAX_SOURCE_BYTES,type AcquiredSource,type EngineeringSources,type SourceCandidate,type SourceExtension} from '@/lib/assets/engineering-source-discovery';
+ validateAcquisitionNotes,isImageSource,MAX_SOURCE_BYTES,type AcquiredSource,type EngineeringSources,type SourceCandidate,type SourceExtension,type ReferenceMarker} from '@/lib/assets/engineering-source-discovery';
 import {getSpecialistConfig,runSpecialist,reserveSpecialist} from '@/lib/ai/industrial-client';
 import {downloadPublicEngineeringSource} from '@/lib/assets/public-engineering-download';
 export const runtime='nodejs';
@@ -39,7 +39,7 @@ async function authorize(req:NextRequest,ctx:Context,write:boolean){
  const {id}=await ctx.params;
  if(!id||id.length>128)throw new SourceError('Invalid machine',400);
  const asset=await db.asset.findUnique({where:{id},select});
- if(!asset?.isActive||!canAccessPlantStrict(scope,asset.plantId))throw new SourceError('Machine not found in authorized plant',404);
+ if(!asset?.isActive||!asset.plantId||!canAccessPlantStrict(scope,asset.plantId))throw new SourceError('Machine not found in authorized plant',404);
  if(write&&!isAdmin(session)&&!scope.isSystemWide){
   const membership=await db.userPlant.findFirst({where:{userId:session.userId,plantId:asset.plantId},select:{accessLevel:true}});
   if(!membership||!['write','admin'].includes(membership.accessLevel))throw new SourceError('Plant write access required',403);
@@ -91,7 +91,7 @@ async function searchSources(asset:Asset,userId:string,consent:boolean,canView:b
  const selected=research.provider==='gemini'?'gemini':research.provider==='zai-api'||research.provider==='legacy'&&specialists.legacy?.provider==='zai-api'?'zai-api':null;
  const key=selected?resolveProviderKey(selected,specialists.legacy):'';
  const available=!!key;
- const result:EngineeringSources={provider:available?(selected==='gemini'?'gemini':'zai'):'unconfigured',searchStatus:'not-requested',candidates:retained,documents,files,
+ const result:EngineeringSources={provider:available?(selected==='gemini'?'gemini':'zai'):'unconfigured',searchStatus:'not-requested',candidates:retained,draftCandidates:retained,documents,files,
   note:'Local sources remain available. Web candidates are not verified licences, actual machine geometry or engineering approvals.'};
  if(!consent){if(retained.length)result.note='Retained public candidates from the reviewed AI proposal. These are model references, not certified installed-machine evidence.';return result;}
  if(publicName){const found=await researchPublicMachineName(publicName,{userId,plantId:asset.plantId!});return {...result,candidates:found.candidates.length?found.candidates:retained,searchStatus:found.status==='no-results'?'complete':found.status,note:found.note};}
@@ -189,11 +189,36 @@ async function acquire(req:NextRequest,asset:Asset,userId:string){
  },{timeout:20000}).catch(async error=>{if(written)await unlink(path).catch(()=>{});throw error;});
  return record;
 }
+async function referenceMarkers(asset:Asset,sourceId:string,actorId?:string,input?:unknown){
+ if(!uuid.test(sourceId))throw new SourceError('Invalid image reference',400);
+ const source=(await listFiles(asset)).find(x=>x.id===sourceId);
+ if(!source||!isImageSource(source.format))throw new SourceError('Protected image reference not found',404);
+ const entityType='machine_reference_markers';
+ if(!actorId){
+  const row=await db.auditLog.findFirst({where:{entityType,entityId:sourceId,plantId:asset.plantId},orderBy:[{createdAt:'desc'},{id:'desc'}],select:{newValues:true}});
+  const value=parse(row?.newValues||null);
+  return {sourceId,markers:value.assetId===asset.id&&Array.isArray(value.markers)?value.markers:[]};
+ }
+ if(!Array.isArray(input)||input.length>60)throw new SourceError('At most 60 component markers are supported',400);
+ const markers:ReferenceMarker[]=input.map(x=>{
+  if(!x||typeof x!=='object'||typeof x.componentId!=='string'||x.componentId.length>128||typeof x.x!=='number'||typeof x.y!=='number'||!Number.isFinite(x.x)||!Number.isFinite(x.y)||x.x<0||x.x>1||x.y<0||x.y>1)throw new SourceError('Invalid reference marker',400);
+  return {componentId:x.componentId,x:x.x,y:x.y};
+ });
+ const ids=[...new Set(markers.map(m=>m.componentId))];
+ if(ids.length!==markers.length||await db.componentRegistry.count({where:{id:{in:ids},assetId:asset.id}})!==ids.length)throw new SourceError('Select unique components from this machine only',400);
+ await db.$transaction(async tx=>{
+  await tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))','iassetspro:reference-markers:'+sourceId);
+  await tx.auditLog.create({data:{entityType,entityId:sourceId,userId:actorId,plantId:asset.plantId,action:'map_reference',newValues:JSON.stringify({assetId:asset.id,markers,evidenceStatus:'model_reference_only'})}});
+ });
+ return {sourceId,markers};
+}
 async function run(req:NextRequest,ctx:Context,write:boolean){
  try{
   const {asset,session}=await authorize(req,ctx,write);
   const canView=isAdmin(session)||hasPermission(session,'documents.view');
   if(!write){
+   const markerId=req.nextUrl.searchParams.get('markers');
+   if(markerId)return ok(await referenceMarkers(asset,markerId));
    const id=req.nextUrl.searchParams.get('file');
    if(!id)return ok(await searchSources(asset,session.userId,false,canView));
    if(!uuid.test(id))return fail('Invalid engineering source ID',400);
@@ -211,7 +236,8 @@ async function run(req:NextRequest,ctx:Context,write:boolean){
    return new NextResponse(new Uint8Array(bytes),{headers:{...headers,'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="'+record.filename+'"','X-Content-Type-Options':'nosniff','Content-Length':String(bytes.length)}});
   }
   if(req.headers.get('content-type')?.startsWith('multipart/form-data'))return ok(await acquire(req,asset,session.userId),201);
-  const body=await readBoundedJsonObject(req,2048);
+  const body=await readBoundedJsonObject(req,24*1024);
+  if(body.action==='map-reference'&&typeof body.sourceId==='string')return ok(await referenceMarkers(asset,body.sourceId,session.userId,body.markers));
   if(body.action!=='search'||body.confirmPublicSearch!==true)return fail('Explicit public search confirmation required',400);
   const publicName=typeof body.publicName==='string'?body.publicName.trim():undefined;
   if(publicName&&publicName.length>180)return fail('Public machine name must be at most 180 characters',400);

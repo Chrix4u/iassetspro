@@ -164,3 +164,7 @@ This is the public-safe engineering execution ledger. Do not include customer id
 ### Verified onboarding merge — 2026-11-30
 - [x] #762 corrected acquisition-condition migration and eight/nine-mode mobile acceptance passed all ten gates in 46336904275; merged 5afa17d0. Main CI 46340261246 pending. Main tree exactly equals the tested branch tree f73373bf.
 - [ ] Rebase the seven-file #763 follow-up on the squash merge by preserving its tree, not by replaying older commits. Fresh combined CI required. Existing source files and all earlier release evidence retained.
+
+### Engineering proposal review completeness
+- [x] Allow explicit candidate manufacturer/model corrections and addition of missing assemblies, components and spare proposals before import. Bound counts and reject invalid positive source indexes under new parents. Revised identity/parent/component clears stale technical specifications, source links, and PM suggestions instead of reusing old engineering claims. Keep new additions marked reviewer proposals, not verified OEM facts.
+- [ ] Exact-head CI and visual/browser acceptance. Live Z.ai unauthenticated TLS probes 2026-11-30 02:22 UTC failed for both search and chat, no credentials/billing requests sent. Do not disable TLS verification or enable a paid fallback.

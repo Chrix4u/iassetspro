@@ -155,3 +155,8 @@ This is the public-safe engineering execution ledger. Do not include customer id
 ### Combined onboarding acceptance correction (2026-11-30)
 - Run 46333873548: seven jobs passed; two browser suites failed (database acquisitionCondition rejected unknown; mobile explorer expected the old seven-tab count). Do not deploy this head.
 - Add non-data-changing acquisition-condition migration permitting explicit unknown for AI drafts; normal manual creation remains New/Used; existing unknown can be retained or resolved on edit. Expand mobile test for eight required modes and optional engineering-source access, three-row layout and actual hierarchy selection/focus. Full CI and deployment evidence pending.
+
+### Follow-up: legacy 3D publication isolation and reference image acceptance
+- [x] Retire the three unused automatic 3D publication/status APIs only after the reviewed explorer migration. Keep URL contracts with authenticated 410 response and migration guidance; do not call external providers or overwrite any existing model. Existing models, stored files, credential configuration and protected CAD/illustration workflows are untouched. Future optional mesh generation must use a separately reviewed candidate-only pipeline.
+- [x] Extend isolated original-source UAT with decoded PNG retention, model-reference scope, exact bytes and digest, valid part marker, denied invalid/foreign/unauthorized mapping, retrieval and clearing. Add API regression for retired 3D endpoints.
+- [ ] Retarget after #762 merges and run full CI; do not deploy independently before explorer replacement.

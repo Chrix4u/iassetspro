@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import type {NameResearch} from './name-first-research';
+import type {NameResearch,LiveGroundedAnswer} from './name-first-research';
 const name=z.string().trim().min(1).max(200),text=z.string().max(4000),num=z.number().finite().min(0).max(1e12),crit=z.enum(['critical','high','medium','low']);
 const spec=z.record(z.string().max(120),z.union([z.string().max(1000),z.number().finite(),z.boolean()])).refine(x=>Object.keys(x).length<=60);
 const refs=z.array(z.number().int().min(1).max(12)).max(12).optional();
@@ -12,7 +12,7 @@ const template=z.object({title:name,type:z.enum(['inspection','preventive','pred
 const draftSchema=z.object({name,description:text,manufacturer:z.string().max(200),model:z.string().max(200),specification:spec,criticality:crit,purchaseCost:num,expectedLifeYears:num,subsystems:z.array(assembly).min(1).max(20),pmTemplates:z.array(template).max(20)});
 export type MachineDraft=z.infer<typeof draftSchema>;
 export type DraftBinding={machineName:string;machineCode:string|null;plantId:string;categoryId:string|null;functionalLocationId:string};
-export type DraftPreview={previewId:string;expiresAt:string;machine:MachineDraft;research:NameResearch};
+export type DraftPreview={previewId:string;expiresAt:string;machine:MachineDraft;research:NameResearch;groundedAnswer?:LiveGroundedAnswer};
 export const previewLifetimeMs=30*60*1000;
 const idx=z.number().int().min(-10000).max(10000);
 const editPart=z.object({index:idx,name});

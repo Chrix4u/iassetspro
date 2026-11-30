@@ -80,7 +80,9 @@ describe('native AI adapters',()=>{
  });
  it('returns sanitized failure without leaking provider body or credential',async()=>{
   vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response('PRIVATE CREDENTIAL RESPONSE',{status:401})));
-  await expect(callSpecialist(profile('gemini','gemini-3.1-pro-preview'),'test-secret',messages)).rejects.toMatchObject({message:'AI provider returned HTTP 401',status:401});
+  await expect(callSpecialist(profile('gemini','gemini-3.1-pro-preview'),'test-secret',messages)).rejects.toMatchObject({message:expect.stringContaining('key restrictions'),status:401});
+  vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response(JSON.stringify({error:{status:'FAILED_PRECONDITION',message:'User location unsupported; PRIVATE CREDENTIAL RESPONSE'}}),{status:400})));
+  try{await callSpecialist(profile('gemini','gemini-3.1-pro-preview'),'test-secret',messages);throw Error('Expected rejection');}catch(error){expect(error).toMatchObject({message:expect.stringContaining('location eligibility'),status:400});expect((error as Error).message).not.toContain('PRIVATE CREDENTIAL RESPONSE');}
   expect(new SpecialistError('test',null).status).toBeNull();
  });
 });

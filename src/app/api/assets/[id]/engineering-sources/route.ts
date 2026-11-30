@@ -94,7 +94,7 @@ async function searchSources(asset:Asset,userId:string,consent:boolean,canView:b
  const result:EngineeringSources={provider:available?(selected==='gemini'?'gemini':'zai'):'unconfigured',searchStatus:'not-requested',candidates:retained,draftCandidates:retained,documents,files,
   note:'Local sources remain available. Web candidates are not verified licences, actual machine geometry or engineering approvals.'};
  if(!consent){if(retained.length)result.note='Retained public candidates from the reviewed AI proposal. These are model references, not certified installed-machine evidence.';return result;}
- if(publicName){const found=await researchPublicMachineName(publicName,{userId,plantId:asset.plantId!});return {...result,candidates:found.candidates.length?found.candidates:retained,searchStatus:found.status==='no-results'?'complete':found.status,note:found.note};}
+ if(publicName){const live=await researchPublicMachineName(publicName,{userId,plantId:asset.plantId!});const found=live.research;return {...result,candidates:found.candidates.length?found.candidates:retained,searchStatus:found.status==='no-results'||found.status==='not-requested'?'complete':found.status,note:found.note,...(live.groundedAnswer?{groundedAnswer:live.groundedAnswer}:{})};}
  const query=engineeringSearchQuery(asset.manufacturer,asset.model);
  if(!query){result.searchStatus='unavailable';result.note='Record verified manufacturer and model before public search.';return result;}
  if(!available){result.searchStatus='unavailable';result.note='No authorized research credential is configured. Use local sources or the supplier portal.';return result;}

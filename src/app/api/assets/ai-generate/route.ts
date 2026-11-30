@@ -3,6 +3,8 @@ import { db } from '@/lib/db';
 import { getSession, hasPermission, isAdmin, getUserPlantId } from '@/lib/auth';
 import { createLogger } from '@/lib/logger';
 import { aiChatCompletion } from '@/lib/ai-client';
+import {getSpecialistConfig,callSpecialist,reserveSpecialist,SpecialistError} from '@/lib/ai/industrial-client';
+import {resolveProviderKey} from '@/lib/ai/industrial-credentials';
 import { noNameResearch,nameResearchContext,type NameResearch } from '@/lib/assets/name-first-research';
 import { researchPublicMachineName } from '@/lib/assets/name-first-research-service';
 import {randomUUID} from 'node:crypto';
@@ -120,6 +122,7 @@ async function generateMachineDataWithLLM(
   machineName: string,
   additionalContext?: string,
   research:NameResearch=noNameResearch(),
+  actor?:{userId:string;plantId:string},
 ): Promise<LLMMachineData> {
   const userPrompt = `Generate comprehensive asset management data for this industrial machine:
 
@@ -130,45 +133,23 @@ Public research context:\n${nameResearchContext(research)}\n\nRemember: Return O
 
   logger.info('Calling LLM to generate machine data', { machineName });
 
-  // Retry LLM call up to 2 times on transient fetch errors
-  let response: Awaited<ReturnType<typeof aiChatCompletion>> | null = null;
-  let lastError: Error | null = null;
-  for (let attempt = 1; attempt <= 2; attempt++) {
-    try {
-      response = await aiChatCompletion({
-        messages: [
-          { role: 'system', content: SYSTEM_PROMPT },
-          { role: 'user', content: userPrompt },
-        ],
-        temperature: 0.2,
-        max_tokens: 8000,
-      });
-      lastError = null;
-      break;
-    } catch (llmErr) {
-      lastError = llmErr instanceof Error ? llmErr : new Error(String(llmErr));
-      const isRetryable = lastError.message.includes('fetch failed')
-        || lastError.message.includes('ECONNRESET')
-        || lastError.message.includes('ECONNREFUSED')
-        || lastError.message.includes('ETIMEDOUT')
-        || lastError.message.includes('socket hang up')
-        || lastError.message.includes('abort')
-        || lastError.message.includes('network');
-
-      if (isRetryable && attempt < 2) {
-        logger.warn(`LLM call failed (attempt ${attempt}/2), retrying in 3s...`, { message: lastError.message });
-        await new Promise(resolve => setTimeout(resolve, 3000));
-      } else {
-        throw lastError;
-      }
-    }
+  const messages=[{role:'system' as const,content:SYSTEM_PROMPT},{role:'user' as const,content:userPrompt}];
+  const {legacy,profiles}=await getSpecialistConfig(),profile=profiles.intelligence;
+  let content:string|undefined;
+  if(profile.provider==='legacy'){
+    const response=await aiChatCompletion({messages,temperature:0.2,max_tokens:8000});
+    content=response.choices?.[0]?.message?.content;
+  }else{
+    if(profile.provider==='disabled')throw new SpecialistError('Enable a general intelligence model in AI Configuration before generating a proposal.',400);
+    // Use the configured native specialist with the requesting actor's budget.
+    // Do not retry or silently invoke a different vendor for this onboarding request.
+    const key=resolveProviderKey(profile.provider,legacy);
+    if(!key)throw new SpecialistError('The general intelligence provider credential is not configured.',400);
+    await reserveSpecialist('intelligence',profile,actor);
+    const result=await callSpecialist(profile,key,messages,{maxTokens:8000,temperature:0.2});
+    content=result.text;
   }
 
-  if (!response || lastError) {
-    throw lastError || new Error('LLM call failed');
-  }
-
-  const content = response.choices?.[0]?.message?.content;
   if (!content) {
     throw new Error('LLM returned empty response');
   }
@@ -387,12 +368,13 @@ export async function POST(request: NextRequest) {
     const binding:DraftBinding={machineName:machineName.trim(),machineCode,plantId,categoryId,functionalLocationId};
     let machineData:LLMMachineData,research:NameResearch,previewId:string;
     if(body.action==='preview'){
-      research=body.confirmPublicNameResearch===true?await researchPublicMachineName(binding.machineName,{userId:session.userId,plantId}):noNameResearch();
-      try{machineData=await generateMachineDataWithLLM(binding.machineName,typeof additionalContext==='string'?additionalContext.slice(0,4000):undefined,research);}
-      catch{return NextResponse.json({success:false,error:'AI could not produce a valid engineering proposal. Try a more specific machine name or check the configured provider.'},{status:502});}
+      const liveResearch=body.confirmPublicNameResearch===true?await researchPublicMachineName(binding.machineName,{userId:session.userId,plantId}):{research:noNameResearch()};
+      research=liveResearch.research;
+      try{machineData=await generateMachineDataWithLLM(binding.machineName,typeof additionalContext==='string'?additionalContext.slice(0,4000):undefined,research,{userId:session.userId,plantId});}
+      catch(error){return NextResponse.json({success:false,error:error instanceof SpecialistError?error.message:'AI could not produce a valid engineering proposal. Try a more specific machine name or check the configured provider.'},{status:error instanceof SpecialistError&&error.status===429?429:502,headers:{'Cache-Control':'private, no-store'}});}
       previewId=randomUUID();
       const saved=await db.auditLog.create({data:{userId:session.userId,plantId,entityType:'ai_asset_preview',entityId:previewId,action:'preview',newValues:JSON.stringify({binding,machine:machineData,research})}});
-      return NextResponse.json({success:true,data:{previewId,expiresAt:new Date(saved.createdAt.getTime()+previewLifetimeMs).toISOString(),machine:machineData,research}},{headers:{'Cache-Control':'private, no-store'}});
+      return NextResponse.json({success:true,data:{previewId,expiresAt:new Date(saved.createdAt.getTime()+previewLifetimeMs).toISOString(),machine:machineData,research,...('groundedAnswer' in liveResearch&&liveResearch.groundedAnswer?{groundedAnswer:liveResearch.groundedAnswer}:{})}},{headers:{'Cache-Control':'private, no-store'}});
     }
     if(typeof body.previewId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.previewId))return NextResponse.json({success:false,error:'A valid reviewed proposal is required'},{status:400});
     previewId=body.previewId;

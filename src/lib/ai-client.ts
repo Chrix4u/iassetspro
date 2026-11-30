@@ -112,8 +112,8 @@ const PROVIDER_ENDPOINTS: Record<string, { chatUrl: string; imageUrl: string; mo
   gemini: {
     chatUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
     imageUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/images/generations',
-    models: ['gemini-2.5-flash-preview-05-20', 'gemini-2.5-flash-preview-04-17', 'gemini-2.0-flash', 'gemini-1.5-pro', 'gemini-1.5-flash'],
-    freeModels: ['gemini-2.5-flash-preview-05-20', 'gemini-2.5-flash-preview-04-17', 'gemini-2.0-flash', 'gemini-1.5-flash'],
+    models: ['gemini-3.5-flash-lite','gemini-3.1-flash-lite','gemini-2.5-flash-lite','gemini-3.1-pro-preview'],
+    freeModels: ['gemini-3.5-flash-lite','gemini-3.1-flash-lite','gemini-2.5-flash-lite'],
     docsUrl: 'https://aistudio.google.com/apikey',
   },
   groq: {

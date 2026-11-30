@@ -15,12 +15,17 @@ export const capabilityProviders:Record<Capability,readonly SpecialistProvider[]
  economyImage:['disabled','gemini','openai','zai-api'],fallback:['disabled','gemini','openai','zai-api','anthropic','groq','openrouter','cerebras'],
 };
 export const suggestedModels:Partial<Record<SpecialistProvider,Partial<Record<Capability,string[]>>>>={
- gemini:{intelligence:['gemini-3.1-pro-preview','gemini-2.5-flash','gemini-2.5-flash-lite','gemini-3.5-flash-lite'],vision:['gemini-3.1-pro-preview','gemini-2.5-flash','gemini-2.5-flash-lite','gemini-3.5-flash-lite'],documents:['gemini-3.1-pro-preview','gemini-2.5-flash','gemini-2.5-flash-lite','gemini-3.5-flash-lite'],research:['gemini-3.1-pro-preview','gemini-2.5-flash','gemini-2.5-flash-lite','gemini-3.5-flash-lite'],
+ gemini:{intelligence:['gemini-3.5-flash-lite','gemini-3.1-flash-lite','gemini-3.1-pro-preview','gemini-2.5-flash-lite'],vision:['gemini-3.5-flash-lite','gemini-3.1-flash-lite','gemini-3.1-pro-preview','gemini-2.5-flash-lite'],documents:['gemini-3.5-flash-lite','gemini-3.1-flash-lite','gemini-3.1-pro-preview','gemini-2.5-flash-lite'],research:['gemini-3.5-flash-lite','gemini-3.1-flash-lite','gemini-3.1-pro-preview','gemini-2.5-flash-lite'],
  image:['gemini-3-pro-image','gemini-nano-banana-2.1','gemini-3.1-flash-image'],economyImage:['gemini-nano-banana-2.1','gemini-3.1-flash-image'],fallback:['gemini-3.5-flash-lite']},
  openai:{intelligence:['gpt-4.1','gpt-4o'],vision:['gpt-4.1','gpt-4o'],image:['gpt-image-2.6-sunburst','gpt-image-2.5-sunburst','gpt-image-2','gpt-image-1.5'],economyImage:['gpt-image-2.6-flare','gpt-image-2.5-flare','gpt-image-1-mini'],fallback:['gpt-4.1-mini']},
  'zai-api':{intelligence:['glm-5.3'],research:['search-prime'],image:['glm-image'],economyImage:['glm-image'],fallback:['glm-5.3']},
  anthropic:{intelligence:['claude-sonnet-4-6'],fallback:['claude-sonnet-4-6']},
 };
+/** Select documented free-tier text examples only when listed by the account. Listing is not inference entitlement. */
+export const geminiFreeTextPreference=['gemini-3.5-flash-lite','gemini-3.1-flash-lite','gemini-2.5-flash-lite'] as const;
+export function chooseGeminiFreeTextModel(models:readonly {id:string}[]):string|null{
+ const listed=new Set(models.map(m=>m.id));return geminiFreeTextPreference.find(id=>listed.has(id))||null;
+}
 export const credentialNames:Partial<Record<SpecialistProvider,string>>={
  gemini:'IASSETSPRO_GEMINI_API_KEY',openai:'IASSETSPRO_OPENAI_API_KEY','zai-api':'IASSETSPRO_ZAI_API_KEY',
  anthropic:'IASSETSPRO_ANTHROPIC_API_KEY',groq:'IASSETSPRO_GROQ_API_KEY',openrouter:'IASSETSPRO_OPENROUTER_API_KEY',cerebras:'IASSETSPRO_CEREBRAS_API_KEY',

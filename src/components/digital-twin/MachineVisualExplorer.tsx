@@ -18,6 +18,8 @@ import { Select,SelectContent,SelectItem,SelectTrigger,SelectValue } from '@/com
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { SpecialistIllustrationControls } from './SpecialistIllustrationControls';
+import {EngineeringSourceWorkspace} from '@/components/assets/EngineeringSourceWorkspace';
+import {HierarchyReference3D} from './HierarchyReference3D';
 import { DigitalTwinViewer } from './DigitalTwinViewer';
 import { buildAnatomyReviewCsv, safeAnatomyExportFilename } from './anatomyReviewExport';
 import { PrivateCadUploader, type PrivateCadModel } from './PrivateCadUploader';
@@ -1215,6 +1217,8 @@ export function MachineVisualExplorer({
               <TabsTrigger value="diagram" className="col-span-3 min-w-0 h-full min-h-14 cursor-pointer flex-col gap-1 whitespace-normal break-words px-1 py-1.5 text-center text-xs leading-tight data-[state=active]:border-primary/40 data-[state=active]:text-primary"><Network className="h-3.5 w-3.5 shrink-0" /><span className="block w-full min-w-0 break-words">Diagram</span></TabsTrigger>
               <TabsTrigger value="technical2d" className="col-span-3 min-w-0 h-full min-h-14 cursor-pointer flex-col gap-1 whitespace-normal break-words px-1 py-1.5 text-center text-xs leading-tight data-[state=active]:border-primary/40 data-[state=active]:text-primary"><Focus className="h-3.5 w-3.5 shrink-0" /><span className="block w-full min-w-0 break-words">Engineering 2D</span></TabsTrigger>
               <TabsTrigger value="exploded" className="col-span-3 min-w-0 h-full min-h-14 cursor-pointer flex-col gap-1 whitespace-normal break-words px-1 py-1.5 text-center text-xs leading-tight data-[state=active]:border-primary/40 data-[state=active]:text-primary"><Layers3 className="h-3.5 w-3.5 shrink-0" /><span className="block w-full min-w-0 break-words">Exploded</span></TabsTrigger>
+              <TabsTrigger value="hierarchy3d" className="col-span-6 min-w-0 h-full py-2 text-xs">Hierarchy 3D</TabsTrigger>
+              {canLinkAnatomy&&<TabsTrigger value="source-references" className="col-span-6 min-w-0 h-full py-2 text-xs">Engineering sources & references</TabsTrigger>}
             </TabsList>
             {tourOrder.length>0&&<div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
               <Button type="button" size="sm" variant="outline" onClick={nextTourPart}>Next assembly / part</Button>
@@ -1222,9 +1226,9 @@ export function MachineVisualExplorer({
                 if(!tourActive&&tourOrder.findIndex(p=>p.id===selectedId)===tourOrder.length-1)setSelectedId(null);
                 setTourActive(v=>!v);
               }}>{tourActive?'Stop guided tour':'Play guided tour'}</Button>
-              <span className="text-muted-foreground">Step {Math.max(0,tourOrder.findIndex(x=>x.id===selectedId)+1)} / {tourOrder.length} · Uses verified hierarchy</span>
+              <span className="text-muted-foreground">Step {Math.max(0,tourOrder.findIndex(x=>x.id===selectedId)+1)} / {tourOrder.length} · Uses registered hierarchy</span>
             </div>}
-            {mode !== 'model3d' && (
+            {mode !== 'model3d' && mode!=='source-references' && mode!=='hierarchy3d' && (
               <div role="group" aria-label="Diagram zoom controls" className="mt-2 flex w-full min-w-0 max-w-full flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/50 px-2 py-1.5">
                 <span className="min-w-0 text-[10px] text-muted-foreground">Drag to pan · Pinch to zoom</span>
                 <div className="flex shrink-0 items-center gap-1">
@@ -1239,6 +1243,8 @@ export function MachineVisualExplorer({
               </div>
             )}
 
+            <TabsContent value="hierarchy3d" className="mt-3"><HierarchyReference3D components={components} selectedId={selectedId} onSelect={setSelectedId}/>{renderDrillPanel()}</TabsContent>
+            {canLinkAnatomy&&<TabsContent value="source-references" className="mt-3"><EngineeringSourceWorkspace assetId={asset.id} selectedComponent={selected} components={components} onComponentSelect={setSelectedId}/></TabsContent>}
             <TabsContent value="site-scan" className="mt-3 space-y-2">
               <SiteScanPanel assetId={asset.id} components={components}
                 canManage={canLinkAnatomy} onComponentSelect={id=>handle3DComponentSelect(id,'site-scan-hotspot')}/>

@@ -1,5 +1,7 @@
 import {resolveProviderKey} from '@/lib/ai/industrial-credentials';
 import {createHash,randomUUID} from 'node:crypto';
+import sharp from 'sharp';
+import {researchPublicMachineName} from '@/lib/assets/name-first-research-service';
 import {open,writeFile,unlink} from 'node:fs/promises';
 import {constants} from 'node:fs';
 import {join} from 'node:path';
@@ -13,7 +15,7 @@ import {readBoundedMultipart,MultipartUploadError} from '@/lib/smart-anatomy/lim
 import {privateCadStorageRoot,assertPrivateCadStorageReady} from '@/lib/smart-anatomy/private-cad-storage';
 import {inspectSelfContainedGlb} from '@/lib/smart-anatomy/validate-glb';
 import {engineeringSearchQuery,normalizeSourceResults,safeSourceUrl,validateSourceFilename,validateSourceBytes,
- validateAcquisitionNotes,MAX_SOURCE_BYTES,type AcquiredSource,type EngineeringSources,type SourceCandidate,type SourceExtension} from '@/lib/assets/engineering-source-discovery';
+ validateAcquisitionNotes,isImageSource,MAX_SOURCE_BYTES,type AcquiredSource,type EngineeringSources,type SourceCandidate,type SourceExtension,type ReferenceMarker} from '@/lib/assets/engineering-source-discovery';
 import {getSpecialistConfig,runSpecialist,reserveSpecialist} from '@/lib/ai/industrial-client';
 import {downloadPublicEngineeringSource} from '@/lib/assets/public-engineering-download';
 export const runtime='nodejs';
@@ -26,7 +28,7 @@ class SourceError extends Error{constructor(message:string,public status:number)
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const sha=(bytes:Uint8Array)=>createHash('sha256').update(bytes).digest('hex');
 const parse=(value:string|null):Record<string,unknown>=>{try{const v=JSON.parse(value||'{}');return v&&typeof v==='object'&&!Array.isArray(v)?v:{};}catch{return {};}};
-const select={id:true,plantId:true,manufacturer:true,model:true,serialNumber:true,isActive:true} as const;
+const select={id:true,plantId:true,manufacturer:true,model:true,serialNumber:true,isActive:true,specification:true} as const;
 type Asset=Prisma.AssetGetPayload<{select:typeof select}>;
 type Context={params:Promise<{id:string}>};
 async function authorize(req:NextRequest,ctx:Context,write:boolean){
@@ -37,7 +39,7 @@ async function authorize(req:NextRequest,ctx:Context,write:boolean){
  const {id}=await ctx.params;
  if(!id||id.length>128)throw new SourceError('Invalid machine',400);
  const asset=await db.asset.findUnique({where:{id},select});
- if(!asset?.isActive||!canAccessPlantStrict(scope,asset.plantId))throw new SourceError('Machine not found in authorized plant',404);
+ if(!asset?.isActive||!asset.plantId||!canAccessPlantStrict(scope,asset.plantId))throw new SourceError('Machine not found in authorized plant',404);
  if(write&&!isAdmin(session)&&!scope.isSystemWide){
   const membership=await db.userPlant.findFirst({where:{userId:session.userId,plantId:asset.plantId},select:{accessLevel:true}});
   if(!membership||!['write','admin'].includes(membership.accessLevel))throw new SourceError('Plant write access required',403);
@@ -68,18 +70,31 @@ async function readSearchResponse(response:Response){
  try{for(;;){const {done,value}=await reader.read();if(done)break;if(!value)continue;count+=value.length;if(count>1024*1024){await reader.cancel();throw Error('Search response too large');}chunks.push(value);}}finally{reader.releaseLock();}
  return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
 }
-async function searchSources(asset:Asset,userId:string,consent:boolean,canView:boolean):Promise<EngineeringSources>{
- const [files,documents,specialists]=await Promise.all([
+async function retainedCandidates(asset:Asset):Promise<SourceCandidate[]>{
+ const value=parse(asset.specification).aiDraft;
+ if(!value||typeof value!=='object'||!('previewId' in value)||typeof value.previewId!=='string'||!uuid.test(value.previewId))return [];
+ const [imported,preview]=await Promise.all([
+  db.auditLog.findFirst({where:{entityType:'ai_asset_preview',entityId:value.previewId,plantId:asset.plantId,action:'import'},select:{newValues:true}}),
+  db.auditLog.findFirst({where:{entityType:'ai_asset_preview',entityId:value.previewId,plantId:asset.plantId,action:'preview'},select:{newValues:true}}),
+ ]);
+ if(parse(imported?.newValues||null).assetId!==asset.id)return [];
+ const research=parse(preview?.newValues||null).research;
+ if(!research||typeof research!=='object'||!('candidates' in research)||!Array.isArray(research.candidates))return [];
+ return normalizeSourceResults({search_result:research.candidates.map(x=>({title:x.title,link:x.url,content:x.snippet,publish_date:x.published}))},null,null);
+}
+async function searchSources(asset:Asset,userId:string,consent:boolean,canView:boolean,publicName?:string):Promise<EngineeringSources>{
+ const [files,documents,specialists,retained]=await Promise.all([
   listFiles(asset),localDocuments(asset,canView),
-  getSpecialistConfig(),
+  getSpecialistConfig(),retainedCandidates(asset),
  ]);
  const research=specialists.profiles.research;
  const selected=research.provider==='gemini'?'gemini':research.provider==='zai-api'||research.provider==='legacy'&&specialists.legacy?.provider==='zai-api'?'zai-api':null;
  const key=selected?resolveProviderKey(selected,specialists.legacy):'';
  const available=!!key;
- const result:EngineeringSources={provider:available?(selected==='gemini'?'gemini':'zai'):'unconfigured',searchStatus:'not-requested',candidates:[],documents,files,
+ const result:EngineeringSources={provider:available?(selected==='gemini'?'gemini':'zai'):'unconfigured',searchStatus:'not-requested',candidates:retained,draftCandidates:retained,documents,files,
   note:'Local sources remain available. Web candidates are not verified licences, actual machine geometry or engineering approvals.'};
- if(!consent)return result;
+ if(!consent){if(retained.length)result.note='Retained public candidates from the reviewed AI proposal. These are model references, not certified installed-machine evidence.';return result;}
+ if(publicName){const found=await researchPublicMachineName(publicName,{userId,plantId:asset.plantId!});return {...result,candidates:found.candidates.length?found.candidates:retained,searchStatus:found.status==='no-results'?'complete':found.status,note:found.note};}
  const query=engineeringSearchQuery(asset.manufacturer,asset.model);
  if(!query){result.searchStatus='unavailable';result.note='Record verified manufacturer and model before public search.';return result;}
  if(!available){result.searchStatus='unavailable';result.note='No authorized research credential is configured. Use local sources or the supplier portal.';return result;}
@@ -127,7 +142,8 @@ async function acquire(req:NextRequest,asset:Asset,userId:string){
  const form=await readBoundedMultipart(req,MAX_SOURCE_BYTES+1024*1024);
  const method=String(form.get('method')||'upload');
  if(!['upload','public-download'].includes(method)||form.get('authorized')!=='true')throw new SourceError('Confirm authorization to retain the exact engineering source',400);
- if(![asset.manufacturer,asset.model,asset.serialNumber].every(x=>x?.trim()))throw new SourceError('Record the installed nameplate identity before acquiring source files',409);
+ const referenceOnly=form.get('candidateReference')==='true';
+ if(!referenceOnly&&![asset.manufacturer,asset.model,asset.serialNumber].every(x=>x?.trim()))throw new SourceError('Record the installed nameplate identity or select model-level reference retention',409);
  let notes:ReturnType<typeof validateAcquisitionNotes>;
  try{notes=validateAcquisitionNotes(form.get('revision'),form.get('authorization'));}catch(e){throw new SourceError((e as Error).message,400);}
  const rawUrl=String(form.get('sourceUrl')||'').trim();
@@ -147,9 +163,15 @@ async function acquire(req:NextRequest,asset:Asset,userId:string){
    validateSourceBytes(bytes,format);
   }
   if(format==='glb')inspectSelfContainedGlb(bytes);
+  if(isImageSource(format)){
+   const image=sharp(bytes,{limitInputPixels:16000000,failOn:'error'});
+   const info=await image.metadata(),expected=format==='jpg'?'jpeg':format;
+   if(info.format!==expected||!info.width||!info.height||info.width*info.height>16000000||(info.pages||1)>1)throw Error('Unsupported, oversized or animated reference image');
+   await image.resize(1,1).toBuffer();
+  }
  }catch(e){throw new SourceError(e instanceof Error?e.message:'Unable to acquire source',400);}
  const id=randomUUID();
- const record:AcquiredSource={id,filename,format,size:bytes.length,sha256:sha(bytes),sourceUrl:url?.href||null,...notes,acquiredAt:new Date().toISOString(),method:method as AcquiredSource['method']};
+ const record:AcquiredSource={id,filename,format,size:bytes.length,sha256:sha(bytes),sourceUrl:url?.href||null,...notes,acquiredAt:new Date().toISOString(),method:method as AcquiredSource['method'],identityScope:referenceOnly?'model_candidate':'installed_identity_recorded'};
  const path=filePath(folder,id,format);
  let written=false;
  // Serialize storage reservations against the machine; retain all originals,
@@ -167,11 +189,36 @@ async function acquire(req:NextRequest,asset:Asset,userId:string){
  },{timeout:20000}).catch(async error=>{if(written)await unlink(path).catch(()=>{});throw error;});
  return record;
 }
+async function referenceMarkers(asset:Asset,sourceId:string,actorId?:string,input?:unknown){
+ if(!uuid.test(sourceId))throw new SourceError('Invalid image reference',400);
+ const source=(await listFiles(asset)).find(x=>x.id===sourceId);
+ if(!source||!isImageSource(source.format))throw new SourceError('Protected image reference not found',404);
+ const entityType='machine_reference_markers';
+ if(!actorId){
+  const row=await db.auditLog.findFirst({where:{entityType,entityId:sourceId,plantId:asset.plantId},orderBy:[{createdAt:'desc'},{id:'desc'}],select:{newValues:true}});
+  const value=parse(row?.newValues||null);
+  return {sourceId,markers:value.assetId===asset.id&&Array.isArray(value.markers)?value.markers:[]};
+ }
+ if(!Array.isArray(input)||input.length>60)throw new SourceError('At most 60 component markers are supported',400);
+ const markers:ReferenceMarker[]=input.map(x=>{
+  if(!x||typeof x!=='object'||typeof x.componentId!=='string'||x.componentId.length>128||typeof x.x!=='number'||typeof x.y!=='number'||!Number.isFinite(x.x)||!Number.isFinite(x.y)||x.x<0||x.x>1||x.y<0||x.y>1)throw new SourceError('Invalid reference marker',400);
+  return {componentId:x.componentId,x:x.x,y:x.y};
+ });
+ const ids=[...new Set(markers.map(m=>m.componentId))];
+ if(ids.length!==markers.length||await db.componentRegistry.count({where:{id:{in:ids},assetId:asset.id}})!==ids.length)throw new SourceError('Select unique components from this machine only',400);
+ await db.$transaction(async tx=>{
+  await tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))','iassetspro:reference-markers:'+sourceId);
+  await tx.auditLog.create({data:{entityType,entityId:sourceId,userId:actorId,plantId:asset.plantId,action:'map_reference',newValues:JSON.stringify({assetId:asset.id,markers,evidenceStatus:'model_reference_only'})}});
+ });
+ return {sourceId,markers};
+}
 async function run(req:NextRequest,ctx:Context,write:boolean){
  try{
   const {asset,session}=await authorize(req,ctx,write);
   const canView=isAdmin(session)||hasPermission(session,'documents.view');
   if(!write){
+   const markerId=req.nextUrl.searchParams.get('markers');
+   if(markerId)return ok(await referenceMarkers(asset,markerId));
    const id=req.nextUrl.searchParams.get('file');
    if(!id)return ok(await searchSources(asset,session.userId,false,canView));
    if(!uuid.test(id))return fail('Invalid engineering source ID',400);
@@ -189,9 +236,12 @@ async function run(req:NextRequest,ctx:Context,write:boolean){
    return new NextResponse(new Uint8Array(bytes),{headers:{...headers,'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="'+record.filename+'"','X-Content-Type-Options':'nosniff','Content-Length':String(bytes.length)}});
   }
   if(req.headers.get('content-type')?.startsWith('multipart/form-data'))return ok(await acquire(req,asset,session.userId),201);
-  const body=await readBoundedJsonObject(req,2048);
+  const body=await readBoundedJsonObject(req,24*1024);
+  if(body.action==='map-reference'&&typeof body.sourceId==='string')return ok(await referenceMarkers(asset,body.sourceId,session.userId,body.markers));
   if(body.action!=='search'||body.confirmPublicSearch!==true)return fail('Explicit public search confirmation required',400);
-  return ok(await searchSources(asset,session.userId,true,canView));
+  const publicName=typeof body.publicName==='string'?body.publicName.trim():undefined;
+  if(publicName&&publicName.length>180)return fail('Public machine name must be at most 180 characters',400);
+  return ok(await searchSources(asset,session.userId,true,canView,publicName));
  }catch(e){
   if(e instanceof SourceError||e instanceof BoundedJsonError||e instanceof MultipartUploadError)return fail(e.message,e.status);
   return fail('Engineering source operation failed; no source authenticity was established',500);

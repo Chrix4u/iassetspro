@@ -136,7 +136,7 @@ export async function PUT(
     });
     if(relationshipError)return NextResponse.json({success:false,error:relationshipError},{status:400});
 
-    if (body.acquisitionCondition !== undefined && body.acquisitionCondition !== 'new' && body.acquisitionCondition !== 'used') {
+    if (body.acquisitionCondition !== undefined && body.acquisitionCondition !== 'new' && body.acquisitionCondition !== 'used' && !(body.acquisitionCondition === 'unknown' && existing.acquisitionCondition === 'unknown')) {
       return NextResponse.json({ success: false, error: 'Condition must be New or Used' }, { status: 400 });
     }
 

@@ -127,3 +127,31 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [x] Implement audit-log paginated payload rendering, explicit all-plant admin-only aggregate report in a PostgreSQL read-only transaction, and isolated API/UI authorization and responsive evidence. No production query executed. User-authorized administrator must run report in application after deployment; findings require separate review.
 - [x] Improve creation-modal evidence and wait for production machine selector before capture. Fresh CI pending.
 - [ ] Actual owner workbook PRODUCTION SURVEY 2026.xlsx not recovered from available file sources; original workbook, authentic licensed CAD or approved scan, actual nameplate and independent field witness still required. Do not infer physical or workbook acceptance from synthetic data.
+
+### Name-first intelligent industrial discovery — 2026-11-30
+- [x] Owner direction: machine-name-only technical drafting supported; genuine files and physical signoff are optional enrichment for ordinary asset entry, required for corresponding authenticity claims.
+- [x] Integrate authorized public name search into draft generation via configured Z.ai structured results, shared quotas, no automatic provider switching, truthful fallback, retained candidates and identity suggestions. Remove fake timed progress and instructions to fabricate manufacturer/model/costs.
+- [ ] Exact-head CI, merge, immutable deploy and actual provider smoke test; Z.ai connectivity not verified and Gemini deferred.
+- [ ] Separate editable hierarchy preview before import, per-component evidence/variant resolution, authorized document/image acquisition and optional source-backed 2D/3D pipeline. Never label synthetic CAD authentic.
+- [ ] Original production workbook supplied in conversation; compare actual formulas privately without publishing customer data.
+
+### Reviewed machine-name onboarding import
+- [x] Implement private bounded preview, 30-minute actor/plant/installation binding, single-use transactional import, editable assembly/component/spare names and removal, and PM exclusion after topology changes. Preserve numbered candidate source links, not verification claims.
+- [ ] Exact-head CI, browser acceptance, deployment and live provider verification.
+
+### Source and visual continuity
+- [x] Preserve true assembly/component registry parent relationships and proposed spare codes, so visual drill-down follows the reviewed tree. Keep stock candidates inactive and do not invent installed parts.
+- [x] Preserve original returned research references after registration; support public-name source refresh, authorized image retrieval from allowlisted hosts, decoded PNG/JPEG/WebP intake, protected previews and model-level reference retention before nameplate confirmation.
+- [x] Add engineering-source workspace directly in Visual Explorer and one-click retained GLB selection for existing private CAD review; real STEP/IGES/BREP conversion still requires the protected offline engineering handoff. No image or geometry is promoted automatically to installed-machine evidence.
+- [ ] Combined CI and live provider acceptance; advanced source-backed geometry still depends on authentic authorized original geometry.
+
+### Interactive reference visualization and source-backed part mapping
+- [x] Add registered-hierarchy 3D navigation, orbit/zoom, branch focus and exploded schematic spacing tied to real registry IDs; never claim model geometry is authentic. Source-specific protected image hotspots allow component drill-down with plant-scoped reference-only audits.
+- [x] Persist original numbered candidate evidence separately from fresh search results and show per-component links in Visual Explorer. Authentic GLB files enter existing protected CAD mapping/approval; raw CAD conversion remains offline.
+- [ ] Combined CI, full isolated browser acceptance and deployment. Live Z.ai search, model-specific genuine CAD retrieval and physical match remain external verification items.
+
+- Name-first commissioning release: updated legacy one-click contract checks for reviewed preview/import, added isolated database-backed one-time import and source-retention acceptance, and removed legacy paid/overwriting 3D-generation entry point from onboarding. Use Visual Explorer for hierarchy 3D and authorized CAD. CI must pass before merge/deployment; synthetic fixtures do not validate live vendor access.
+
+### Combined onboarding acceptance correction (2026-11-30)
+- Run 46333873548: seven jobs passed; two browser suites failed (database acquisitionCondition rejected unknown; mobile explorer expected the old seven-tab count). Do not deploy this head.
+- Add non-data-changing acquisition-condition migration permitting explicit unknown for AI drafts; normal manual creation remains New/Used; existing unknown can be retained or resolved on edit. Expand mobile test for eight required modes and optional engineering-source access, three-row layout and actual hierarchy selection/focus. Full CI and deployment evidence pending.

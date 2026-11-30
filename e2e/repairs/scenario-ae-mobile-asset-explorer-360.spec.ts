@@ -106,14 +106,21 @@ test('UAT-mobile 360px: hierarchy actions align and diagram fits without an empt
   for (const width of [360, 1280, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     const tabs = modes.getByRole('tab');
-    await expect(tabs).toHaveCount(7);
-    const boxes = await Promise.all(Array.from({ length: 7 }, (_, i) => tabs.nth(i).boundingBox()));
+    const requiredModes=['3D Model','Site Photo','Real 3D Scan','AI Realistic','Diagram','Engineering 2D','Exploded','Hierarchy 3D'];
+    for(const name of requiredModes)await expect(modes.getByRole('tab',{name,exact:true})).toBeVisible();
+    const sources=modes.getByRole('tab',{name:'Engineering sources & references',exact:true});
+    const count=8+await sources.count();
+    await expect(tabs).toHaveCount(count);
+    const boxes = await Promise.all(Array.from({ length: count }, (_, i) => tabs.nth(i).boundingBox()));
     expect(boxes.every(Boolean)).toBe(true);
     const row1 = boxes[0]!.y;
     const row2 = boxes[3]!.y;
     for (const i of [0, 1, 2]) expect(Math.abs(boxes[i]!.y - row1)).toBeLessThan(2);
     for (const i of [3, 4, 5, 6]) expect(Math.abs(boxes[i]!.y - row2)).toBeLessThan(2);
     expect(row2).toBeGreaterThanOrEqual(row1 + boxes[0]!.height - 1);
+    const row3=boxes[7]!.y;
+    expect(row3).toBeGreaterThanOrEqual(row2+boxes[3]!.height-1);
+    if(count===9)expect(Math.abs(boxes[8]!.y-row3)).toBeLessThan(2);
     const modeBox = (await modes.boundingBox())!;
     for (const box of boxes) {
       expect(box!.x).toBeGreaterThanOrEqual(modeBox.x - 1);
@@ -124,6 +131,17 @@ test('UAT-mobile 360px: hierarchy actions align and diagram fits without an empt
     expect(drillBox.y).toBeGreaterThanOrEqual(canvasBox.y + canvasBox.height - 1);
   }
   await page.setViewportSize({ width: 360, height: 780 });
+  await modes.getByRole('tab',{name:'Hierarchy 3D',exact:true}).click();
+  const hierarchyReference=page.getByTestId('hierarchy-reference-3d');
+  await expect(hierarchyReference.getByText('Interactive hierarchy reference — not physical CAD')).toBeVisible();
+  await hierarchyReference.getByRole('button',{name:new RegExp(partCode)}).click();
+  await expect(hierarchyReference.getByRole('button',{name:new RegExp(partCode)})).toHaveAttribute('aria-pressed','true');
+  await hierarchyReference.getByRole('button',{name:'Focus selected branch'}).click();
+  await expect(hierarchyReference.getByText(/1 hierarchy nodes shown/)).toBeVisible();
+  await hierarchyReference.getByRole('button',{name:'Entire machine'}).click();
+  await expect(hierarchyReference.getByText(/2 hierarchy nodes shown/)).toBeVisible();
+  await modes.getByRole('tab',{name:'Diagram',exact:true}).click();
+  await page.getByRole('button',{name:machineName,exact:true}).first().click();
 
   const longNode = schematic.locator(`g[role="button"][aria-label="Select ${assemblyName}"]`);
   await expect(longNode).toBeVisible();

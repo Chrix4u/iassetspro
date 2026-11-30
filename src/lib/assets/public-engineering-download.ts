@@ -32,7 +32,7 @@ export async function downloadPublicEngineeringSource(raw:unknown){
  const bytes=await new Promise<Buffer>((resolve,reject)=>{
   let timer:ReturnType<typeof setTimeout>;
   const req=request({protocol:'https:',hostname:addresses[0],port:443,servername:url.hostname,
-    method:'GET',path:url.pathname,headers:{Host:url.hostname,Accept:'application/octet-stream, application/pdf, model/gltf-binary','Accept-Encoding':'identity','User-Agent':'iAssetsPro-Engineering-Source/1.0'},agent:false,rejectUnauthorized:true},
+    method:'GET',path:url.pathname,headers:{Host:url.hostname,Accept:'application/octet-stream, application/pdf, model/gltf-binary, image/png, image/jpeg, image/webp','Accept-Encoding':'identity','User-Agent':'iAssetsPro-Engineering-Source/1.0'},agent:false,rejectUnauthorized:true},
     res=>{
      const length=Number(res.headers['content-length']||0);
      if(res.statusCode!==200||length>MAX_SOURCE_BYTES||res.headers['content-encoding']&&res.headers['content-encoding']!=='identity'){

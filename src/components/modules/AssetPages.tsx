@@ -464,13 +464,13 @@ export function AssetsPage() {
               <div className="min-w-0 space-y-1.5"><Label>Condition</Label>
                 <Select value={form.acquisitionCondition} onValueChange={v => setForm(f => ({ ...f, acquisitionCondition: v }))}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent><SelectItem value="new">New</SelectItem><SelectItem value="used">Used</SelectItem></SelectContent>
+                  <SelectContent><SelectItem value="new">New</SelectItem><SelectItem value="used">Used</SelectItem>{editId&&form.acquisitionCondition==='unknown'&&<SelectItem value="unknown">Unknown — verify acquisition</SelectItem>}</SelectContent>
                 </Select>
               </div>
               <div className="min-w-0 space-y-1.5"><Label>Status</Label>
                 <Select value={form.status} onValueChange={v => setForm(f => ({ ...f, status: v }))}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent><SelectItem value="operational">Operational</SelectItem><SelectItem value="under_maintenance">Under Maintenance</SelectItem><SelectItem value="decommissioned">Decommissioned</SelectItem></SelectContent>
+                  <SelectContent><SelectItem value="operational">Operational</SelectItem><SelectItem value="standby">Standby</SelectItem><SelectItem value="under_maintenance">Under Maintenance</SelectItem><SelectItem value="decommissioned">Decommissioned</SelectItem></SelectContent>
                 </Select>
               </div>
               <div className="min-w-0 space-y-1.5"><Label>Criticality</Label>

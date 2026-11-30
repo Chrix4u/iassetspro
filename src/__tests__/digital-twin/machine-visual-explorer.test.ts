@@ -44,7 +44,8 @@ describe('deep machine visual explorer', () => {
     expect(explorer).not.toContain('sm:absolute sm:left-3 sm:top-3');
     expect(explorer).toMatch(/<\/div>\s*\{renderDrillPanel\(\)\}\s*\{tabMode/);
     expect(explorer).toMatch(/<TabsContent value="diagram"[\s\S]*?\{renderDrillPanel\(\)\}/);
-    expect((explorer.match(/\{renderDrillPanel\(\)\}/g) || []).length).toBe(2);
+    expect(explorer).toMatch(/<TabsContent value="hierarchy3d"[\s\S]*?\{renderDrillPanel\(\)\}/);
+    expect((explorer.match(/\{renderDrillPanel\(\)\}/g) || []).length).toBe(3);
   });
 
   it('surfaces component maintenance intelligence inside the drill-down', () => {

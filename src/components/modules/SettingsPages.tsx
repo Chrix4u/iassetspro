@@ -30,6 +30,7 @@ import {
 } from '@/components/ui/dialog'
 import { ResponsiveDialog } from '@/components/shared/ResponsiveDialog';
 import { UserLaborRateDialog } from '@/components/modules/UserLaborRateDialog';
+import { OperationalIntegrityPanel } from '@/components/modules/OperationalIntegrityPanel';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet';
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
@@ -2586,6 +2587,8 @@ export function NotificationsPage() {
 
 export function AuditLogsPage() {
   const [logs, setLogs] = useState<any[]>([]);
+  const [logTotal,setLogTotal]=useState(0);
+  const [logError,setLogError]=useState('');
   const [loading, setLoading] = useState(true);
   const [entityFilter, setEntityFilter] = useState('all');
   const [actionFilter, setActionFilter] = useState('all');
@@ -2596,7 +2599,11 @@ export function AuditLogsPage() {
     if (entity !== 'all') params.push(`entityType=${entity}`);
     if (action !== 'all') params.push(`action=${action}`);
     if (params.length) url += '?' + params.join('&');
-    api.get<any[]>(url).then(res => { if (res.success && res.data) setLogs(Array.isArray(res.data) ? res.data : []); setLoading(false); });
+    setLogError('');
+    api.get<{logs:any[];total:number}>(url).then(res=>{
+      if(res.success&&Array.isArray(res.data?.logs)){setLogs(res.data.logs);setLogTotal(res.data.total);}
+      else {setLogs([]);setLogTotal(0);setLogError(res.error||'Could not load audit logs');}
+    }).catch(()=>{setLogs([]);setLogTotal(0);setLogError('Could not load audit logs');}).finally(()=>setLoading(false));
   }, []);
 
   useEffect(() => { fetchLogs(entityFilter, actionFilter); }, [entityFilter, actionFilter, fetchLogs]);
@@ -2620,6 +2627,8 @@ export function AuditLogsPage() {
         <h1 className="text-2xl font-bold tracking-tight">Audit Logs</h1>
         <p className="text-muted-foreground text-sm mt-1">Track all system changes and actions</p>
       </div>
+      <OperationalIntegrityPanel/>
+      {logError ? <Alert variant="destructive"><AlertDescription>{logError} <Button variant="link" onClick={()=>{setLoading(true);fetchLogs(entityFilter,actionFilter);}}>Retry</Button></AlertDescription></Alert> : <p className="text-sm text-muted-foreground">Showing {logs.length} of {logTotal} audit records</p>}
       <div className="filter-row flex flex-wrap gap-3">
         <Select value={entityFilter} onValueChange={handleEntityChange}>
           <SelectTrigger className="w-[180px]"><SelectValue placeholder="Entity Type" /></SelectTrigger>

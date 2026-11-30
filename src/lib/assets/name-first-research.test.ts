@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {machineNameQuery,nameResearchContext,noNameResearch,type NameResearch} from './name-first-research';
+import {machineNameQuery,nameResearchContext,noNameResearch,displayOnlyGeminiResearch,type NameResearch} from './name-first-research';
 import {normalizeSourceResults} from './engineering-source-discovery';
 describe('name-first machine research',()=>{
  it('accepts a public name without manufacturer, photo or serial',()=>{
@@ -15,6 +15,7 @@ describe('name-first machine research',()=>{
   expect(nameResearchContext(noNameResearch())).toContain('Do not invent');
   expect(nameResearchContext({...noNameResearch(),status:'unavailable'})).toContain('No usable public research evidence');
  });
+ it('keeps Gemini grounding separate from the durable research object and draft context',()=>{const answer={text:'Transient synthetic answer',citations:[{title:'Synthetic source',uri:'https://example.com/private'}],searchSuggestionsHtml:'<div>Transient synthetic widget</div>'};const live=displayOnlyGeminiResearch(answer,'2026-11-30T00:00:00Z');expect(live.groundedAnswer).toEqual(answer);expect(live.research.candidates).toEqual([]);expect(JSON.stringify(live.research)).not.toContain('Transient synthetic');expect(nameResearchContext(live.research)).not.toContain(answer.text);expect(nameResearchContext(live.research)).toContain('display-only');});
  it('supplies normalized returned excerpts as untrusted data, not exact model claims',()=>{
   const candidates=normalizeSourceResults({search_result:[
    {title:'Synthetic manual',link:'https://example.com/manual.pdf',content:'Synthetic candidate for review'},

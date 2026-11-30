@@ -223,8 +223,9 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
 
             <div className="flex items-start gap-2 rounded-md border bg-muted/30 p-3">
               <Checkbox id="public-machine-research" checked={publicNameResearch} onCheckedChange={v=>setPublicNameResearch(v===true)} className="mt-0.5"/>
-              <label htmlFor="public-machine-research" className="text-sm cursor-pointer"><span className="font-medium">Research this public machine name automatically</span><span className="block text-xs text-muted-foreground mt-1">Send only the name/model above to the configured Z.ai search provider. Do not include confidential identifiers in the name. Search may use existing provider quota. If unavailable, an unverified draft can still be created.</span></label>
+              <label htmlFor="public-machine-research" className="text-sm cursor-pointer"><span className="font-medium">Research this public machine name automatically</span><span className="block text-xs text-muted-foreground mt-1">Send only the public name/model above to the configured research provider (Gemini or Z.ai). Do not include confidential identifiers. Google grounded research is displayed for this session only, not stored or used as an engineering database. Search may consume quota or incur charges. Leave unchecked to use the text model without web research.</span></label>
             </div>
+            <p className="text-xs text-muted-foreground">AI generation sends the machine name and optional context to the configured intelligence provider. For free-tier Gemini, enter public/non-confidential information only. No paid image generation is triggered here.</p>
             {/* Additional context */}
             <div className="space-y-2">
               <Label className="text-sm font-medium">Additional Context (optional)</Label>

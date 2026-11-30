@@ -1,5 +1,6 @@
 import {resolveProviderKey} from '@/lib/ai/industrial-credentials';
 import {db} from '@/lib/db';
+import {geminiDiscoveryError,readGeminiJson} from './gemini-discovery';
 import {readProfiles,shouldFallback,type Capability,type SpecialistProfile} from './industrial-profiles';
 
 type Message={role:'system'|'user'|'assistant';content:string};
@@ -16,7 +17,13 @@ async function responseJson(response:Response){
  try{return JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new SpecialistError('Invalid AI provider response',502);}
 }
 async function providerRequest(url:string,headers:Record<string,string>,body:unknown){
- try{return await responseJson(await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(100000)}));}
+ try{const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(100000)});
+  if(!response.ok&&url.startsWith('https://generativelanguage.googleapis.com/')){
+   const payload=await readGeminiJson(response,64*1024).catch(()=>null);
+   const safe=geminiDiscoveryError(response.status,payload);
+   throw new SpecialistError(safe.message.replace('model discovery','the requested operation'),response.status);
+  }
+  return await responseJson(response);}
  catch(e){if(e instanceof SpecialistError)throw e;throw new SpecialistError('AI provider connection failed',null);}
 }
 export function geminiPayload(messages:Message[],options:{source?:InlineSource;image?:boolean;resolution?:'1K'|'2K'|'4K';aspectRatio?:'1:1'|'4:3'|'16:9';ground?:boolean;maxTokens?:number;temperature?:number}={}){

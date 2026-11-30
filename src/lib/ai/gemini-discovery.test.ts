@@ -11,6 +11,7 @@ describe('Gemini discovery error safety',()=>{
   expect(geminiDiscoveryError(429,{}).status).toBe(429);
   expect(geminiDiscoveryError(503,{}).status).toBe(502);
  });
+ it('distinguishes explicit regional precondition without revealing upstream text',()=>{const x=geminiDiscoveryError(400,{error:{status:'FAILED_PRECONDITION',message:'User location not supported, private-fixture'}});expect(x.message).toContain('location eligibility');expect(x.message).not.toContain('private-fixture');});
  it('never relays unknown provider text',()=>{
   expect(geminiDiscoveryError(400,{error:{message:'private-fixture'}}).message).not.toContain('private-fixture');
  });

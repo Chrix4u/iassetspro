@@ -544,6 +544,8 @@ export async function POST(request: NextRequest) {
     }> = [];
 
     const componentRegistryEntries: Array<{
+      id:string;
+      parentId:string|null;
       componentCode: string;
       name: string;
       description: string;
@@ -580,6 +582,8 @@ export async function POST(request: NextRequest) {
 
       // Create subsystem asset (child of main asset)
       const ssAssetTag = aiAssemblyCode(mainAssetTag, ssIdx);
+      const assemblyRegistryId=randomUUID();
+      componentRegistryEntries.push({id:assemblyRegistryId,parentId:null,componentCode:ssAssetTag,name:subsystem.name,description:subsystem.description,componentType:'assembly',criticality:'medium',specification:JSON.stringify({aiDraft:{verified:false,source:'ai_suggestion',sourceRefs:subsystem.sourceRefs||[],evidenceStatus:'candidate_not_verified'}}),assetId:mainAsset.id,sortOrder:ssIdx*100,expectedLifeHours:null});
       const subsystemAsset = await tx.asset.create({
         data: {
           name: subsystem.name,
@@ -594,6 +598,7 @@ export async function POST(request: NextRequest) {
             aiDraft: {
               verified: false, source: 'ai_suggestion',
               suggestedCriticality: subsystem.criticality,
+              sourceRefs:subsystem.sourceRefs||[],evidenceStatus:'candidate_not_verified',
             },
           }),
           plantId,
@@ -671,6 +676,7 @@ export async function POST(request: NextRequest) {
 
         // Component registry entry
         componentRegistryEntries.push({
+          id:randomUUID(),parentId:assemblyRegistryId,
           componentCode,
           name: component.name,
           description: component.description,
@@ -682,6 +688,7 @@ export async function POST(request: NextRequest) {
               suggestedCriticality: component.criticality,
               suggestedSpecifications: component.specification || {},
                 sourceRefs:component.sourceRefs||[],evidenceStatus:'candidate_not_verified',
+                proposedSpareCodes:component.spareParts.map((_,partIdx)=>aiPartCode(mainAssetTag,ssIdx,compIdx,partIdx)),
             },
           }),
           assetId: mainAsset.id,
@@ -756,6 +763,7 @@ export async function POST(request: NextRequest) {
     if (componentRegistryEntries.length > 0) {
       await tx.componentRegistry.createMany({
         data: componentRegistryEntries.map(entry => ({
+          id:entry.id,parentId:entry.parentId,
           componentCode: entry.componentCode,
           name: entry.name,
           description: entry.description,

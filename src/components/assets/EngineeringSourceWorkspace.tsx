@@ -9,6 +9,7 @@ import {Textarea} from '@/components/ui/textarea';
 import {Checkbox} from '@/components/ui/checkbox';
 import {Badge} from '@/components/ui/badge';
 import {Download,ExternalLink,Search,Upload} from 'lucide-react';
+import {isImageSource} from '@/lib/assets/engineering-source-discovery';
 import type {EngineeringSources,SourceCandidate,AcquiredSource} from '@/lib/assets/engineering-source-discovery';
 
 export function EngineeringSourceWorkspace({assetId}:{assetId:string}){
@@ -17,6 +18,10 @@ export function EngineeringSourceWorkspace({assetId}:{assetId:string}){
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
  const [consent,setConsent]=useState(false);
+ const [publicName,setPublicName]=useState('');
+ const [candidateReference,setCandidateReference]=useState(true);
+ const [imagePreview,setImagePreview]=useState<{id:string;url:string}|null>(null);
+ useEffect(()=>()=>{if(imagePreview)URL.revokeObjectURL(imagePreview.url);},[imagePreview]);
  const [authorized,setAuthorized]=useState(false);
  const [file,setFile]=useState<File|null>(null);
  const [sourceUrl,setSourceUrl]=useState('');
@@ -32,7 +37,7 @@ export function EngineeringSourceWorkspace({assetId}:{assetId:string}){
   if(busy||!consent)return;
   setBusy(true);setError('');
   try{
-   const r=await api.post<EngineeringSources>(endpoint,{action:'search',confirmPublicSearch:true},{timeout:25000});
+   const r=await api.post<EngineeringSources>(endpoint,{action:'search',confirmPublicSearch:true,...(publicName.trim()?{publicName:publicName.trim()}:{})},{timeout:25000});
    if(r.success&&r.data)setData(r.data);else setError(r.error||'Unable to search sources');
   }catch{setError('Search is unavailable');}finally{setBusy(false);setConsent(false);}
  };
@@ -46,7 +51,7 @@ export function EngineeringSourceWorkspace({assetId}:{assetId:string}){
   setBusy(true);setError('');
   try{
    const form=new FormData();
-   form.append('method',method);form.append('authorized','true');form.append('revision',revision.trim());
+   form.append('method',method);form.append('authorized','true');form.append('candidateReference',String(candidateReference));form.append('revision',revision.trim());
    form.append('authorization',authorization.trim());form.append('sourceUrl',sourceUrl.trim());
    if(method==='upload'&&file)form.append('file',file);
    const result=await api.post<AcquiredSource>(endpoint,form,{timeout:60000});
@@ -55,6 +60,13 @@ export function EngineeringSourceWorkspace({assetId}:{assetId:string}){
    setData(old=>old?{...old,files:[saved,...old.files]}:old);
    setFile(null);setAuthorized(false);setRevision('');setAuthorization('');
   }catch{setError('Unable to acquire original file');}finally{setBusy(false);}
+ };
+ const previewImage=async(source:AcquiredSource)=>{
+  if(busy||!isImageSource(source.format))return;setBusy(true);setError('');
+  try{const response=await api.getRaw(endpoint+'?file='+encodeURIComponent(source.id),{cache:'no-store',timeout:60000});if(!response.ok)throw Error('Protected reference retrieval failed');
+   const mime=source.format==='jpg'||source.format==='jpeg'?'image/jpeg':'image/'+source.format;
+   const url=URL.createObjectURL(new Blob([await response.arrayBuffer()],{type:mime}));setImagePreview({id:source.id,url});
+  }catch{setError('Unable to preview protected reference');}finally{setBusy(false);}
  };
  const retrieve=async(source:AcquiredSource)=>{
   setBusy(true);setError('');
@@ -80,7 +92,8 @@ export function EngineeringSourceWorkspace({assetId}:{assetId:string}){
    </div>
    <div className="space-y-2 rounded border p-2">
     <div className="flex flex-wrap items-center gap-2"><strong className="text-xs">Live manufacturer search</strong><Badge variant="outline">{data.provider==='gemini'?'Configured Gemini grounding':data.provider==='zai'?'Configured Z.ai provider':'Provider unavailable'}</Badge></div>
-    <label className="flex items-start gap-2 text-xs"><Checkbox checked={consent} onCheckedChange={v=>setConsent(v===true)}/><span>Search publicly using only the recorded manufacturer and model. This uses the selected provider and may consume its search allowance or incur usage charges. No serial number, plant name or private document is submitted.</span></label>
+    <div className="space-y-1"><Label htmlFor="engineering-public-name">Public machine name / model (optional)</Label><Input id="engineering-public-name" value={publicName} onChange={e=>{setPublicName(e.target.value);setConsent(false);}} maxLength={180} placeholder="Only public equipment name; no factory or serial"/></div>
+    <label className="flex items-start gap-2 text-xs"><Checkbox checked={consent} onCheckedChange={v=>setConsent(v===true)}/><span>Search publicly using only the explicitly entered public machine name, or the recorded manufacturer and model. This uses the selected provider and may consume its search allowance or incur usage charges. No serial number, plant name or private document is submitted.</span></label>
     <Button size="sm" type="button" disabled={busy||!consent||data.provider==='unconfigured'} onClick={()=>void search()}><Search className="mr-1 h-4 w-4"/>{busy?'Working…':'Find manuals, CAD and parts'}</Button>
     <p role="status" className="text-xs text-muted-foreground">{data.note}</p>
     {data.groundedAnswer&&<GoogleGroundedAnswer answer={data.groundedAnswer}/>}
@@ -100,9 +113,10 @@ export function EngineeringSourceWorkspace({assetId}:{assetId:string}){
     </div>
     <p className="text-xs text-muted-foreground">For login-protected OEM portals, sign in directly at the supplier, obtain the licensed original, then upload it. For public files, paste the direct HTTPS file URL from an enabled supplier. No portal passwords, session cookies or signed tokens are collected. Public server retrieval does not follow redirects.</p>
     <div className="space-y-1"><Label htmlFor="engineering-source-url">Public supplier reference / direct file URL {method==='upload'?'(optional)':''}</Label><Input id="engineering-source-url" type="url" value={sourceUrl} onChange={e=>{setSourceUrl(e.target.value);setAuthorized(false);}} maxLength={2048} placeholder="https://supplier.example/product-or-file"/></div>
-    {method==='upload'&&<div className="space-y-1"><Label htmlFor="engineering-original-file">Original PDF, STEP, IGES, BREP or GLB (25 MB)</Label><Input id="engineering-original-file" className="min-w-0" type="file" accept=".pdf,.step,.stp,.iges,.igs,.brep,.glb" onChange={e=>{setFile(e.target.files?.[0]||null);setAuthorized(false);}}/></div>}
+    {method==='upload'&&<div className="space-y-1"><Label htmlFor="engineering-original-file">Original PDF, STEP, IGES, BREP or GLB (25 MB); PNG/JPEG/WebP (10 MB)</Label><Input id="engineering-original-file" className="min-w-0" type="file" accept=".pdf,.step,.stp,.iges,.igs,.brep,.glb,.png,.jpg,.jpeg,.webp" onChange={e=>{setFile(e.target.files?.[0]||null);setAuthorized(false);}}/></div>}
     <div className="space-y-1"><Label htmlFor="engineering-source-revision">Manufacturer drawing / document revision</Label><Input id="engineering-source-revision" value={revision} onChange={e=>setRevision(e.target.value)} maxLength={140}/></div>
     <div className="space-y-1"><Label htmlFor="engineering-source-authorization">Owner, licence and authorized retention reference</Label><Textarea id="engineering-source-authorization" value={authorization} onChange={e=>setAuthorization(e.target.value)} maxLength={2000}/></div>
+    <label className="flex items-start gap-2 text-xs"><Checkbox checked={candidateReference} onCheckedChange={v=>{setCandidateReference(v===true);setAuthorized(false);}}/><span>Retain as model-level reference; exact installed machine and nameplate are not yet confirmed. Uncheck only when the installed identity is recorded.</span></label>
     <label className="flex items-start gap-2 text-xs"><Checkbox checked={authorized} onCheckedChange={v=>setAuthorized(v===true)}/><span>I have permission to obtain and retain this exact source for the selected machine. This is not OEM authenticity or safety approval.</span></label>
     <Button size="sm" type="button" disabled={busy||!authorized||revision.trim().length<2||authorization.trim().length<12||(method==='upload'?!file:!sourceUrl.trim())} onClick={()=>void acquire()}>{busy?'Working…':method==='upload'?'Store protected original':'Retrieve and store original'}</Button>
    </div>
@@ -110,10 +124,11 @@ export function EngineeringSourceWorkspace({assetId}:{assetId:string}){
     <p className="text-xs font-semibold">Protected original source register ({data.files.length})</p>
     {!data.files.length&&<p className="text-xs text-muted-foreground">No original source files retained for this machine.</p>}
     {data.files.map(source=><div key={source.id} className="min-w-0 space-y-1 rounded border p-2 text-xs">
-      <div className="flex flex-wrap items-center gap-2"><strong className="break-words [overflow-wrap:anywhere]">{source.filename}</strong><Badge variant="outline">Unverified original</Badge></div>
+      <div className="flex flex-wrap items-center gap-2"><strong className="break-words [overflow-wrap:anywhere]">{source.filename}</strong><Badge variant="outline">{source.identityScope==='model_candidate'?'Model reference':'Unverified original'}</Badge></div>
       <p className="text-muted-foreground">Revision {source.revision} · {(source.size/1024).toFixed(1)} KB · {source.method==='upload'?'Uploaded':'Public retrieval'}</p>
       <p className="break-all font-mono text-[10px]">SHA-256: {source.sha256}</p>
       <p className="break-words text-muted-foreground">{source.authorization}</p>
+      {isImageSource(source.format)&&<><Button size="sm" type="button" variant="outline" disabled={busy} onClick={()=>void previewImage(source)}>View protected reference image</Button>{imagePreview?.id===source.id&&<div className="space-y-1"><img src={imagePreview.url} alt={source.filename+' · model reference, not site evidence'} className="max-w-full max-h-96 object-contain rounded border"/><p className="text-xs text-muted-foreground">Reference image only; exact installed-machine match not certified.</p><Button type="button" size="sm" variant="ghost" onClick={()=>setImagePreview(null)}>Close image</Button></div>}</>}
       <Button size="sm" type="button" variant="outline" disabled={busy} onClick={()=>void retrieve(source)}><Download className="mr-1 h-3.5 w-3.5"/>Retrieve original for review / conversion</Button>
     </div>)}
     <p className="text-xs text-muted-foreground">Retained originals are protected by plant access and verified on retrieval. Convert CAD using the existing offline handoff, then perform independent source checksum and component mapping review. Acquiring an original alone never certifies the machine.</p>

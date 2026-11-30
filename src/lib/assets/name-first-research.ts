@@ -4,7 +4,7 @@ export const noNameResearch=():NameResearch=>({status:'not-requested',provider:n
 export function machineNameQuery(name:string){
  const clean=name.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,180);
  if(!clean)throw Error('Enter a public machine name or model');
- return clean+' manufacturer official model technical manual parts catalogue assembly drawing CAD';
+ return clean+' manufacturer official model technical manual parts catalogue assembly drawing product photograph CAD';
 }
 export function nameResearchContext(research:NameResearch){
  if(research.status!=='complete'||!research.candidates.length)return 'No usable public research evidence. Do not invent manufacturer, model, specifications or source URLs.';

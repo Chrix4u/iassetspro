@@ -138,3 +138,9 @@ This is the public-safe engineering execution ledger. Do not include customer id
 ### Reviewed machine-name onboarding import
 - [x] Implement private bounded preview, 30-minute actor/plant/installation binding, single-use transactional import, editable assembly/component/spare names and removal, and PM exclusion after topology changes. Preserve numbered candidate source links, not verification claims.
 - [ ] Exact-head CI, browser acceptance, deployment and live provider verification.
+
+### Source and visual continuity
+- [x] Preserve true assembly/component registry parent relationships and proposed spare codes, so visual drill-down follows the reviewed tree. Keep stock candidates inactive and do not invent installed parts.
+- [x] Preserve original returned research references after registration; support public-name source refresh, authorized image retrieval from allowlisted hosts, decoded PNG/JPEG/WebP intake, protected previews and model-level reference retention before nameplate confirmation.
+- [x] Add engineering-source workspace directly in Visual Explorer and one-click retained GLB selection for existing private CAD review; real STEP/IGES/BREP conversion still requires the protected offline engineering handoff. No image or geometry is promoted automatically to installed-machine evidence.
+- [ ] Combined CI and live provider acceptance; advanced source-backed geometry still depends on authentic authorized original geometry.

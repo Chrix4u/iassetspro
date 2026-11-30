@@ -1,17 +1,18 @@
 /** Source candidates are search results, never certified OEM files. */
-export type SourceCandidate={title:string;url:string;host:string;snippet:string;published:string|null;kind:'manual'|'cad'|'drawing'|'reference';identityMatch:boolean};
+export type SourceCandidate={title:string;url:string;host:string;snippet:string;published:string|null;kind:'manual'|'cad'|'drawing'|'image'|'reference';identityMatch:boolean};
 export type LocalEngineeringSource={id:string;title:string;documentNumber:string;revision:string;status:string;category:string;hasFile:boolean};
-export type AcquiredSource={id:string;filename:string;format:string;size:number;sha256:string;sourceUrl:string|null;revision:string;authorization:string;acquiredAt:string;method:'upload'|'public-download'};
+export type AcquiredSource={id:string;filename:string;format:string;size:number;sha256:string;sourceUrl:string|null;revision:string;authorization:string;acquiredAt:string;method:'upload'|'public-download';identityScope?:'model_candidate'|'installed_identity_recorded'};
 export type EngineeringSources={provider:'zai'|'gemini'|'unconfigured';searchStatus:'not-requested'|'complete'|'unavailable'|'limited';candidates:SourceCandidate[];documents:LocalEngineeringSource[];files:AcquiredSource[];note:string;groundedAnswer?:{text:string;citations:{title:string;uri:string}[];searchSuggestionsHtml:string}};
 export const MAX_SOURCE_BYTES=25*1024*1024;
-export const SOURCE_EXTENSIONS=['pdf','step','stp','iges','igs','brep','glb'] as const;
+export const SOURCE_EXTENSIONS=['pdf','step','stp','iges','igs','brep','glb','png','jpg','jpeg','webp'] as const;
 export type SourceExtension=typeof SOURCE_EXTENSIONS[number];
+export function isImageSource(format:string){return ['png','jpg','jpeg','webp'].includes(format);}
 const clean=(x:unknown,max:number)=>typeof x==='string'?x.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,max):'';
 /** Never send asset tag, site, serial, user or internal documents to the web search provider. */
 export function engineeringSearchQuery(manufacturer:string|null,model:string|null){
  const make=clean(manufacturer,120),type=clean(model,120);
  if(!make||!type)return null;
- return [make,type,'manufacturer official manual spare parts catalogue engineering drawing STEP CAD'].join(' ');
+ return [make,type,'manufacturer official manual spare parts catalogue engineering drawing product photograph STEP CAD'].join(' ');
 }
 export function safeSourceUrl(raw:unknown):URL|null{
  if(typeof raw!=='string'||raw.length>2048)return null;
@@ -38,7 +39,7 @@ export function normalizeSourceResults(raw:unknown,manufacturer:string|null,mode
   const snippet=clean(item.content,500);
   const text=[title,snippet,url.hostname,url.pathname].join(' ').toLowerCase();
   const ext=sourceExtension(url.pathname);
-  const kind=ext&&ext!=='pdf'?'cad':/\b(step|iges|cad|3d model)\b/i.test(text)?'cad':/\b(drawing|exploded|diagram|schematic)\b/i.test(text)?'drawing':ext==='pdf'||/\b(manual|catalogue|catalog|datasheet|instructions)\b/i.test(text)?'manual':'reference';
+  const kind=ext&&isImageSource(ext)?'image':ext&&ext!=='pdf'?'cad':/\b(step|iges|cad|3d model)\b/i.test(text)?'cad':/\b(drawing|exploded|diagram|schematic)\b/i.test(text)?'drawing':ext==='pdf'||/\b(manual|catalogue|catalog|datasheet|instructions)\b/i.test(text)?'manual':/\b(photo|photograph|product image)\b/i.test(text)?'image':'reference';
   result.push({title,url:url.href,host:url.hostname,snippet,published:clean(item.publish_date,40)||null,kind,identityMatch:terms.length===2&&terms.every(term=>text.includes(term))});
  }
  return result.sort((a,b)=>Number(b.identityMatch)-Number(a.identityMatch)).slice(0,12);
@@ -47,11 +48,18 @@ export function normalizeSourceResults(raw:unknown,manufacturer:string|null,mode
 export function validateSourceFilename(raw:unknown):{filename:string;format:SourceExtension}{
  if(typeof raw!=='string'||raw.length>160||! /^[A-Za-z0-9][A-Za-z0-9_. -]{0,159}$/.test(raw)||raw.includes('..'))throw Error('Use a safe original filename with a supported extension');
  const format=sourceExtension(raw);
- if(!format)throw Error('Only PDF, STEP, IGES, BREP or self-contained GLB engineering sources are supported');
+ if(!format)throw Error('Only PDF, STEP, IGES, BREP, self-contained GLB or PNG/JPEG/WebP engineering references are supported');
  return {filename:raw,format};
 }
 export function validateSourceBytes(bytes:Uint8Array,format:SourceExtension){
  if(bytes.length<20||bytes.length>MAX_SOURCE_BYTES)throw Error('Engineering source must be between 20 bytes and 25 MB');
+ if(isImageSource(format)){
+  const png=bytes[0]===137&&bytes[1]===80&&bytes[2]===78&&bytes[3]===71&&bytes[4]===13&&bytes[5]===10&&bytes[6]===26&&bytes[7]===10;
+  const jpeg=bytes[0]===255&&bytes[1]===216&&bytes[2]===255;
+  const webp=String.fromCharCode(...bytes.subarray(0,4))==='RIFF'&&String.fromCharCode(...bytes.subarray(8,12))==='WEBP';
+  if(bytes.length>10*1024*1024||!(format==='png'?png:format==='webp'?webp:jpeg))throw Error('Image bytes do not match the supported format or exceed 10 MB');
+  return;
+ }
  const head=new TextDecoder().decode(bytes.subarray(0,4096));
  if(format==='pdf'&& !head.startsWith('%PDF-'))throw Error('Not a PDF document');
  if((format==='step'||format==='stp')&&!head.trimStart().startsWith('ISO-10303-21;'))throw Error('Not a STEP source');

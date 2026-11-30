@@ -33,6 +33,12 @@ describe('engineering source discovery and safe acquisition',()=>{
   }
   expect(publicIPv4('1.1.1.1')).toBe(true);
  });
+ it('discovers actual returned image URLs separately from CAD and rejects mismatched image bytes',()=>{
+  const rows=normalizeSourceResults({search_result:[{title:'Pump photo',link:'https://www.skf.com/files/pump.png',content:'Reference'}]},null,null);
+  expect(rows[0].kind).toBe('image');expect(validatePublicSourceDownload(rows[0].url,'').format).toBe('png');
+  expect(()=>validateSourceBytes(Buffer.from('<html>not a real image</html>'),'png')).toThrow();
+  expect(()=>validateSourceFilename('diagram.svg')).toThrow();
+ });
  it('requires actual bounded engineering file bytes and documented authorization',()=>{
   expect(validateSourceFilename('Drawing A.STEP')).toEqual({filename:'Drawing A.STEP',format:'step'});
   for(const name of ['../x.step','x.exe','step','a..pdf','x.pdf.exe','x/y.pdf'])expect(()=>validateSourceFilename(name)).toThrow();

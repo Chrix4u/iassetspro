@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { api } from '@/lib/api';
+import type {AcquiredSource,EngineeringSources} from '@/lib/assets/engineering-source-discovery';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader,
@@ -55,6 +56,13 @@ export function PrivateCadUploader({
   const [nameplateSerial, setNameplateSerial] = useState('');
   const [saving, setSaving] = useState(false);
   const [showUpload, setShowUpload] = useState(false);
+  const [retainedGlbs,setRetainedGlbs]=useState<AcquiredSource[]>([]);
+  const [loadingRetained,setLoadingRetained]=useState(false);
+  useEffect(()=>{if(!showUpload||!canManage)return;let active=true;api.get<EngineeringSources>('/api/assets/'+encodeURIComponent(assetId)+'/engineering-sources').then(res=>{if(active)setRetainedGlbs(res.success?(res.data?.files||[]).filter(f=>f.format==='glb'):[]);}).catch(()=>{if(active)setRetainedGlbs([]);});return()=>{active=false;};},[showUpload,canManage,assetId]);
+  const selectRetained=async(id:string)=>{
+    const source=retainedGlbs.find(f=>f.id===id);if(!source||loadingRetained)return;setLoadingRetained(true);
+    try{const response=await api.getRaw('/api/assets/'+encodeURIComponent(assetId)+'/engineering-sources?file='+encodeURIComponent(id),{cache:'no-store',timeout:60000});if(!response.ok)throw Error('Retained source integrity check failed');const bytes=await response.arrayBuffer();if(bytes.byteLength!==source.size)throw Error('Retained source size mismatch');setFile(new File([bytes],source.filename,{type:'model/gltf-binary'}));setSourceManifest(null);setName(source.filename.replace(/\.glb$/i,''));setDrawingRevision(source.revision);setSourceNote(('Retained original '+source.id+'; SHA-256 '+source.sha256+'; '+source.authorization).slice(0,2000));toast.success('Retained source loaded. Confirm legal origin and actual identity before submitting for review.');}catch(e){toast.error(e instanceof Error?e.message:'Cannot load retained source');}finally{setLoadingRetained(false);}
+  };
   const [reviewNote, setReviewNote] = useState('');
   const [sourceReviewed, setSourceReviewed] = useState(false);
   const [geometryReviewed, setGeometryReviewed] = useState(false);
@@ -422,6 +430,7 @@ export function PrivateCadUploader({
             A single STL has no genuine assembly hierarchy or OEM part identity;
             its preview cannot substitute for a manufacturer-reviewed exploded CAD.
           </p>
+          {retainedGlbs.length>0&&<div className="sm:col-span-2 space-y-1"><Label className="text-xs text-slate-300">Use a retained original GLB</Label><Select disabled={loadingRetained||saving} value="" onValueChange={id=>void selectRetained(id)}><SelectTrigger><SelectValue placeholder={loadingRetained?'Verifying source…':'Choose protected original from source register'}/></SelectTrigger><SelectContent>{retainedGlbs.map(source=><SelectItem key={source.id} value={source.id}>{source.filename} · {source.revision}</SelectItem>)}</SelectContent></Select><p className="text-xs text-slate-400">No re-upload from disk required. Exact identity, licensing and independent review still apply.</p>{file&&<p className="text-xs text-slate-300">Selected: {file.name}</p>}</div>}
           <div className="space-y-1">
             <Label className="text-xs text-slate-300">Self-contained glTF binary (GLB · max 25 MB)</Label>
             <Input aria-label="Choose private CAD GLB file" type="file"

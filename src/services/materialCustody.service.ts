@@ -642,11 +642,14 @@ export async function createSparePartReturnWithCustody(input: CreateSparePartRet
       if (input.componentId && input.componentId !== installedPart.componentId) {
         throw new MaterialCustodyValidationError('Installed spare part belongs to a different component');
       }
-      if (input.itemId && installedPart.inventoryItemId && input.itemId !== installedPart.inventoryItemId) {
+      if (input.itemId && input.itemId !== installedPart.inventoryItemId) {
         throw new MaterialCustodyValidationError('Installed spare part references a different inventory item');
       }
       if (input.plantId && installedPart.component.asset?.plantId && input.plantId !== installedPart.component.asset.plantId) {
         throw new MaterialCustodyValidationError('Installed spare part belongs to a different plant');
+      }
+      if (installedPart.inventoryItem && input.plantId && installedPart.inventoryItem.plantId !== input.plantId) {
+        throw new MaterialCustodyValidationError('Installed spare inventory belongs to a different plant');
       }
       if (Math.abs(qty - installedPart.quantity) > EPSILON) {
         throw new MaterialCustodyValidationError(`Return quantity (${qty}) must match the removed installed quantity (${installedPart.quantity})`);
@@ -658,14 +661,14 @@ export async function createSparePartReturnWithCustody(input: CreateSparePartRet
       if (existingReturn) {
         throw new MaterialCustodyConflictError(`Installed spare part is already linked to return ${existingReturn.returnNumber}`);
       }
-      authoritativeItemId = installedPart.inventoryItemId || authoritativeItemId;
+      authoritativeItemId = installedPart.inventoryItemId || null;
       authoritativeComponentId = installedPart.componentId;
       authoritativeItemName = installedPart.partName;
       authoritativeSerialNumber = installedPart.serialNumber || authoritativeSerialNumber;
 
       if (installedPart.status === 'installed') {
         const removalClaim = await tx.installedSparePart.updateMany({
-          where: { id: input.installedSparePartId, status: 'installed' },
+          where: { id: input.installedSparePartId, status: 'installed', quantity: installedPart.quantity, componentId: installedPart.componentId, inventoryItemId: installedPart.inventoryItemId, updatedAt: installedPart.updatedAt },
           data: {
             status: 'removed',
             removedAt: now,
@@ -679,21 +682,26 @@ export async function createSparePartReturnWithCustody(input: CreateSparePartRet
     }
 
     if (input.materialRequestId) {
-      const material = await tx.repairMaterialRequest.findUnique({ where: { id: input.materialRequestId } });
+      const material = await tx.repairMaterialRequest.findUnique({ where: { id: input.materialRequestId }, include: materialInclude });
       if (!material) throw new MaterialCustodyNotFoundError('Linked material request not found');
+      assertMaterialPlantIntegrity(material);
+      if (input.plantId && material.workOrder.plantId !== input.plantId) {
+        throw new MaterialCustodyValidationError('Linked material request work order belongs to a different plant');
+      }
       if (material.workOrderId !== input.workOrderId) {
         throw new MaterialCustodyValidationError('Linked material request belongs to a different work order');
       }
       if (input.plantId && material.plantId && input.plantId !== material.plantId) {
         throw new MaterialCustodyValidationError('Linked material request belongs to a different plant');
       }
-      if (input.itemId && material.itemId && input.itemId !== material.itemId) {
+      if (input.itemId && input.itemId !== material.itemId) {
         throw new MaterialCustodyValidationError('Linked material request references a different inventory item');
       }
       if (input.componentId && material.componentRegistryId && input.componentId !== material.componentRegistryId) {
         throw new MaterialCustodyValidationError('Linked material request references a different component');
       }
-      authoritativeItemId = material.itemId || input.itemId || null;
+      authoritativeItemId = material.itemId || null;
+      authoritativeItemName = material.itemName;
       authoritativeComponentId = material.componentRegistryId || input.componentId || null;
 
       if (!['issued', 'partially_returned'].includes(material.status)) {
@@ -703,7 +711,7 @@ export async function createSparePartReturnWithCustody(input: CreateSparePartRet
       const consumed = material.consumedQty ?? 0;
       const wasted = material.wastedQty ?? 0;
       const returned = material.quantityReturned ?? 0;
-      const issued = material.quantityIssued || material.quantityApproved || 0;
+      const issued = positiveQuantity(material.quantityIssued, 'Actually issued material quantity');
 
       if (input.isConsumed) {
         const nextConsumed = consumed + qty;
@@ -715,6 +723,12 @@ export async function createSparePartReturnWithCustody(input: CreateSparePartRet
           where: {
             id: material.id,
             status: material.status,
+            workOrderId: material.workOrderId,
+            plantId: material.plantId,
+            itemId: material.itemId,
+            componentRegistryId: material.componentRegistryId,
+            quantityIssued: material.quantityIssued,
+            updatedAt: material.updatedAt,
             consumedQty: material.consumedQty,
             wastedQty: material.wastedQty,
             quantityReturned: material.quantityReturned,
@@ -742,6 +756,12 @@ export async function createSparePartReturnWithCustody(input: CreateSparePartRet
           where: {
             id: material.id,
             status: material.status,
+            workOrderId: material.workOrderId,
+            plantId: material.plantId,
+            itemId: material.itemId,
+            componentRegistryId: material.componentRegistryId,
+            quantityIssued: material.quantityIssued,
+            updatedAt: material.updatedAt,
             consumedQty: material.consumedQty,
             wastedQty: material.wastedQty,
             quantityReturned: material.quantityReturned,

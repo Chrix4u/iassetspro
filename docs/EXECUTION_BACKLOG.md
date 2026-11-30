@@ -127,3 +127,10 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [x] Implement audit-log paginated payload rendering, explicit all-plant admin-only aggregate report in a PostgreSQL read-only transaction, and isolated API/UI authorization and responsive evidence. No production query executed. User-authorized administrator must run report in application after deployment; findings require separate review.
 - [x] Improve creation-modal evidence and wait for production machine selector before capture. Fresh CI pending.
 - [ ] Actual owner workbook PRODUCTION SURVEY 2026.xlsx not recovered from available file sources; original workbook, authentic licensed CAD or approved scan, actual nameplate and independent field witness still required. Do not infer physical or workbook acceptance from synthetic data.
+
+### Name-first intelligent industrial discovery — 2026-11-30
+- [x] Owner direction: machine-name-only technical drafting supported; genuine files and physical signoff are optional enrichment for ordinary asset entry, required for corresponding authenticity claims.
+- [x] Integrate authorized public name search into draft generation via configured Z.ai structured results, shared quotas, no automatic provider switching, truthful fallback, retained candidates and identity suggestions. Remove fake timed progress and instructions to fabricate manufacturer/model/costs.
+- [ ] Exact-head CI, merge, immutable deploy and actual provider smoke test; Z.ai connectivity not verified and Gemini deferred.
+- [ ] Separate editable hierarchy preview before import, per-component evidence/variant resolution, authorized document/image acquisition and optional source-backed 2D/3D pipeline. Never label synthetic CAD authentic.
+- [ ] Original production workbook supplied in conversation; compare actual formulas privately without publishing customer data.

@@ -14,6 +14,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Progress } from '@/components/ui/progress';
+import type {NameResearch} from '@/lib/assets/name-first-research';
 import { ResponsiveDialog } from '@/components/shared/ResponsiveDialog';
 import { AsyncSearchableSelect } from '@/components/ui/searchable-select';
 import { FunctionalLocationPicker } from '@/components/assets/FunctionalLocationPicker';
@@ -49,6 +50,8 @@ interface GenerateResult {
     imageUrl?: string | null;
   };
   summary: GenerateSummary;
+  research?:NameResearch;
+  identityCandidates?:{manufacturer:string;model:string};
 }
 
 interface AIAssetGeneratorProps {
@@ -68,6 +71,7 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
   const [categoryId, setCategoryId] = useState('');
   const [functionalLocationId, setFunctionalLocationId] = useState('');
   const [acknowledgeUnverified, setAcknowledgeUnverified] = useState(false);
+  const [publicNameResearch,setPublicNameResearch]=useState(false);
   const [generating, setGenerating] = useState(false);
   const [progress, setProgress] = useState(0);
   const [progressLabel, setProgressLabel] = useState('');
@@ -89,6 +93,7 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
     setCategoryId('');
     setFunctionalLocationId('');
     setAcknowledgeUnverified(false);
+    setPublicNameResearch(false);
     setGenerating(false);
     setProgress(0);
     setProgressLabel('');
@@ -219,33 +224,12 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
     }
     setStep('generating');
     setGenerating(true);
-    setProgress(5);
-    setProgressLabel('Analyzing machine requirements...');
+    setProgress(0);
+    setProgressLabel(publicNameResearch?'Searching public engineering sources and preparing the draft…':'Preparing an engineering draft from the machine name…');
     setError('');
 
-    // Simulate progress updates
-    const progressSteps = [
-      { at: 8, label: 'AI is identifying sub-systems and components...' },
-      { at: 18, label: 'Generating Bill of Materials...' },
-      { at: 28, label: 'Creating component registry entries...' },
-      { at: 38, label: 'Adding spare parts to inventory...' },
-      { at: 48, label: 'Building preventive maintenance templates...' },
-      { at: 58, label: 'Setting up PM schedules...' },
-      { at: 68, label: 'Configuring digital twin...' },
-      { at: 78, label: 'Building detailed system diagram with all components...' },
-      { at: 88, label: 'Generating AI machine illustration...' },
-      { at: 95, label: 'Finalizing asset record...' },
-    ];
-
-    const timers = progressSteps.map(s =>
-      setTimeout(() => {
-        setProgress(s.at);
-        setProgressLabel(s.label);
-      }, s.at * 30)
-    );
-
     try {
-      const payload: any = { machineName: machineName.trim(), functionalLocationId, acknowledgeUnverified: true };
+      const payload: any = { machineName: machineName.trim(), functionalLocationId, acknowledgeUnverified: true, confirmPublicNameResearch:publicNameResearch };
       if (machineCode.trim()) payload.machineCode = machineCode.trim().toUpperCase();
       if (additionalContext.trim()) payload.additionalContext = additionalContext.trim();
       if (plantId) payload.plantId = plantId;
@@ -253,7 +237,6 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
 
       const res = await api.post('/api/assets/ai-generate', payload, { timeout: 300_000 }); // 5 min for LLM + image + DB
 
-      timers.forEach(clearTimeout);
 
       if (res.success && res.data) {
         setProgress(100);
@@ -268,7 +251,6 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
         setStep('input');
       }
     } catch (err: any) {
-      timers.forEach(clearTimeout);
       setError(err.message || 'An unexpected error occurred');
       toast.error('AI generation failed');
       setStep('input');
@@ -305,6 +287,7 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
               <Input
                 placeholder="e.g., CNC Lathe Machine, Rotary Screen Printing Machine, Air Compressor..."
                 value={machineName}
+                maxLength={180}
                 onChange={e => setMachineName(e.target.value)}
                 className="text-base h-11"
                 onKeyDown={e => e.key === 'Enter' && handleGenerate()}
@@ -339,6 +322,10 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
               )}
             </div>
 
+            <div className="flex items-start gap-2 rounded-md border bg-muted/30 p-3">
+              <Checkbox id="public-machine-research" checked={publicNameResearch} onCheckedChange={v=>setPublicNameResearch(v===true)} className="mt-0.5"/>
+              <label htmlFor="public-machine-research" className="text-sm cursor-pointer"><span className="font-medium">Research this public machine name automatically</span><span className="block text-xs text-muted-foreground mt-1">Send only the name/model above to the configured Z.ai search provider. Do not include confidential identifiers in the name. Search may use existing provider quota. If unavailable, an unverified draft can still be created.</span></label>
+            </div>
             {/* Additional context */}
             <div className="space-y-2">
               <Label className="text-sm font-medium">Additional Context (optional)</Label>
@@ -428,8 +415,8 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
                 { icon: ClipboardList, label: 'PM Templates & Schedules' },
                 { icon: Activity, label: 'Digital Twin' },
                 { icon: Box, label: 'Interactive System Diagram' },
-                { icon: Image, label: 'AI Machine Illustration' },
-                { icon: Zap, label: '3D Model (Free)' },
+                { icon: Image, label: 'Illustration options after registration' },
+                { icon: Zap, label: 'Optional 3D reference' },
               ].map(item => (
                 <Badge key={item.label} variant="secondary" className="text-[10px] gap-1 py-0.5">
                   <item.icon className="h-2.5 w-2.5" />
@@ -478,8 +465,8 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
           </div>
 
           <div className="w-full max-w-xs space-y-2">
-            <Progress value={progress} className="h-2" />
-            <p className="text-xs text-muted-foreground text-center">{progress}%</p>
+            <div className="h-2 overflow-hidden rounded-full bg-muted"><div className="h-full w-1/3 animate-pulse rounded-full bg-violet-600"/></div>
+            <p className="text-xs text-muted-foreground text-center">{progress===100?'Complete':'Waiting for server result'}</p>
           </div>
 
           <p className="text-xs text-muted-foreground max-w-xs text-center">
@@ -497,7 +484,7 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
                 <CheckCircle2 className="h-4.5 w-4.5 text-emerald-600 dark:text-emerald-400" />
               </div>
               <div>
-                <h2 className="text-lg font-semibold leading-none tracking-tight">Asset Created Successfully!</h2>
+                <h2 className="text-lg font-semibold leading-none tracking-tight">Engineering Draft Created</h2>
                 <p className="text-sm text-muted-foreground">AI generated {totalItems} records for this asset</p>
               </div>
             </div>
@@ -549,6 +536,13 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
                 </CardContent>
               </Card>
 
+              {result.research&&<Card><CardContent className="p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold">Machine identity & public sources</h3><Badge variant="outline">{result.research.status.replaceAll('-',' ')}</Badge></div>
+                <p className="text-xs text-muted-foreground">{result.research.note}</p>
+                <div className="grid sm:grid-cols-2 gap-2 text-sm"><div>Manufacturer candidate: <strong>{result.identityCandidates?.manufacturer||'Unknown'}</strong></div><div>Model candidate: <strong>{result.identityCandidates?.model||'Unknown'}</strong></div></div>
+                <p className="text-xs text-muted-foreground">Candidates are not confirmed nameplate values. This is not an OEM-certified hierarchy.</p>
+                {result.research.candidates.map(source=><div key={source.url} className="border rounded-md p-2 min-w-0"><a href={source.url} target="_blank" rel="noopener noreferrer" className="text-sm font-medium text-primary underline break-words">{source.title}</a><p className="text-xs text-muted-foreground break-words">{source.host} · {source.kind}</p><p className="text-xs mt-1 break-words">{source.snippet}</p></div>)}
+              </CardContent></Card>}
               {/* Summary grid */}
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {[

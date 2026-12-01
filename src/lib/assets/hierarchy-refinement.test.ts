@@ -8,7 +8,7 @@ const parse=(nodes:unknown[])=>parseHierarchyAdditions(JSON.stringify({nodes}),r
 describe('additive AI hierarchy refinement',()=>{
  it('preserves exact existing references and deterministic revision',()=>{expect(refs[1]).toMatchObject({ref:'E2',parentRef:'E1',code:'B'});expect(hierarchyRevision(asset,rows)).toEqual(hierarchyRevision(asset,[...rows].reverse()));expect(hierarchyRevision(asset,rows)).not.toEqual(hierarchyRevision(asset,[{...rows[0],name:'Changed'},rows[1]]));});
  it('accepts ordered nested additions and empty proposals',()=>{expect(parse([node(),node('N2','N1','Seal')])).toHaveLength(2);expect(parse([])).toEqual([]);});
- it.each([[node('N1','E1',' motor ')],[node('N1','E999')],[node('N1','N2'),node('N2','N1')],[node(),node()],[{...node(),id:'forged'}],[{...node(),operation:'delete'}]])('rejects invalid or duplicate model additions',(bad)=>expect(()=>parse(bad)).toThrow());
+ it('rejects invalid or duplicate model additions',()=>{for(const bad of [[node('N1','E1',' motor ')],[node('N1','E999')],[node('N1','N2'),node('N2','N1')],[node(),node()],[{...node(),id:'forged'}],[{...node(),operation:'delete'}]])expect(()=>parse(bad)).toThrow();});
  it('requires selection closure and rejects fabricated IDs',()=>{const nodes=parse([node(),node('N2','N1','Seal')]);expect(()=>reviewedAdditions(nodes,['N2'])).toThrow();expect(()=>reviewedAdditions(nodes,['N3'])).toThrow();expect(reviewedAdditions(nodes,['N2','N1'])).toEqual(nodes);});
  it('generates stable distinct internal codes independent of AI output',()=>{expect(refinementCode('preview','N1')).not.toEqual(refinementCode('preview','N2'));});
 });

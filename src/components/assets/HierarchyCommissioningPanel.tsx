@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
 import { api } from '@/lib/api';
 import { MachineVisualExplorer } from '@/components/digital-twin/MachineVisualExplorer';
+import {HierarchyRefinementPanel} from '@/components/assets/HierarchyRefinementPanel';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -109,6 +110,7 @@ export function HierarchyCommissioningPanel({
         </CardContent>
       </Card>
 
+      <HierarchyRefinementPanel key={assetId} assetId={assetId} onComplete={handleCommissioningComplete}/>
       <HierarchyCommissioningForm
         assetId={assetId}
         existingComponents={existingComponents}

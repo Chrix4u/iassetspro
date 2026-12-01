@@ -89,7 +89,7 @@ export function InventoryPage() {
     stockSummary: { totalQuantity: number; totalMinLevels: number; totalMaxCapacity: number };
   } | null>(null);
 
-  const emptyForm = { itemCode: '', name: '', description: '', category: 'spare_part', unitOfMeasure: 'each', currentStock: '', minStockLevel: '', maxStockLevel: '', reorderQuantity: '', unitCost: '', supplier: '', location: '', binLocation: '', plantId: '' };
+  const emptyForm = { itemCode: '', name: '', description: '', category: 'spare_part', unitOfMeasure: 'each', currentStock: '', minStockLevel: '', maxStockLevel: '', reorderQuantity: '', unitCost: '', supplier: '', location: '', locationId: '', binLocation: '', plantId: '' };
   const [form, setForm] = useState(emptyForm);
 
   const loadData = useCallback(() => {
@@ -123,12 +123,15 @@ export function InventoryPage() {
   }, [items]);
 
   const openCreate = () => { setEditId(null); setForm(emptyForm); setDialogOpen(true); };
-  const openEdit = (i: any) => { setEditId(i.id); setForm({ itemCode: i.itemCode, name: i.name, description: i.description || '', category: i.category || 'spare_part', unitOfMeasure: i.unitOfMeasure || 'each', currentStock: i.currentStock?.toString() || '', minStockLevel: i.minStockLevel?.toString() || '', maxStockLevel: i.maxStockLevel?.toString() || '', reorderQuantity: i.reorderQuantity?.toString() || '', unitCost: i.unitCost?.toString() || '', supplier: i.supplier || '', location: i.location || '', binLocation: i.binLocation || '', plantId: i.plantId || '' }); setDialogOpen(true); };
+  const openEdit = (i: any) => { setEditId(i.id); setForm({ itemCode: i.itemCode, name: i.name, description: i.description || '', category: i.category || 'spare_part', unitOfMeasure: i.unitOfMeasure || 'each', currentStock: i.currentStock?.toString() || '', minStockLevel: i.minStockLevel?.toString() || '', maxStockLevel: i.maxStockLevel?.toString() || '', reorderQuantity: i.reorderQuantity?.toString() || '', unitCost: i.unitCost?.toString() || '', supplier: i.supplier || '', location: i.location || '', locationId: i.locationId || '', binLocation: i.binLocation || '', plantId: i.plantId || '' }); setDialogOpen(true); };
 
   const handleSave = async () => {
     if (!form.name || !form.itemCode) { toast.error('Name and item code required'); return; }
+    const existing = items.find(i=>i.id===editId);
+    const binding = !!(editId && existing && !existing.locationId && form.locationId);
+    if(binding&&!await showConfirm({title:'Confirm physical stock location',description:'Confirm the entire recorded balance is physically in the selected registered location. This does not move or adjust stock.',confirmLabel:'Confirm location'}))return;
     setSaving(true);
-    const payload: any = { ...form, currentStock: form.currentStock ? parseFloat(form.currentStock) : 0, minStockLevel: form.minStockLevel ? parseFloat(form.minStockLevel) : 0, maxStockLevel: form.maxStockLevel ? parseFloat(form.maxStockLevel) : undefined, reorderQuantity: form.reorderQuantity ? parseFloat(form.reorderQuantity) : undefined, unitCost: form.unitCost ? parseFloat(form.unitCost) : undefined };
+    const payload: any = { ...form, locationId: form.locationId || null, confirmLocation: binding, currentStock: form.currentStock ? parseFloat(form.currentStock) : 0, minStockLevel: form.minStockLevel ? parseFloat(form.minStockLevel) : 0, maxStockLevel: form.maxStockLevel ? parseFloat(form.maxStockLevel) : undefined, reorderQuantity: form.reorderQuantity ? parseFloat(form.reorderQuantity) : undefined, unitCost: form.unitCost ? parseFloat(form.unitCost) : undefined };
     const res = editId ? await api.put(`/api/inventory/${editId}`, payload) : await api.post('/api/inventory', payload);
     if (res.success) { toast.success(editId ? 'Item updated' : 'Item created'); setDialogOpen(false); loadData(); } else { toast.error(res.error || 'Failed'); }
     setSaving(false);
@@ -377,7 +380,7 @@ export function InventoryPage() {
                 <AsyncSearchableSelect
                   value={form.plantId}
                   disabled={!!editId}
-                  onValueChange={(val) => setForm(f => ({ ...f, plantId: val }))}
+                  onValueChange={(val) => setForm(f => ({ ...f, plantId: val, locationId: '' }))}
                   fetchOptions={async () => {
                     const res = await api.get('/api/plants');
                     if (res.success && res.data) {
@@ -421,22 +424,25 @@ export function InventoryPage() {
               </div>
             </div>
             <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5"><Label>Location</Label>
+              <div className="space-y-1.5"><Label>Registered location</Label>
                 <AsyncSearchableSelect
-                  value={form.location}
-                  onValueChange={(val) => setForm(f => ({ ...f, location: val }))}
+                  value={form.locationId}
+                  disabled={!form.plantId || !!items.find(i=>i.id===editId)?.locationId}
+                  onValueChange={(val) => setForm(f => ({ ...f, locationId: val }))}
                   fetchOptions={async () => {
                     const res = await api.get('/api/inventory/locations');
                     if (res.success && res.data) {
-                      return (Array.isArray(res.data) ? res.data : []).map((l: any) => ({
+                      return (Array.isArray(res.data) ? res.data : []).filter((l:any)=>l.plantId===form.plantId&&l.isActive).map((l: any) => ({
                         value: l.id,
                         label: l.name + (l.code ? ` (${l.code})` : ''),
                       }));
                     }
                     return [];
                   }}
-                  placeholder="Select location..."
+                  deps={[form.plantId]}
+                  placeholder="Select verified location..."
                 />
+                {editId && !form.locationId && form.location && <p className="text-xs text-muted-foreground">Legacy label: {form.location}. Confirm physical location before binding.</p>}
               </div>
               <div className="space-y-1.5"><Label>Bin Location</Label><Input value={form.binLocation} onChange={e => setForm(f => ({ ...f, binLocation: e.target.value }))} /></div>
             </div>
@@ -768,18 +774,21 @@ export function InventoryLocationsPage() {
   const [creating, setCreating] = useState(false);
   const [locations, setLocations] = useState<any[]>([]);
   const [kpis, setKpis] = useState<any>({});
-  const [form, setForm] = useState({ code: '', name: '', type: '', zone: '', capacity: '', address: '' });
+  const [assigning, setAssigning] = useState<any | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const emptyForm={code:'',name:'',type:'warehouse',address:'',plantId:''};
+  const [form, setForm] = useState(emptyForm);
 
-  const locationTypes = ['warehouse', 'staging', 'production', 'picking', 'receiving'];
+  const locationTypes = ['warehouse','storeroom','tool_crib','site','staging','production','picking','receiving'];
 
   const fetchLocations = useCallback(async () => {
     try {
       const res = await api.get<any>('/api/inventory/locations');
       if (res.success) {
         setLocations(res.data || []);
-        setKpis(res.kpis || {});
-      }
-    } catch {} finally { setLoading(false); }
+        setKpis(res.kpis || {});setLoadError(null);
+      } else {setLocations([]);setKpis({});setLoadError(res.error||'Could not load locations');}
+    } catch {setLocations([]);setKpis({});setLoadError('Could not load locations');} finally { setLoading(false); }
   }, []);
 
   useEffect(() => { fetchLocations(); }, [fetchLocations]);
@@ -799,11 +808,12 @@ export function InventoryLocationsPage() {
   ];
 
   const handleCreate = async () => {
-    if (!form.code || !form.name || !form.type) { toast.error('Please fill in all required fields'); return; }
+    if (!form.code || !form.name || !form.type || !form.plantId) { toast.error('Select a plant and fill required fields'); return; }
+    if(assigning&&!await showConfirm({title:'Confirm physical plant ownership',description:'Confirm this storage location belongs to the selected plant. Existing stock is not moved or adjusted.',confirmLabel:'Confirm ownership'}))return;
     setCreating(true);
     try {
-      const res = await api.post('/api/inventory/locations', { name: form.name, code: form.code, type: form.type, address: form.address || null });
-      if (res.success) { toast.success(`Location ${form.code} created successfully`); setCreateOpen(false); setForm({ code: '', name: '', type: '', zone: '', capacity: '', address: '' }); fetchLocations(); }
+      const res = assigning?await api.put('/api/inventory/locations/'+assigning.id,{plantId:form.plantId,confirmOwnership:true}):await api.post('/api/inventory/locations',form);
+      if (res.success) { toast.success(assigning?'Plant ownership confirmed':`Location ${form.code} created successfully`); setCreateOpen(false);setAssigning(null);setForm(emptyForm);fetchLocations(); }
       else toast.error(res.error || 'Failed to create location');
     } catch { toast.error('Failed to create location'); } finally { setCreating(false); }
   };
@@ -815,8 +825,10 @@ export function InventoryLocationsPage() {
           <h1 className="text-2xl font-bold tracking-tight">Inventory Locations</h1>
           <p className="text-muted-foreground mt-1">Manage warehouse locations, bins, and storage areas</p>
         </div>
-        {(hasPermission('inventory.create') || isAdmin()) && <Button onClick={() => setCreateOpen(true)} className="bg-emerald-600 hover:bg-emerald-700 text-white"><Plus className="h-4 w-4 mr-2" />Add Location</Button>}
+        {(hasPermission('inventory_locations.create') || isAdmin()) && <Button onClick={() => {setAssigning(null);setForm(emptyForm);setCreateOpen(true);}} className="bg-emerald-600 hover:bg-emerald-700 text-white"><Plus className="h-4 w-4 mr-2" />Add Location</Button>}
       </div>
+      {loadError&&<div role="alert" className="text-sm text-destructive">{loadError} <Button variant="link" onClick={fetchLocations}>Retry</Button></div>}
+      {kpis.unassigned>0&&<div className="rounded-lg border bg-muted/30 p-3 text-sm">{kpis.unassigned} legacy location(s) need confirmed plant ownership. Verify physically before assigning; existing balances will not change.</div>}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {kpiCards.map(k => { const I = k.icon; return (
           <Card key={k.label} className="bg-card text-card-foreground border border-border/60 shadow-sm rounded-xl"><CardContent className="p-5"><div className="flex items-center gap-4"><div className={`h-11 w-11 rounded-xl ${k.color} flex items-center justify-center`}><I className="h-5 w-5" /></div><div><p className="text-2xl font-bold">{k.value}</p><p className="text-xs text-muted-foreground">{k.label}</p></div></div></CardContent></Card>
@@ -829,13 +841,14 @@ export function InventoryLocationsPage() {
       </div>
       <Card className="border-0 shadow-sm">
         <div className="overflow-x-auto rounded border">
-          <Table><TableHeader><TableRow><TableHead>Code</TableHead><TableHead>Name</TableHead><TableHead className="hidden sm:table-cell">Type</TableHead><TableHead className="hidden md:table-cell">Address</TableHead><TableHead>Status</TableHead><TableHead className="hidden lg:table-cell text-right">Items</TableHead></TableRow></TableHeader><TableBody>
-            {loading ? (<TableRow><TableCell colSpan={6} className="h-48 text-center"><Loader2 className="h-6 w-6 animate-spin mx-auto" /></TableCell></TableRow>) : filtered.length === 0 ? (
-              <TableRow><TableCell colSpan={6} className="h-48"><EmptyState icon={MapPin} title="No locations found" description="Try adjusting your search or filters." /></TableCell></TableRow>
+          <Table><TableHeader><TableRow><TableHead>Code</TableHead><TableHead>Name</TableHead><TableHead>Plant ownership</TableHead><TableHead className="hidden sm:table-cell">Type</TableHead><TableHead className="hidden md:table-cell">Address</TableHead><TableHead>Status</TableHead><TableHead className="hidden lg:table-cell text-right">Items</TableHead></TableRow></TableHeader><TableBody>
+            {loading ? (<TableRow><TableCell colSpan={7} className="h-48 text-center"><Loader2 className="h-6 w-6 animate-spin mx-auto" /></TableCell></TableRow>) : filtered.length === 0 ? (
+              <TableRow><TableCell colSpan={7} className="h-48"><EmptyState icon={MapPin} title="No locations found" description="Try adjusting your search or filters." /></TableCell></TableRow>
             ) : filtered.map((l: any) => (
               <TableRow key={l.id} className="hover:bg-muted/30">
                 <TableCell className="font-mono text-sm font-medium">{l.code}</TableCell>
                 <TableCell className="font-medium">{l.name}</TableCell>
+                <TableCell>{l.plant?.name||<div className="flex flex-wrap items-center gap-1"><Badge variant="outline">Needs review</Badge>{(hasPermission('inventory_locations.update')||isAdmin())&&<Button size="sm" variant="outline" onClick={()=>{setAssigning(l);setForm({code:l.code,name:l.name,type:l.type,address:l.address||'',plantId:''});setCreateOpen(true);}}>Confirm plant</Button>}</div>}</TableCell>
                 <TableCell className="hidden sm:table-cell"><Badge variant="outline" className="capitalize">{(l.type || '').replace('_', ' ')}</Badge></TableCell>
                 <TableCell className="hidden md:table-cell text-muted-foreground">{l.address || '-'}</TableCell>
                 <TableCell><Badge variant="outline" className={l.isActive ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200'}>{l.isActive ? 'ACTIVE' : 'INACTIVE'}</Badge></TableCell>
@@ -847,22 +860,19 @@ export function InventoryLocationsPage() {
       </Card>
       <ResponsiveDialog open={createOpen} onOpenChange={setCreateOpen}>
         
-          <div className="space-y-1.5 mb-4"><h2 className="text-lg font-semibold leading-none tracking-tight">Add New Location</h2><p className="text-sm text-muted-foreground">Create a new storage location in the warehouse.</p></div>
+          <div className="space-y-1.5 mb-4"><h2 className="text-lg font-semibold leading-none tracking-tight">{assigning?'Confirm location plant':'Add New Location'}</h2><p className="text-sm text-muted-foreground">{assigning?'Review the existing physical location before confirming ownership.':'Register a storage location under its owning plant.'}</p></div>
           <div className="grid gap-4 py-2">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2"><Label>Code *</Label><Input placeholder="WH-A1" value={form.code} onChange={e => setForm({ ...form, code: e.target.value })} /></div>
-              <div className="space-y-2"><Label>Name *</Label><Input placeholder="Warehouse A - Zone 1" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-2"><Label>Code *</Label><Input disabled={!!assigning} placeholder="WH-A1" value={form.code} onChange={e=>setForm({...form,code:e.target.value})}/></div>
+              <div className="space-y-2"><Label>Name *</Label><Input disabled={!!assigning} placeholder="Warehouse A" value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/></div>
             </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2"><Label>Type *</Label><Select value={form.type} onValueChange={v => setForm({ ...form, type: v })}><SelectTrigger><SelectValue placeholder="Select type" /></SelectTrigger><SelectContent>{locationTypes.map(t => <SelectItem key={t} value={t}>{t.charAt(0).toUpperCase() + t.slice(1)}</SelectItem>)}</SelectContent></Select></div>
-              <div className="space-y-2"><Label>Zone</Label><Input placeholder="Zone A" value={form.zone} onChange={e => setForm({ ...form, zone: e.target.value })} /></div>
-            </div>
-            <div className="space-y-2"><Label>Capacity</Label><Input type="number" placeholder="500" value={form.capacity} onChange={e => setForm({ ...form, capacity: e.target.value })} /></div>
-            <div className="space-y-2"><Label>Address</Label><Input placeholder="Building A, Floor 1" value={form.address} onChange={e => setForm({ ...form, address: e.target.value })} /></div>
+            <div className="space-y-2"><Label>Owning plant *</Label><AsyncSearchableSelect value={form.plantId} onValueChange={v=>setForm({...form,plantId:v})} fetchOptions={async()=>{const res=await api.get('/api/plants');return (res.success&&Array.isArray(res.data)?res.data:[]).map((p:any)=>({value:p.id,label:p.name}));}} placeholder="Select plant..."/></div>
+            <div className="space-y-2"><Label>Type *</Label><Select disabled={!!assigning} value={form.type} onValueChange={v=>setForm({...form,type:v})}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent>{locationTypes.map(t=><SelectItem key={t} value={t}>{t.replaceAll('_',' ')}</SelectItem>)}</SelectContent></Select></div>
+            <div className="space-y-2"><Label>Address</Label><Input disabled={!!assigning} value={form.address} onChange={e=>setForm({...form,address:e.target.value})}/></div>
           </div>
           <div className="flex flex-col-reverse gap-2 mt-4 sm:flex-row sm:justify-end">
             <Button variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>
-            <Button onClick={handleCreate} className="bg-emerald-600 hover:bg-emerald-700 text-white">Create Location</Button>
+            <Button onClick={handleCreate} disabled={creating} className="bg-emerald-600 hover:bg-emerald-700 text-white">{creating?'Saving...':assigning?'Confirm ownership':'Create Location'}</Button>
           </div>
         
       </ResponsiveDialog>
@@ -1306,7 +1316,7 @@ export function InventoryTransfersPage() {
         <div><h1 className="text-2xl font-bold tracking-tight">Inventory Transfers</h1><p className="text-muted-foreground mt-1">Relocate the entire stock of an item between verified locations</p></div>
         {(hasPermission('inventory_transfers.create') || isAdmin()) && <Button onClick={() => setCreateOpen(true)} className="bg-emerald-600 hover:bg-emerald-700 text-white"><Plus className="h-4 w-4 mr-2" />New Transfer</Button>}
       </div>
-      <div className="rounded-lg border bg-muted/30 p-3 text-sm">Only whole-stock relocation is supported. Both locations must have unambiguous same-plant inventory assignments. Partial or cross-plant transfers require a location balance ledger.</div>
+      <div className="rounded-lg border bg-muted/30 p-3 text-sm">Only whole-stock relocation is supported. Both locations must have confirmed ownership by the same plant. Partial or cross-plant transfers require a location balance ledger.</div>
       {loadError && <div role="alert" className="text-sm text-destructive">{loadError} <Button variant="link" onClick={fetchTransfers}>Retry</Button></div>}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {kpiCards.map(k => { const I = k.icon; return (
@@ -1349,7 +1359,7 @@ export function InventoryTransfersPage() {
               <SearchableSelect
                 value={form.item}
                 onValueChange={v=>{const item=inventoryItems.find(i=>i.id===v);setForm(prev=>({...prev,item:v,quantity:item?String(item.currentStock):'',fromLocation:item?.locationId||'',toLocation:''}));}}
-                options={inventoryItems.filter(i=>i.isActive!==false&&i.locationId&&i.currentStock>0).map(i=>({value:i.id,label:`${i.name} (${i.itemCode})`}))}
+                options={inventoryItems.filter(i=>i.isActive!==false&&i.locationId&&i.currentStock>0&&locations.some(l=>l.id===i.locationId&&l.isActive&&l.plantId===i.plantId)).map(i=>({value:i.id,label:`${i.name} (${i.itemCode})`}))}
                 placeholder="Select item with registered location..."
               />
             </div>
@@ -1364,14 +1374,14 @@ export function InventoryTransfersPage() {
                 fetchOptions={async () => {
                   const res = await api.get('/api/inventory/locations?limit=999');
                   if (res.success && res.data) {
-                    return (Array.isArray(res.data) ? res.data : []).filter((l: any) => l.isActive !== false && l.id !== form.fromLocation).map((l: any) => ({
+                    return (Array.isArray(res.data) ? res.data : []).filter((l: any) => l.isActive !== false && l.id !== form.fromLocation && l.plantId === inventoryItems.find(i=>i.id===form.item)?.plantId).map((l: any) => ({
                       value: l.id,
                       label: `${l.name} (${l.code})`,
                     }));
                   }
                   return [];
                 }}
-                deps={[form.fromLocation]}
+                deps={[form.fromLocation,form.item]}
                 placeholder="Select location..."
                 searchPlaceholder="Search locations..."
               />

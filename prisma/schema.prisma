@@ -397,6 +397,7 @@ model Plant {
   assets                    Asset[]
   functionalLocations       FunctionalLocation[]
   inventoryItems            InventoryItem[]
+  inventoryLocations        InventoryLocation[]
   pmTasks                   PmTask[]
   pmTemplates               PmTemplate[]
   models                    ModelLibrary[]             @relation("ModelPlant")
@@ -1673,16 +1674,19 @@ model InventoryLocation {
   code        String   @unique
   type        String   @default("warehouse") // warehouse, storeroom, tool_crib, site, staging, production, picking, receiving
   address     String?
+  plantId     String?
   isActive    Boolean  @default(true)
   createdById String
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
   createdBy     User                @relation("InvLocationCreatedBy", fields: [createdById], references: [id])
+  plant         Plant?              @relation(fields: [plantId], references: [id], onDelete: Restrict)
   items         InventoryItem[]
   transfersFrom InventoryTransfer[] @relation("InvTransferFrom")
   transfersTo   InventoryTransfer[] @relation("InvTransferTo")
 
+  @@index([plantId, isActive])
   @@map("inventory_locations")
 }
 

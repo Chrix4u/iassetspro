@@ -1,86 +1,53 @@
 import { NextRequest, NextResponse } from 'next/server';
+import type { Prisma } from '@prisma/client';
 import { db } from '@/lib/db';
 import { getSession, hasPermission, isAdmin } from '@/lib/auth';
+import { getPlantScope } from '@/lib/plant-scope';
+import { canWriteInventoryPlant } from '@/lib/inventory-plant-ownership';
+import { canReadInventoryLocations, inventoryLocationWhere, validateLocationOwner, parseLocationFields } from '@/lib/inventory-location-ownership';
+import { reject, relocationError } from '@/lib/inventory-relocation';
 
-export async function GET(request: NextRequest) {
-  try {
-    const session = getSession(request);
-    if (!session) return NextResponse.json({ success: false, error: 'Not authenticated' }, { status: 401 });
-
-    const { searchParams } = new URL(request.url);
-    const search = searchParams.get('search');
-    const type = searchParams.get('type');
-    const status = searchParams.get('status');
-
-    const where: Record<string, unknown> = {};
-    if (type) where.type = type;
-    if (status === 'active') where.isActive = true;
-    if (status === 'inactive') where.isActive = false;
-    if (search) {
-      where.OR = [
-        { name: { contains: search } },
-        { code: { contains: search } },
-        { address: { contains: search } },
-      ];
-    }
-
-    const [locations, total, activeCount] = await Promise.all([
-      db.inventoryLocation.findMany({
-        where: Object.keys(where).length > 0 ? where : undefined,
-        include: {
-          createdBy: { select: { id: true, fullName: true } },
-          _count: { select: { items: true } },
-        },
-        orderBy: { createdAt: 'desc' },
-      }),
-      db.inventoryLocation.count(),
-      db.inventoryLocation.count({ where: { isActive: true } }),
+const includeLocation={plant:{select:{id:true,name:true,code:true}},createdBy:{select:{id:true,fullName:true}},_count:{select:{items:true}}} as const;
+const failure=(error:unknown)=>{const {status,message}=relocationError(error);return NextResponse.json({success:false,error:status===500?'Could not process inventory location':message},{status});};
+export async function GET(request:NextRequest){
+  try{
+    const session=getSession(request);
+    if(!session)return NextResponse.json({success:false,error:'Not authenticated'},{status:401});
+    if(!canReadInventoryLocations(session))return NextResponse.json({success:false,error:'Insufficient permissions'},{status:403});
+    const scope=await getPlantScope(request,session);
+    if(scope.denyAccess)return NextResponse.json({success:false,error:'Access denied'},{status:403});
+    const scoped=inventoryLocationWhere(scope),search=request.nextUrl.searchParams.get('search'),type=request.nextUrl.searchParams.get('type'),status=request.nextUrl.searchParams.get('status');
+    const filter:Prisma.InventoryLocationWhereInput={};
+    if(type)filter.type=type;
+    if(status==='active'||status==='inactive')filter.isActive=status==='active';
+    if(search)filter.OR=[{name:{contains:search}},{code:{contains:search}},{address:{contains:search}}];
+    const authorizedIds=scope.isScoped&&scope.plantId?[scope.plantId]:scope.accessiblePlantIds;
+    const include=scope.isSystemWide?includeLocation:{...includeLocation,_count:{select:{items:{where:{plantId:{in:authorizedIds}}}}}};
+    const [data,total,active,unassigned]=await Promise.all([
+      db.inventoryLocation.findMany({where:{AND:[scoped,filter]},include,orderBy:{createdAt:'desc'}}),
+      db.inventoryLocation.count({where:scoped}),
+      db.inventoryLocation.count({where:{AND:[scoped,{isActive:true}]}}),
+      db.inventoryLocation.count({where:{AND:[scoped,{plantId:null}]}}),
     ]);
-
-    return NextResponse.json({
-      success: true,
-      data: locations,
-      kpis: { total, active: activeCount, inactive: total - activeCount },
-    });
-  } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Failed to load locations';
-    return NextResponse.json({ success: false, error: message }, { status: 500 });
-  }
+    return NextResponse.json({success:true,data,kpis:{total,active,inactive:total-active,unassigned}});
+  }catch(error){return failure(error);}
 }
-
-export async function POST(request: NextRequest) {
-  try {
-    const session = getSession(request);
-    if (!session) return NextResponse.json({ success: false, error: 'Not authenticated' }, { status: 401 });
-    if (!hasPermission(session, 'inventory_locations.create') && !isAdmin(session)) {
-      return NextResponse.json({ success: false, error: 'Insufficient permissions' }, { status: 403 });
-    }
-
-    const body = await request.json();
-    const { name, code, type, address } = body;
-
-    if (!name || !code) {
-      return NextResponse.json({ success: false, error: 'Name and code are required' }, { status: 400 });
-    }
-
-    const location = await db.inventoryLocation.create({
-      data: {
-        name,
-        code,
-        type: type || 'warehouse',
-        address: address || null,
-        createdById: session.userId,
-      },
-      include: { createdBy: { select: { id: true, fullName: true } } },
-    });
-
-    await db.auditLog.create({
-      data: { userId: session.userId, action: 'create', entityType: 'inventory_location', entityId: location.id, newValues: JSON.stringify({ code, name }) },
-    });
-
-    return NextResponse.json({ success: true, data: location }, { status: 201 });
-  } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Failed to create location';
-    return NextResponse.json({ success: false, error: message }, { status: 500 });
-  }
+export async function POST(request:NextRequest){
+  try{
+    const session=getSession(request);
+    if(!session)return NextResponse.json({success:false,error:'Not authenticated'},{status:401});
+    if(!isAdmin(session)&&!hasPermission(session,'inventory_locations.create'))return NextResponse.json({success:false,error:'Insufficient permissions'},{status:403});
+    const scope=await getPlantScope(request,session),body=await request.json().catch(()=>null);
+    if(!body||typeof body!=='object'||typeof body.plantId!=='string'||!body.plantId.trim())return reject(400,'Plant is required');
+    const plantId=body.plantId;
+    if(!(await canWriteInventoryPlant(scope,session,plantId)))return reject(403,'Plant write access required');
+    const fields=parseLocationFields(body,true);
+    const location=await db.$transaction(async tx=>{
+      await validateLocationOwner(tx,plantId);
+      const result=await tx.inventoryLocation.create({data:{name:fields.name as string,code:fields.code as string,type:fields.type as string,address:typeof fields.address==='string'?fields.address:null,plantId,createdById:session.userId},include:includeLocation});
+      await tx.auditLog.create({data:{userId:session.userId,plantId,action:'create',entityType:'inventory_location',entityId:result.id,newValues:JSON.stringify({code:result.code,name:result.name,plantId})}});
+      return result;
+    },{isolationLevel:'Serializable'});
+    return NextResponse.json({success:true,data:location},{status:201});
+  }catch(error){return failure(error);}
 }

@@ -1,0 +1,21 @@
+.shell { container-type: inline-size; min-width:0; }
+.workspace { display:grid; grid-template-columns:minmax(0,1fr); gap:.75rem; min-width:0; }
+.hierarchy,.details,.center { min-width:0; }
+.workspace[data-panel="canvas"] > .hierarchy,.workspace[data-panel="canvas"] > .details,
+.workspace[data-panel="hierarchy"] > .center,.workspace[data-panel="hierarchy"] > .details,
+.workspace[data-panel="details"] > .center,.workspace[data-panel="details"] > .hierarchy { display:none; }
+.workspace > .hierarchy { max-height:min(72dvh,760px); }
+.workspace > .details { max-height:min(72dvh,760px); overflow-y:auto; overscroll-behavior:contain; }
+.expandButton { display:none!important; }
+.canvas { height:clamp(380px,58dvh,720px); min-height:380px; flex-shrink:0; }
+@container (min-width:1080px) {
+ .compactNavigation { display:none!important; }
+ .expandButton { display:inline-flex!important; }
+ .workspace:not([data-expanded="true"]) { grid-template-columns:minmax(190px,.8fr) minmax(0,2.6fr) minmax(225px,1fr); height:clamp(620px,78dvh,1000px); align-items:stretch; }
+ .workspace:not([data-expanded="true"]) > .hierarchy { display:flex; max-height:none; min-height:0; }
+ .workspace:not([data-expanded="true"]) > .details,.workspace:not([data-expanded="true"]) > .center { display:block; max-height:none; min-height:0; overflow-y:auto; overscroll-behavior:contain; }
+ .workspace[data-expanded="true"] > .center { display:flex; }
+ .workspace[data-expanded="true"] > .hierarchy,.workspace[data-expanded="true"] > .details { display:none; }
+ .workspace[data-selection="true"]:not([data-expanded="true"]) { height:clamp(580px,72dvh,760px); }
+ .workspace[data-expanded="true"] .canvas { height:clamp(440px,68dvh,850px); }
+}

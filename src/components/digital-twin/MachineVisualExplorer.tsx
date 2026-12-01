@@ -31,6 +31,7 @@ import type { ImportedAnatomyMesh } from './anatomyBindings';
 import { suggestAnatomyMappings } from './anatomyMappingSuggestions';
 import { wrapSchematicLabel } from '@/lib/machine-schematic-label';
 import { buildSchematicLevels } from '@/lib/machine-schematic-levels';
+import styles from './machine-visual-workspace.module.css';
 import { MACHINE_PHOTO_VIEWPOINTS, machinePhotoViewLabel, type MachinePhotoViewpoint } from '@/lib/machine-photo-views';
 
 type MachineComponent = {
@@ -274,7 +275,7 @@ function EngineeringSchematic({
   return (
     <div
       data-testid="machine-diagram-viewport"
-      className="relative h-[340px] w-full min-w-0 max-w-full overflow-hidden rounded-xl border bg-slate-950 cursor-grab active:cursor-grabbing touch-none sm:h-[460px] xl:h-full"
+      className={styles.canvas+" relative w-full min-w-0 max-w-full overflow-hidden rounded-xl border bg-slate-950 cursor-grab active:cursor-grabbing touch-none"}
       {...panHandlers}
     >
       <svg
@@ -510,6 +511,8 @@ export function MachineVisualExplorer({
   const [detailLoading, setDetailLoading] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const [mode, setMode] = useState('diagram');
+  const [compactPanel,setCompactPanel]=useState<'canvas'|'hierarchy'|'details'> ('canvas');
+  const [wideCanvas,setWideCanvas]=useState(false);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const dragRef = useRef<{ pointerId: number; startX: number; startY: number; originX: number; originY: number; dragging: boolean } | null>(null);
@@ -1163,19 +1166,24 @@ export function MachineVisualExplorer({
   }
 
   return (
-    <div className={'grid min-w-0 gap-3 sm:gap-4 ' + (selectionMode ? 'xl:h-[min(72vh,760px)]' : 'xl:h-[calc(100dvh-5rem)]') + ' xl:min-h-0 xl:grid-cols-[260px_minmax(0,1fr)_290px] xl:items-stretch'}>
-      <Card className="min-w-0 border-0 shadow-sm xl:flex xl:h-full xl:min-h-0 xl:flex-col xl:overflow-hidden">
+    <section className={styles.shell} data-testid="machine-visual-workspace">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><div className="min-w-0 text-xs text-muted-foreground"><strong className="text-foreground">Visual Parts Explorer</strong> · {asset.assetTag} · {components.length} registered items</div>
+        <div className={styles.compactNavigation+' flex flex-wrap gap-1'} role="group" aria-label="Explorer panels">{(['canvas','hierarchy','details'] as const).map(panel=><Button key={panel} type="button" size="sm" variant={compactPanel===panel?'default':'outline'} aria-pressed={compactPanel===panel} onClick={()=>setCompactPanel(panel)}>{panel==='canvas'?'Drawing':panel==='hierarchy'?'Hierarchy':'Details'}</Button>)}</div>
+        <Button type="button" size="sm" variant="outline" aria-pressed={wideCanvas} className={styles.expandButton} onClick={()=>{setCompactPanel('canvas');setWideCanvas(v=>!v);}}><Maximize2 className="mr-1 h-4 w-4"/>{wideCanvas?'Show side panels':'Expand drawing'}</Button>
+      </div>
+      <div className={styles.workspace} data-panel={compactPanel} data-expanded={wideCanvas} data-selection={selectionMode}>
+      <Card className={styles.hierarchy+" min-w-0 border-0 shadow-sm flex min-h-0 flex-col overflow-hidden"}>
         <CardHeader className="px-3 pb-2 sm:px-6"><CardTitle className="text-sm flex items-center gap-2"><Network className="h-4 w-4" />Machine hierarchy</CardTitle></CardHeader>
-        <CardContent className="px-2 pb-3 pt-0 xl:flex xl:min-h-0 xl:flex-1 xl:flex-col">
+        <CardContent className="px-2 pb-3 pt-0 flex min-h-0 flex-1 flex-col">
           <button type="button" onClick={() => setSelectedId(null)}
             className={'w-full rounded-lg border px-3 py-2 text-left cursor-pointer hover:bg-muted/60 ' + (selectedId === null ? 'border-primary bg-primary/5' : 'border-transparent')}>
             <div className="break-words text-xs font-semibold">{asset.name}</div>
             <div className="break-all text-[10px] text-muted-foreground">{asset.assetTag} · machine</div>
           </button>
-          <div className="mt-1 max-h-[min(36dvh,280px)] min-h-0 overflow-y-auto overscroll-contain pr-1 xl:h-auto xl:max-h-none xl:min-h-0 xl:flex-1">
+          <div className="mt-1 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
             {roots.length > 0 ? roots.map((root) => (
               <HierarchyNode key={root.id} node={root} childrenByParent={childrenByParent}
-                selectedId={selectedId} onSelect={setSelectedId}
+                selectedId={selectedId} onSelect={id=>{setSelectedId(id);setCompactPanel('canvas');}}
                 expandedIds={expandedIds} onToggle={toggleExpanded} />
             )) : (
               <div className="mx-1 mt-3 rounded-lg border border-dashed p-4 text-center">
@@ -1195,7 +1203,7 @@ export function MachineVisualExplorer({
         </CardContent>
       </Card>
 
-      <Card className="w-full min-w-0 max-w-full overflow-hidden border-0 shadow-sm xl:h-full xl:min-h-0 xl:overflow-y-auto xl:overscroll-contain">
+      <Card className={styles.center+" w-full min-w-0 max-w-full border-0 shadow-sm"}>
         <CardHeader className="min-w-0 px-2 pb-2 sm:px-6">
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
             <div className="min-w-0 flex-1">
@@ -1211,13 +1219,13 @@ export function MachineVisualExplorer({
         <CardContent className="w-full min-w-0 max-w-full px-1.5 pt-0 sm:px-6">
           <Tabs value={mode} onValueChange={setMode} className="w-full min-w-0 max-w-full">
             <TabsList aria-label="Visual explorer modes" className="grid h-auto w-full min-w-0 max-w-full grid-cols-12 items-stretch gap-1 overflow-hidden p-1">
-              <TabsTrigger value="model3d" className="col-span-4 min-w-0 h-full min-h-14 cursor-pointer flex-col gap-1 whitespace-normal break-words px-1 py-1.5 text-center text-xs leading-tight data-[state=active]:border-primary/40 data-[state=active]:text-primary"><Box className="h-3.5 w-3.5 shrink-0" /><span className="block w-full min-w-0 break-words">3D Model</span></TabsTrigger>
-              <TabsTrigger value="photo" className="col-span-4 min-w-0 h-full min-h-14 cursor-pointer flex-col gap-1 whitespace-normal break-words px-1 py-1.5 text-center text-xs leading-tight data-[state=active]:border-primary/40 data-[state=active]:text-primary"><ImageIcon className="h-3.5 w-3.5 shrink-0"/><span className="block w-full min-w-0 break-words">Site Photo</span></TabsTrigger>
-              <TabsTrigger value="site-scan" className="col-span-4 min-w-0 h-full min-h-14 cursor-pointer flex-col gap-1 whitespace-normal break-words px-1 py-1.5 text-center text-xs leading-tight data-[state=active]:border-primary/40 data-[state=active]:text-primary"><Box className="h-3.5 w-3.5 shrink-0"/><span className="block w-full min-w-0 break-words">Real 3D Scan</span></TabsTrigger>
-              <TabsTrigger value="realistic" className="col-span-3 min-w-0 h-full min-h-14 cursor-pointer flex-col gap-1 whitespace-normal break-words px-1 py-1.5 text-center text-xs leading-tight data-[state=active]:border-primary/40 data-[state=active]:text-primary"><ImageIcon className="h-3.5 w-3.5 shrink-0" /><span className="block w-full min-w-0 break-words">AI Realistic</span></TabsTrigger>
-              <TabsTrigger value="diagram" className="col-span-3 min-w-0 h-full min-h-14 cursor-pointer flex-col gap-1 whitespace-normal break-words px-1 py-1.5 text-center text-xs leading-tight data-[state=active]:border-primary/40 data-[state=active]:text-primary"><Network className="h-3.5 w-3.5 shrink-0" /><span className="block w-full min-w-0 break-words">Diagram</span></TabsTrigger>
-              <TabsTrigger value="technical2d" className="col-span-3 min-w-0 h-full min-h-14 cursor-pointer flex-col gap-1 whitespace-normal break-words px-1 py-1.5 text-center text-xs leading-tight data-[state=active]:border-primary/40 data-[state=active]:text-primary"><Focus className="h-3.5 w-3.5 shrink-0" /><span className="block w-full min-w-0 break-words">Engineering 2D</span></TabsTrigger>
-              <TabsTrigger value="exploded" className="col-span-3 min-w-0 h-full min-h-14 cursor-pointer flex-col gap-1 whitespace-normal break-words px-1 py-1.5 text-center text-xs leading-tight data-[state=active]:border-primary/40 data-[state=active]:text-primary"><Layers3 className="h-3.5 w-3.5 shrink-0" /><span className="block w-full min-w-0 break-words">Exploded</span></TabsTrigger>
+              <TabsTrigger value="model3d" className="col-span-4 min-w-0 h-full min-h-9 cursor-pointer flex-row flex-wrap justify-center gap-1 whitespace-normal break-words px-1 py-1.5 text-center text-xs leading-tight data-[state=active]:border-primary/40 data-[state=active]:text-primary"><Box className="h-3.5 w-3.5 shrink-0" /><span className="block w-full min-w-0 break-words">3D Model</span></TabsTrigger>
+              <TabsTrigger value="photo" className="col-span-4 min-w-0 h-full min-h-9 cursor-pointer flex-row flex-wrap justify-center gap-1 whitespace-normal break-words px-1 py-1.5 text-center text-xs leading-tight data-[state=active]:border-primary/40 data-[state=active]:text-primary"><ImageIcon className="h-3.5 w-3.5 shrink-0"/><span className="block w-full min-w-0 break-words">Site Photo</span></TabsTrigger>
+              <TabsTrigger value="site-scan" className="col-span-4 min-w-0 h-full min-h-9 cursor-pointer flex-row flex-wrap justify-center gap-1 whitespace-normal break-words px-1 py-1.5 text-center text-xs leading-tight data-[state=active]:border-primary/40 data-[state=active]:text-primary"><Box className="h-3.5 w-3.5 shrink-0"/><span className="block w-full min-w-0 break-words">Real 3D Scan</span></TabsTrigger>
+              <TabsTrigger value="realistic" className="col-span-3 min-w-0 h-full min-h-9 cursor-pointer flex-row flex-wrap justify-center gap-1 whitespace-normal break-words px-1 py-1.5 text-center text-xs leading-tight data-[state=active]:border-primary/40 data-[state=active]:text-primary"><ImageIcon className="h-3.5 w-3.5 shrink-0" /><span className="block w-full min-w-0 break-words">AI Realistic</span></TabsTrigger>
+              <TabsTrigger value="diagram" className="col-span-3 min-w-0 h-full min-h-9 cursor-pointer flex-row flex-wrap justify-center gap-1 whitespace-normal break-words px-1 py-1.5 text-center text-xs leading-tight data-[state=active]:border-primary/40 data-[state=active]:text-primary"><Network className="h-3.5 w-3.5 shrink-0" /><span className="block w-full min-w-0 break-words">Diagram</span></TabsTrigger>
+              <TabsTrigger value="technical2d" className="col-span-3 min-w-0 h-full min-h-9 cursor-pointer flex-row flex-wrap justify-center gap-1 whitespace-normal break-words px-1 py-1.5 text-center text-xs leading-tight data-[state=active]:border-primary/40 data-[state=active]:text-primary"><Focus className="h-3.5 w-3.5 shrink-0" /><span className="block w-full min-w-0 break-words">Engineering 2D</span></TabsTrigger>
+              <TabsTrigger value="exploded" className="col-span-3 min-w-0 h-full min-h-9 cursor-pointer flex-row flex-wrap justify-center gap-1 whitespace-normal break-words px-1 py-1.5 text-center text-xs leading-tight data-[state=active]:border-primary/40 data-[state=active]:text-primary"><Layers3 className="h-3.5 w-3.5 shrink-0" /><span className="block w-full min-w-0 break-words">Exploded</span></TabsTrigger>
               <TabsTrigger value="hierarchy3d" className="col-span-6 min-w-0 h-full py-2 text-xs">Hierarchy 3D</TabsTrigger>
               {canLinkAnatomy&&<TabsTrigger value="source-references" className="col-span-6 min-w-0 h-full py-2 text-xs">Engineering sources & references</TabsTrigger>}
             </TabsList>
@@ -1647,7 +1655,7 @@ export function MachineVisualExplorer({
         </CardContent>
       </Card>
 
-      <div className="space-y-4 xl:h-full xl:min-h-0 xl:overflow-y-auto xl:overscroll-contain xl:pr-1">
+      <div className={styles.details+" min-w-0 space-y-3"}>
         <Card className="border-0 shadow-sm">
           <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><Target className="h-4 w-4" />Selected item</CardTitle></CardHeader>
           <CardContent className="space-y-3 text-xs">
@@ -1814,6 +1822,7 @@ export function MachineVisualExplorer({
           </CardContent>
         </Card>
       </div>
-    </div>
+      </div>
+    </section>
   );
 }

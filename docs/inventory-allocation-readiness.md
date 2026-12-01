@@ -1,0 +1,8 @@
+# Inventory allocation projection and review
+
+- Opening allocation rows mirror each existing item's recorded available balance, unit, plant, active status and nullable location. No inferred location, physical count, stock debit or credit.
+- Each item has exactly one synchronized bucket in this release. PostgreSQL captures changes in the same transaction as the stock mutation and journal; stale/multiple buckets reject subsequent item updates. The independent-write trigger protects against accidental ordinary application writes; privileged database owners/disabled triggers and TRUNCATE are outside that guarantee.
+- Schema supports distinct location identities for a future controlled multi-location migration, but this release deliberately does not permit splitting or independent allocation changes. The current stock paths remain authoritative.
+- A plant-scoped readiness queue checks unassigned/unconfirmed/foreign/inactive locations, invalid quantities and projection mismatch without exposing other plants' location names. Review status is book alignment, not physical verification. Location ledger reports allocation mismatch instead of displaying unsupported quantities.
+- Isolated acceptance covers opening unassigned bucket, normal mutation, rollback, rejected direct write, scope, ledger consistency and cascade deletion.
+- Before enabling split or interplant stock: design allocation-aware issue/receipt/reservation/release/return/adjustment/commissioning/import paths, reconcile physically confirmed opening allocations and prevent unsupported legacy writes. Verify inventory totals, custody and accounting with witnessed acceptance.

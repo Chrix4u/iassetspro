@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { db } from '@/lib/db';
 import { getSession, hasAnyPermission, hasPermission, isAdmin } from '@/lib/auth';
@@ -43,7 +42,14 @@ export async function POST(request:NextRequest){
       await validateRelocation(tx,item,input);
       if(await tx.inventoryTransfer.findFirst({where:{itemId:item.id,status:{in:['pending','in_transit']}}}))return reject(409,'An open transfer already exists for this item');
       const prefix='IT-'+new Date().toISOString().slice(0,7).replace('-','');
-      const transferNumber=prefix+'-'+randomUUID().slice(0,12);
+      // Preserve the existing monthly number format. Serializable isolation and
+      // the unique constraint make concurrent numbering conflicts retryable.
+      const numbers=await tx.inventoryTransfer.findMany({where:{transferNumber:{startsWith:prefix+'-'}},select:{transferNumber:true}});
+      const last=numbers.reduce((max,row)=>{
+        const suffix=row.transferNumber.slice(prefix.length+1);
+        return /^\d+$/.test(suffix)&&Number.isSafeInteger(Number(suffix))?Math.max(max,Number(suffix)):max;
+      },0);
+      const transferNumber=prefix+'-'+String(last+1).padStart(4,'0');
       const result=await tx.inventoryTransfer.create({data:{...input,transferNumber,requestedById:session.userId,notes:typeof body.notes==='string'?body.notes.trim().slice(0,2000)||null:null},include:includeTransfer});
       await tx.auditLog.create({data:{userId:session.userId,plantId:item.plantId,action:'create',entityType:'inventory_transfer',entityId:result.id,newValues:JSON.stringify({...input,transferNumber,mode:'whole_stock_relocation'})}});
       return result;

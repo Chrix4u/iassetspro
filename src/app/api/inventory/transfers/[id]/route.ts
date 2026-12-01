@@ -24,6 +24,7 @@ export async function PUT(request:NextRequest,{params}:{params:Promise<{id:strin
       if(!allowed)return reject(409,'Transfer is not in the required status');
       const status=action==='approve'?'in_transit':action==='complete'?'completed':'cancelled';
       if(action!=='cancel'){
+        if(action==='complete'&&body.confirmReceived!==true)return reject(400,'Confirm physical receipt of the entire stock before completion');
         const input=parseRelocation(existing),target=await validateRelocation(tx,item,input);
         if(action==='complete'){
           const changed=await tx.inventoryItem.updateMany({where:{id:item.id,plantId:item.plantId,locationId:input.fromLocationId,currentStock:input.quantity,isActive:true},data:{locationId:target.id,location:target.name,binLocation:null,shelfLocation:null}});
@@ -33,7 +34,7 @@ export async function PUT(request:NextRequest,{params}:{params:Promise<{id:strin
       }
       const claimed=await tx.inventoryTransfer.updateMany({where:{id,status:existing.status},data:{status,...(action==='approve'?{approvedById:session.userId,approvedAt:new Date()}:action==='complete'?{completedAt:new Date()}:{})}});
       if(claimed.count!==1)return reject(409,'Transfer changed concurrently');
-      await tx.auditLog.create({data:{userId:session.userId,plantId:item.plantId,action:'update',entityType:'inventory_transfer',entityId:id,oldValues:JSON.stringify({status:existing.status,locationId:item.locationId,currentStock:item.currentStock}),newValues:JSON.stringify({status,fromLocationId:existing.fromLocationId,toLocationId:existing.toLocationId,quantity:existing.quantity,currentStock:item.currentStock,mode:'whole_stock_relocation'})}});
+      await tx.auditLog.create({data:{userId:session.userId,plantId:item.plantId,action:'update',entityType:'inventory_transfer',entityId:id,oldValues:JSON.stringify({status:existing.status,locationId:item.locationId,currentStock:item.currentStock}),newValues:JSON.stringify({status,fromLocationId:existing.fromLocationId,toLocationId:existing.toLocationId,quantity:existing.quantity,currentStock:item.currentStock,physicalReceiptConfirmed:action==='complete',mode:'whole_stock_relocation'})}});
       return tx.inventoryTransfer.findUniqueOrThrow({where:{id},include:includeTransfer});
     },{isolationLevel:'Serializable'});
     return NextResponse.json({success:true,data:result});

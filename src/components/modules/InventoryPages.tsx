@@ -1294,7 +1294,7 @@ export function InventoryTransfersPage() {
   const handleAction = async (id: string, action: 'approve' | 'complete' | 'cancel') => {
     try {
       if (action === 'complete' && !await showConfirm({title:'Confirm physical relocation',description:'Confirm that the entire recorded stock has arrived at the destination. Its location changes, not its total balance.',confirmLabel:'Confirm receipt'})) return;
-      const res = await api.put(`/api/inventory/transfers/${id}`, { action });
+      const res = await api.put(`/api/inventory/transfers/${id}`, { action, ...(action === 'complete' ? { confirmReceived: true } : {}) });
       if (res.success) { toast.success(`Transfer ${action}d`); fetchTransfers(); }
       else toast.error(res.error || `Failed to ${action}`);
     } catch { toast.error(`Failed to ${action}`); }

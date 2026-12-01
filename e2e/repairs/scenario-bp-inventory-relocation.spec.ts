@@ -28,10 +28,11 @@ test('Whole-stock relocation preserves balance and rejects invalid and repeated 
   const made=await post(payload);expect(made.status(),await made.text()).toBe(201);
   const id=(await made.json()).data.id,url=endpoint+'/'+id;
   expect((await post(payload)).status()).toBe(409);
-  const action=(value:string,plant=a)=>request.put(url,{headers:headers(plant),data:{action:value}});
+  const action=(value:string,plant=a)=>request.put(url,{headers:headers(plant),data:{action:value,...(value==='complete'?{confirmReceived:true}:{})}});
   expect((await action('complete')).status()).toBe(409);
   expect((await action('approve',b)).status()).toBe(403);
   expect((await action('approve')).status()).toBe(200);
+  expect((await request.put(url,{headers:headers(a),data:{action:'complete'}})).status()).toBe(400);
   expect((await db.inventoryItem.findUniqueOrThrow({where:{id:moved.id}})).locationId).toBe(source.id);
   await db.inventoryItem.update({where:{id:moved.id},data:{currentStock:9}});
   expect((await action('complete')).status()).toBe(409);

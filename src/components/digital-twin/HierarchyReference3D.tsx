@@ -18,7 +18,7 @@ export function HierarchyReference3D({components,selectedId,onSelect}:{component
    <label className="flex items-center gap-2 text-xs">Separate blocks <input aria-label="Schematic block spacing" type="range" min="1" max="2.5" step="0.1" value={spacing} onChange={e=>setSpacing(Number(e.target.value))}/></label>
   </div>
   <p className="text-xs text-muted-foreground">{scene.nodes.length} hierarchy nodes shown{scene.unplaced?' · '+scene.unplaced+' cyclic, disconnected or over-limit nodes not laid out; inspect the hierarchy tree':''}. Select a block or item to open its component record.</p>
-  {show&&scene.nodes.length>0&&<div className="h-[420px] sm:h-[540px] rounded-lg overflow-hidden bg-slate-950 border">
+  {show&&scene.nodes.length>0&&<div className="h-[clamp(380px,60dvh,720px)] min-h-[380px] rounded-lg overflow-hidden bg-slate-950 border">
     <Canvas key={(focus||'all')+':'+scene.nodes.length} camera={{position:[distance*0.38,distance*0.35,distance],fov:48,near:0.1,far:Math.max(1000,distance*8)}} dpr={[1,1.5]} fallback={<div className="p-4 text-sm text-white">WebGL unavailable. Use the component list below.</div>}>
       <color attach="background" args={['#0f172a']}/><ambientLight intensity={0.8}/><directionalLight position={[5,8,8]} intensity={1.8}/>
       <OrbitControls makeDefault target={[0,-scene.maxDepth*0.7,0]} enableDamping/>

@@ -19,6 +19,8 @@ describe('MachineVisualExplorer selection mode contract', () => {
 
   it('supports a compact selection-mode viewport without changing normal asset-detail usage', () => {
     expect(source).toContain('selectionMode?: boolean;');
-    expect(source).toContain("selectionMode ? 'xl:h-[min(72vh,760px)]' : 'xl:h-[calc(100dvh-5rem)]'");
+    expect(source).toContain('data-selection={selectionMode}');
+    const css=fs.readFileSync(path.join(process.cwd(),'src/components/digital-twin/machine-visual-workspace.module.css'),'utf8');
+    expect(css).toContain('height:clamp(580px,72dvh,760px)');
   });
 });

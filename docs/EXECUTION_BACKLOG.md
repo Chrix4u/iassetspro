@@ -220,3 +220,8 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [x] Remove nested Radix result ScrollArea and nested review scroll; use a single bounded responsive dialog body and separate non-overlapping action footer. Widen dialog within viewport, wrap long names/codes/identity strings, use bounded grids and dynamic viewport heights; prevent closing during import. Add isolated browser result assertions at 390, 809, 1366 and 360 widths, using synthetic long strings and actual isolated import response. CI/deployment still pending. Free-tier research disabled remains deliberate; unverified results are not OEM data.
 
 - [x] #771 combined CI 46553987594 and deployment 46555550650 passed; live f9ee697d healthy at 05:20 UTC. #772 initial CI 46554172351 passed lint/types, 3786/3787 unit tests; static sizing contract still expected old vh and mobile auto minimum. Update contract for dynamic viewport bounds, both shrinkable scroll bodies and separated footer; rerun all release gates.
+
+### Visual Parts Explorer workspace — 2026-12-01
+- [x] #772 exact head 5e457591 passed all ten checks; merged 31fac44f, combined CI 46590826460 running.
+- [x] Implement container-aware drawing/hierarchy/details workspace, explicit minimum canvas height 380px, drawing-only expansion and branch-focused schematic with coded direct children, six per page. Add viewport and drill-down regressions. This remains a schematic, not physical geometry. No production data changes or paid AI requests. CI pending.
+- [ ] Continue visual enrichment with reviewed machine/assembly/part illustrations, coded mapped hotspots and genuine CAD where available; confirm image generation entitlement separately.

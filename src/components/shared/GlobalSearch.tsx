@@ -19,6 +19,7 @@ import {
   Users,
   Loader2,
   SearchIcon,
+  type LucideIcon,
 } from 'lucide-react';
 
 // ============================================================================
@@ -51,7 +52,7 @@ interface SearchResponse {
 // Icon map per entity type
 // ============================================================================
 
-const TYPE_ICONS: Record<string, React.ElementType> = {
+const TYPE_ICONS: Record<string, LucideIcon> = {
   assets: Wrench,
   work_orders: ClipboardList,
   maintenance_requests: FileText,

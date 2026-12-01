@@ -225,3 +225,5 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [x] #772 exact head 5e457591 passed all ten checks; merged 31fac44f, combined CI 46590826460 running.
 - [x] Implement container-aware drawing/hierarchy/details workspace, explicit minimum canvas height 380px, drawing-only expansion and branch-focused schematic with coded direct children, six per page. Add viewport and drill-down regressions. This remains a schematic, not physical geometry. No production data changes or paid AI requests. CI pending.
 - [ ] Continue visual enrichment with reviewed machine/assembly/part illustrations, coded mapped hotspots and genuine CAD where available; confirm image generation entitlement separately.
+
+- [x] #772 main CI 46590826460 and deploy 46592447231 succeeded; live 31fac44f healthy 07:34 UTC. #773 initial CI 46591399373 passed lint/types and 3785/3787 units; two static contracts expected obsolete fixed heights. Updated contracts to assert container-aware pane bounds and minimum canvas height. Full CI required.

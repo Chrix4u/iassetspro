@@ -14,7 +14,7 @@
  .workspace:not([data-expanded="true"]) { grid-template-columns:minmax(190px,.8fr) minmax(0,2.6fr) minmax(225px,1fr); height:clamp(620px,78dvh,1000px); align-items:stretch; }
  .workspace:not([data-expanded="true"]) > .hierarchy { display:flex; max-height:none; min-height:0; }
  .workspace:not([data-expanded="true"]) > .details,.workspace:not([data-expanded="true"]) > .center { display:block; max-height:none; min-height:0; overflow-y:auto; overscroll-behavior:contain; }
- .workspace[data-expanded="true"] > .center { display:flex; }
+ .workspace[data-expanded="true"] > .center { display:flex; flex-direction:column; }
  .workspace[data-expanded="true"] > .hierarchy,.workspace[data-expanded="true"] > .details { display:none; }
  .workspace[data-selection="true"]:not([data-expanded="true"]) { height:clamp(580px,72dvh,760px); }
  .workspace[data-expanded="true"] .canvas { height:clamp(440px,68dvh,850px); }

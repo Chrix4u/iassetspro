@@ -262,7 +262,7 @@ This is the public-safe engineering execution ledger. Do not include customer id
 ### Explicit inventory location ownership — 2026-12-01
 - [x] #781 exact-head CI 46690383950 passed all ten gates; merged fd62ac28. Combined main CI 46698074490 pending verification.
 - [x] Add nullable plant ownership to legacy inventory locations without assuming or backfilling physical ownership. New locations require an active owning plant; legacy ownership confirmation checks existing assignments and history, writes an audit, and rejects reassignment. Scope locations and counters; validate registered initial item location without changing existing stock. Relocation requires explicit same-plant ownership and allows a verified empty destination. Isolated acceptance added; CI and migration verification pending.
-- [ ] Per-location quantity ledger, reservation/accounting reconciliation, partial and inter-plant transfers, all stock mutation paths and independent physical acceptance remain separate work. No automatic changes to existing production balances or legacy location ownership.
+- [ ] Per-location quantity ledger, reservation/accounting reconciliation, partial and inter-plant transfers, all stock mutation paths and independent physical acceptance remain separate work. See docs/inventory-request-integrity.md. No automatic changes to existing production balances or legacy location ownership.
 
 ### Physical inventory count integrity — 2026-12-01
 - [x] #782 exact-head checks passed; merged ad55ffe8 with identical tested tree. Main CI 46706929211 pending, production fd62ac28 verified healthy; two retained releases and 80% VPS utilization.
@@ -270,3 +270,5 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [ ] Reconcile prior adjustments with authorized physical counts and review other stock mutations before implementing per-location ledger. Do not infer historic stock differences or alter live quantities automatically.
 
 - [x] #782 combined CI 46706929211 and deployment 46709600602 passed; live ad55ffe8 healthy 20:06 UTC, 63 GB available and exactly two retained releases. #783 initial exact-head CI: lint/types passed, 3824/3825 unit tests passed; obsolete static permission assertion and Prisma formatting check failed (schema validated and client generated). Align formatter and contract to actual stronger approval authority; do not deploy until all gates pass.
+
+- [x] #783 exact-head CI 46734536753 and quality run 46734536831 passed; merged 9c6a8495, identical tested tree. Combined main CI and production deployment pending. #784 exact-head CI 46734351713 passed independently; reconcile with #783 and retest combined tree before merge. Production read-only audit found 37 items, 22 without location, 2 unowned locations, no historical adjustments and no mixed-plant or unassigned requests.

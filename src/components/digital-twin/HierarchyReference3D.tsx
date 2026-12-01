@@ -6,14 +6,14 @@ import {Button} from '@/components/ui/button';
 import {buildHierarchyReference,directReferencePage,type ReferenceNode} from './hierarchy-reference-layout';
 import {ReferencePartGlyph} from './ReferencePartGlyph';
 import {partSymbol} from './reference-part-shape';
-export function HierarchyReference3D({components,selectedId,onSelect}:{components:ReferenceNode[];selectedId:string|null;onSelect:(id:string)=>void}){
+export function HierarchyReference3D({components,selectedId,onSelect}:{components:ReferenceNode[];selectedId:string|null;onSelect:(id:string|null)=>void}){
  const [focus,setFocus]=useState<string|null>(null),[spacing,setSpacing]=useState(1),[show,setShow]=useState(false);
  const [branchMode,setBranchMode]=useState(false),[page,setPage]=useState(0);
  const direct=useMemo(()=>directReferencePage(components,focus,page),[components,focus,page]);
  const scene=useMemo(()=>branchMode?direct.scene:buildHierarchyReference(components,focus),[components,focus,branchMode,direct]);
  const drill=(id:string)=>{onSelect(id);setFocus(id);setBranchMode(true);setPage(0);};
  const focused=components.find(c=>c.id===focus);
- const up=()=>{const parent=focused?.parentId||null;setFocus(parent);setPage(0);if(parent)onSelect(parent);};
+ const up=()=>{const parent=focused?.parentId||null;setFocus(parent);setPage(0);onSelect(parent);};
  const points=new Map(scene.nodes.map(n=>[n.id,n.position.map(x=>x*spacing) as [number,number,number]]));
  const distance=Math.max(8,scene.span*spacing);
  return <section className="min-w-0 space-y-3" data-testid="hierarchy-reference-3d">
@@ -21,7 +21,7 @@ export function HierarchyReference3D({components,selectedId,onSelect}:{component
   <div className="flex flex-wrap items-center gap-2">
    <Button type="button" size="sm" variant="outline" onClick={()=>setShow(v=>!v)}>{show?'Hide interactive 3D':'Open interactive 3D'}</Button>
    <Button type="button" size="sm" variant="outline" disabled={!selectedId} onClick={()=>{setFocus(selectedId);setBranchMode(true);setPage(0);}}>Focus selected branch</Button>
-   <Button type="button" size="sm" variant="outline" disabled={!focus&&!branchMode} onClick={()=>{setFocus(null);setBranchMode(false);setPage(0);}}>Entire machine</Button>
+   <Button type="button" size="sm" variant="outline" disabled={!focus&&!branchMode} onClick={()=>{setFocus(null);setBranchMode(false);setPage(0);onSelect(null);}}>Entire machine</Button>
    <Button type="button" size="sm" variant={branchMode?'default':'outline'} onClick={()=>{setBranchMode(true);setFocus(null);setPage(0);}}>Coded assembly view</Button>
    {focus&&<Button type="button" size="sm" variant="outline" onClick={up}>Up to parent assembly</Button>}
    <label className="flex items-center gap-2 text-xs">Separate blocks <input aria-label="Schematic block spacing" type="range" min="1" max="2.5" step="0.1" value={spacing} onChange={e=>setSpacing(Number(e.target.value))}/></label>

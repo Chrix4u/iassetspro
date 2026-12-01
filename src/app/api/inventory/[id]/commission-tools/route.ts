@@ -1,3 +1,4 @@
+import { inventoryAvailableClaim, inventoryMovementLocation } from '@/lib/inventory-available-claim';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession, hasAnyPermission, hasRole, isAdmin } from '@/lib/auth';
@@ -54,10 +55,7 @@ export async function POST(
       const toolCode = `TL-${String(maxCode + 1).padStart(4, '0')}`;
 
       const newStock = item.currentStock - quantity;
-      const stockClaim = await tx.inventoryItem.updateMany({
-        where: { id, currentStock: item.currentStock, isActive: true },
-        data: { currentStock: newStock },
-      });
+      const stockClaim = await tx.inventoryItem.updateMany(inventoryAvailableClaim(item,newStock));
       if (stockClaim.count !== 1) throw new Error('CONFLICT:Inventory stock changed concurrently; refresh and retry');
 
       const tool = await tx.tool.create({
@@ -80,6 +78,7 @@ export async function POST(
 
       await tx.stockMovement.create({
         data: {
+          ...inventoryMovementLocation(item),
           itemId: id,
           type: 'out',
           quantity,

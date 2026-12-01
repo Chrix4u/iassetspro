@@ -1,3 +1,4 @@
+import { inventoryAvailableClaim, inventoryMovementLocation } from '@/lib/inventory-available-claim';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession, hasPermission, isAdmin } from '@/lib/auth';
@@ -30,9 +31,9 @@ export async function PUT(request:NextRequest,{params}:{params:Promise<{id:strin
         if(record.expectedStock===null||record.countedStock===null||!record.expectedItemUpdatedAt)return reject(409,'Legacy adjustment has no verified count snapshot. Reject and submit a new physical count.');
         const reviewed=parseInventoryCount({itemId:item.id,type:record.type,expectedStock:record.expectedStock,countedStock:record.countedStock,reason:record.reason});
         if(reviewed.quantity!==record.quantity||!item.isActive||item.currentStock!==record.expectedStock||item.locationId!==record.expectedLocationId||item.updatedAt.getTime()!==record.expectedItemUpdatedAt.getTime())return reject(409,'Inventory changed after this count; reject and recount');
-        const changed=await tx.inventoryItem.updateMany({where:{id:item.id,plantId:item.plantId,isActive:true,currentStock:record.expectedStock,locationId:record.expectedLocationId,updatedAt:record.expectedItemUpdatedAt},data:{currentStock:record.countedStock}});
+        const changed=await tx.inventoryItem.updateMany(inventoryAvailableClaim(item,record.countedStock));
         if(changed.count!==1)return reject(409,'Inventory changed concurrently; recount required');
-        await tx.stockMovement.create({data:{itemId:item.id,type:'adjustment',quantity:record.quantity,previousStock:record.expectedStock,newStock:record.countedStock,reason:record.reason,referenceType:'adjustment',referenceId:id,performedById:session.userId,notes:notes||null}});
+        await tx.stockMovement.create({data:{...inventoryMovementLocation(item),itemId:item.id,type:'adjustment',quantity:record.quantity,previousStock:record.expectedStock,newStock:record.countedStock,reason:record.reason,referenceType:'adjustment',referenceId:id,performedById:session.userId,notes:notes||null}});
       }
       const claim=await tx.inventoryAdjustment.updateMany({where:{id,status:'pending'},data:{status,approvedById:session.userId,approvedAt:new Date(),...(notes?{notes:[record.notes,notes].filter(Boolean).join('\n')}: {})}});
       if(claim.count!==1)return reject(409,'Adjustment changed concurrently');

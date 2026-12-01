@@ -1,3 +1,4 @@
+import { inventoryAvailableClaim, inventoryMovementLocation } from '@/lib/inventory-available-claim';
 import { db } from '@/lib/db';
 import type { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
@@ -116,20 +117,18 @@ async function mutateInventory(
   if (!item) throw new MaterialCustodyNotFoundError('Linked inventory item not found');
 
   const newStock = item.currentStock + input.delta;
-  if (newStock < -EPSILON) {
+  if (!item.isActive || !Number.isFinite(item.currentStock) || item.currentStock < 0 || !Number.isFinite(newStock) || newStock < 0) {
     throw new MaterialCustodyValidationError(`Insufficient stock. Available: ${item.currentStock}, Required: ${Math.abs(input.delta)}`);
   }
 
-  const changed = await tx.inventoryItem.updateMany({
-    where: { id: input.itemId, currentStock: item.currentStock },
-    data: { currentStock: newStock },
-  });
+  const changed = await tx.inventoryItem.updateMany(inventoryAvailableClaim(item,newStock));
   if (changed.count !== 1) {
     throw new MaterialCustodyConflictError('Inventory stock changed concurrently');
   }
 
   await tx.stockMovement.create({
     data: {
+      ...inventoryMovementLocation(item),
       itemId: input.itemId,
       type: input.movementType,
       quantity: Math.abs(input.delta),

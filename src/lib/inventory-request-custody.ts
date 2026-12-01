@@ -1,3 +1,4 @@
+import { inventoryAvailableClaim, inventoryMovementLocation } from '@/lib/inventory-available-claim';
 import type { Prisma } from '@prisma/client';
 import { db } from '@/lib/db';
 import type { SessionData } from '@/lib/auth';
@@ -26,9 +27,9 @@ type Item={id:string;plantId:string;locationId:string|null;unitOfMeasure:string;
 async function moveAvailable(tx:Prisma.TransactionClient,item:Item,delta:number,requestId:string,actorId:string,action:'reserve'|'release',notes:string){
   const next=item.currentStock+delta;
   if(!Number.isFinite(item.currentStock)||item.currentStock<0||!Number.isFinite(next)||next<0||next===item.currentStock||Math.abs((next-item.currentStock)-delta)>1e-9*Math.max(1,Math.abs(delta)))return reject(409,'Insufficient available stock or unsupported quantity precision');
-  const changed=await tx.inventoryItem.updateMany({where:{id:item.id,plantId:item.plantId,isActive:true,locationId:item.locationId,unitOfMeasure:item.unitOfMeasure,currentStock:item.currentStock,updatedAt:item.updatedAt},data:{currentStock:next}});
+  const changed=await tx.inventoryItem.updateMany(inventoryAvailableClaim(item,next));
   if(changed.count!==1)return reject(409,'Inventory changed concurrently; refresh and review');
-  await tx.stockMovement.create({data:{itemId:item.id,type:'adjustment',quantity:Math.abs(delta),previousStock:item.currentStock,newStock:next,referenceType:'inventory_request',referenceId:requestId,performedById:actorId,reason:action==='reserve'?'Reserved for material requisition (available quantity debit)':'Unused material reservation released to available stock',notes:notes||null}});
+  await tx.stockMovement.create({data:{...inventoryMovementLocation(item),itemId:item.id,type:'adjustment',quantity:Math.abs(delta),previousStock:item.currentStock,newStock:next,referenceType:'inventory_request',referenceId:requestId,performedById:actorId,reason:action==='reserve'?'Reserved for material requisition (available quantity debit)':'Unused material reservation released to available stock',notes:notes||null}});
 }
 export async function processRequestCustody(id:string,input:ReturnType<typeof parseCustody>,scope:PlantScopeResult,session:SessionData){
   return db.$transaction(async tx=>{

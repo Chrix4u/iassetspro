@@ -46,6 +46,19 @@ test('UAT: protected illustration code markers navigate machine, assembly and te
   const image=await request.get(records[0].imageUrl,{headers:a});
   expect(image.status(),await image.text()).toBe(200);expect((await image.body()).equals(bytes)).toBe(true);
   const foreign=await getToken('plant_b_user');
+  const readinessUrl='/api/component-visuals/specialist?status=1&assetId='+encodeURIComponent(assetId);
+  expect((await request.get(readinessUrl)).status()).toBe(401);
+  expect((await request.get(readinessUrl,{headers:{Authorization:'Bearer '+foreign}})).status()).not.toBe(200);
+  const readiness=await request.get(readinessUrl,{headers:a});
+  expect(readiness.status(),await readiness.text()).toBe(200);
+  const localStatus=(await readiness.json()).data;
+  expect(localStatus.entitlementVerified).toBe(false);
+  for(const cap of ['image','economyImage','vision']){
+   expect(localStatus[cap].entitlementVerified).toBe(false);
+   expect(Object.keys(localStatus[cap]).sort()).toEqual(['entitlementVerified','model','provider','referenceSupported','resolutions','state']);
+  }
+  const stale=await request.post('/api/component-visuals/specialist',{headers:a,multipart:{assetId,visualType:'ai_realistic',authorized:'true',expectedProvider:'stale-provider',expectedModel:'stale-model'}});
+  expect(stale.status(),await stale.text()).toBe(409);
   expect((await request.get(records[0].imageUrl,{headers:{Authorization:'Bearer '+foreign}})).status()).not.toBe(200);
   // Seed only the second step's annotation, through the actual authorized API.
   const second=await request.patch('/api/component-visuals',{headers:a,data:{id:records[1].id,expectedHotspotData:null,hotspotData:[{componentId:part.id,x:.5,y:.5}]}});
@@ -64,6 +77,14 @@ test('UAT: protected illustration code markers navigate machine, assembly and te
   await editor.getByText('Map component codes on AI illustration',{exact:true}).click();
   const rendered=page.getByRole('img',{name:name+' visualization',exact:true});
   await expect(rendered).toBeVisible();
+  const generation=page.getByTestId('specialist-illustration-controls');
+  await generation.locator('summary').click();
+  await expect(generation.getByTestId('illustration-provider-readiness')).toContainText('Configuration check only.');
+  if(localStatus.image.state==='disabled'&&localStatus.economyImage.state==='disabled'){
+   await expect(generation.getByRole('button',{name:'Generate specialist illustration'})).toHaveCount(0);
+   await expect(generation.getByRole('button',{name:'Generate AI visual'})).toHaveCount(0);
+  }
+  await generation.locator('summary').click();
   await expect.poll(()=>rendered.evaluate((el:HTMLImageElement)=>el.complete&&el.naturalWidth===480)).toBe(true);
   // Stub only the external inference response; the protected bytes and
   // marker save/read below still use the real application and database.

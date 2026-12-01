@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import sharp from 'sharp';
 import {NextRequest,NextResponse} from 'next/server';
 import {db} from '@/lib/db';
-import {getSession,hasPermission,isAdmin} from '@/lib/auth';
+import {getSession,hasPermission,isAdmin,type SessionData} from '@/lib/auth';
 import {getPlantScope,canAccessPlantStrict} from '@/lib/plant-scope';
 import {readBoundedMultipart,MultipartUploadError} from '@/lib/smart-anatomy/limited-multipart';
 import {privateCadStorageRoot,assertPrivateCadStorageReady} from '@/lib/smart-anatomy/private-cad-storage';
@@ -14,6 +14,7 @@ import {getSpecialistConfig,runSpecialist,SpecialistError,type InlineSource} fro
 import {readBoundedJsonObject,BoundedJsonError} from '@/lib/smart-anatomy/bounded-json';
 import {parseIllustrationMarkerSuggestions} from '@/lib/digital-twin/illustration-marker-suggestions';
 import {isIllustrativeVisual} from '@/lib/digital-twin/visual-marker-policy';
+import {describeIllustrationProfile} from '@/lib/digital-twin/illustration-readiness';
 
 export const runtime='nodejs';
 export const maxDuration=180;
@@ -62,6 +63,8 @@ export async function POST(req:NextRequest){
   const component=componentId?await db.componentRegistry.findUnique({where:{id:componentId},select:{assetId:true,name:true,parent:{select:{name:true}}}}):null;
   if(componentId&&component?.assetId!==assetId)return fail('Component not found for this machine',404);
   const {legacy,profiles}=await getSpecialistConfig(),profile=profiles[cap];
+  // Bind the external request to the provider/model shown in the consent UI.
+  if(form.get('expectedProvider')!==profile.provider||form.get('expectedModel')!==profile.model)return fail('Image configuration changed or was not loaded; refresh and authorize the current profile',409);
   if(['legacy','disabled'].includes(profile.provider))return fail('Enable a specialist illustration provider in AI Settings before using this workspace',400);
   if(!resolveProviderKey(profile.provider,legacy,true))return fail('The selected image provider credential is not configured',400);
   const root=await storage();
@@ -128,6 +131,7 @@ export async function POST(req:NextRequest){
 }
 export async function GET(req:NextRequest){
  const session=getSession(req);if(!session)return fail('Not authenticated',401);
+ if(req.nextUrl.searchParams.get('status')==='1')return illustrationStatus(req,session);
  if(!isAdmin(session)&&!hasPermission(session,'assets.view')&&!hasPermission(session,'assets.view_all')&&!hasPermission(session,'digital_twin.view')&&!hasPermission(session,'digital_twin.manage'))return fail('Insufficient permissions',403);
  const id=req.nextUrl.searchParams.get('id')||'';
  if(!idPattern.test(id))return fail('Illustration not found',404);
@@ -183,4 +187,30 @@ export async function PATCH(req:NextRequest){
   if(e instanceof SpecialistError)return fail(e.message,e.status===429?429:e.status===409?409:400);
   return fail('Unable to obtain valid illustration marker suggestions; existing markers are unchanged',502);
  }
+}
+
+/** Local configuration only; never contacts a provider or claims entitlement. */
+async function illustrationStatus(req:NextRequest,session:SessionData){
+ if(!isAdmin(session)&&!hasPermission(session,'digital_twin.manage')&&!hasPermission(session,'assets.hierarchy'))return fail('Engineering permission required',403);
+ try{
+  const assetId=req.nextUrl.searchParams.get('assetId')||'';
+  if(!assetId||assetId.length>128)return fail('Machine is required',400);
+  const asset=await db.asset.findUnique({where:{id:assetId},select:{plantId:true,isActive:true}});
+  const scope=await getPlantScope(req,session);
+  if(!asset?.isActive||!canAccessPlantStrict(scope,asset.plantId))return fail('Machine not found in authorized plant',404);
+  if(!isAdmin(session)&&!scope.isSystemWide&&scope.accessLevel!=='admin'){
+   const membership=await db.userPlant.findFirst({where:{userId:session.userId,plantId:asset.plantId||''},select:{accessLevel:true}});
+   if(!membership||!['write','admin'].includes(membership.accessLevel))return fail('Plant write access required',403);
+  }
+  const {legacy,profiles}=await getSpecialistConfig();
+  const status=(cap:'image'|'economyImage'|'vision')=>{
+   const profile=profiles[cap];
+   let credential=false;
+   if(!['disabled','legacy'].includes(profile.provider)){
+    try{credential=Boolean(resolveProviderKey(profile.provider,legacy,cap!=='vision'));}catch{/* unsafe/unavailable key remains unavailable */}
+   }
+   return describeIllustrationProfile(profile,credential,cap);
+  };
+  return NextResponse.json({success:true,data:{image:status('image'),economyImage:status('economyImage'),vision:status('vision'),entitlementVerified:false}},{headers});
+ }catch{return fail('Unable to check local illustration configuration',500);}
 }

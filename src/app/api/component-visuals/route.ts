@@ -3,6 +3,7 @@ import { db } from '@/lib/db';
 import { canAccessPlantStrict, getPlantScope } from '@/lib/plant-scope';
 import { getSession, hasPermission, isAdmin, type SessionData } from '@/lib/auth';
 import { isMachinePhotoViewpoint } from '@/lib/machine-photo-views';
+import { supportsVisualMarkers, isIllustrativeVisual } from '@/lib/digital-twin/visual-marker-policy';
 
 async function canAccessAsset(
   request: NextRequest,
@@ -219,7 +220,7 @@ export async function POST(request: NextRequest) {
       { status: message.startsWith('Invalid photo hotspot') ? 400 : 500 });
   }
 }
-/** Maintains explicit manufacturer/factory image annotations, never inferred geometry. */
+/** Maintains manually placed image annotations; illustration mappings never certify physical geometry. */
 export async function PATCH(request:NextRequest){
   try{
     const session=getSession(request);
@@ -229,21 +230,49 @@ export async function PATCH(request:NextRequest){
     const body=await request.json() as Record<string,unknown>;
     const id=String(body.id||'').trim();
     const visual=await db.componentVisual.findUnique({where:{id},select:{
-      id:true,assetId:true,visualType:true,sourceProvider:true,
+      id:true,assetId:true,componentId:true,visualType:true,sourceProvider:true,isActive:true,hotspotData:true,
     }});
-    if(!visual||!visual.assetId||!(visual.visualType==='photo'||(visual.visualType==='technical_2d'&&visual.sourceProvider==='uploaded')))
-      return NextResponse.json({success:false,error:'Photo visual not found'},{status:404});
+    if(!visual||!visual.assetId||!visual.isActive||!supportsVisualMarkers(visual))
+      return NextResponse.json({success:false,error:'Annotatable visual not found'},{status:404});
     if(!(await canAccessAsset(request,session,visual.assetId)))
       return NextResponse.json({success:false,error:'Access denied'},{status:403});
+    const illustrative=isIllustrativeVisual(visual);
+    // Retain legacy photo clients, but an illustration editor must explicitly
+    // bind the revision it saw. A competing marker edit must not be overwritten.
+    const expected=body.expectedHotspotData;
+    if((illustrative||expected!==undefined)&&!(expected===null||typeof expected==='string'&&expected.length<=32768))
+      return NextResponse.json({success:false,error:'Load the current visual markers before editing'},{status:400});
+    if(expected!==undefined&&expected!==visual.hotspotData)
+      return NextResponse.json({success:false,error:'Visual markers changed; reload before editing'},{status:409});
     const normalized=await validatePhotoMarkers(visual.assetId,body.hotspotData);
+    if(illustrative){
+      const [scope,asset]=await Promise.all([getPlantScope(request,session),db.asset.findUnique({where:{id:visual.assetId},select:{plantId:true}})]);
+      if(!asset||!canAccessPlantStrict(scope,asset.plantId))
+        return NextResponse.json({success:false,error:'Access denied'},{status:403});
+      if(!isAdmin(session)&&!scope.isSystemWide&&scope.accessLevel!=='admin'){
+        const membership=await db.userPlant.findFirst({where:{userId:session.userId,plantId:asset.plantId||''},select:{accessLevel:true}});
+        if(!membership||!['write','admin'].includes(membership.accessLevel))
+          return NextResponse.json({success:false,error:'Plant write access required'},{status:403});
+      }
+      const ids=normalized.map(marker=>marker.componentId);
+      if(new Set(ids).size!==ids.length)
+        return NextResponse.json({success:false,error:'Use one illustration marker per direct child'},{status:400});
+    }
     // Marker changes and their audit evidence must commit or roll back together.
     const updated=await db.$transaction(async tx=>{
-      const saved=await tx.componentVisual.update({where:{id},data:{hotspotData:JSON.stringify(normalized)}});
+      if(illustrative&&normalized.length){
+        const children=await tx.componentRegistry.findMany({where:{assetId:visual.assetId,parentId:visual.componentId,id:{in:normalized.map(marker=>marker.componentId)}},select:{id:true}});
+        if(children.length!==normalized.length)throw Error('Invalid photo hotspot: illustration markers must be direct children of the pictured item');
+      }
+      const changed=await tx.componentVisual.updateMany({where:{id,assetId:visual.assetId,componentId:visual.componentId,visualType:visual.visualType,sourceProvider:visual.sourceProvider,isActive:true,hotspotData:visual.hotspotData},data:{hotspotData:JSON.stringify(normalized)}});
+      if(changed.count!==1)return null;
+      const saved=await tx.componentVisual.findUniqueOrThrow({where:{id}});
       await tx.auditLog.create({data:{userId:session.userId,action:'update',
         entityType:'component_visual',entityId:id,
-        newValues:JSON.stringify({verifiedPhotoHotspots:normalized.length})}});
+        newValues:JSON.stringify({markerCount:normalized.length,sourceProvider:visual.sourceProvider,annotationKind:illustrative?'illustrative_reference':'manual_image_reference',certifiesPhysicalGeometry:false})}});
       return saved;
     });
+    if(!updated)return NextResponse.json({success:false,error:'Visual markers changed; reload before editing'},{status:409});
     return NextResponse.json({success:true,data:updated});
   }catch(error){
     const msg=error instanceof Error?error.message:'Failed to save photo markers';

@@ -856,11 +856,11 @@ export function InventoryLocationsPage() {
         <Select value={filterStatus} onValueChange={setFilterStatus}><SelectTrigger className="w-36"><SelectValue placeholder="Status" /></SelectTrigger><SelectContent><SelectItem value="all">All Status</SelectItem><SelectItem value="active">Active</SelectItem><SelectItem value="inactive">Inactive</SelectItem></SelectContent></Select>
       </div>
       {ledgerLocation&&<Card className="border-border shadow-sm"><CardContent className="space-y-4 p-4 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-lg font-semibold">{ledgerLocation.name} — Stock balances</h2><p className="text-sm text-muted-foreground">Recorded book quantities, not witnessed physical counts. Each item currently belongs to one storage location.</p></div><div className="flex gap-2"><Button variant="outline" size="sm" onClick={()=>setLedgerReload(n=>n+1)}>Refresh</Button><Button variant="outline" size="sm" onClick={()=>{setLedgerLocation(null);setLedger(null);}}>Close balances</Button></div></div>
+        <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-lg font-semibold">{ledgerLocation.name} — Stock balances</h2><p className="text-sm text-muted-foreground">Recorded available quantities and outstanding reservations, not witnessed physical counts. Each item currently belongs to one storage location.</p></div><div className="flex gap-2"><Button variant="outline" size="sm" onClick={()=>setLedgerReload(n=>n+1)}>Refresh</Button><Button variant="outline" size="sm" onClick={()=>{setLedgerLocation(null);setLedger(null);}}>Close balances</Button></div></div>
         {ledgerError?<div role="alert" className="text-sm text-destructive">{ledgerError}</div>:!ledger?<div className="flex items-center gap-2 text-sm"><Loader2 className="h-4 w-4 animate-spin"/>Loading balance journal…</div>:<>
           {ledger.reconciliationRequired&&<div role="alert" className="rounded border border-amber-300 p-3 text-sm">Location or assignments require reconciliation. Do not treat these quantities as verified physical stock.</div>}
-          <div className="overflow-auto rounded border"><Table><TableHeader><TableRow><TableHead>Item code</TableHead><TableHead>Item</TableHead><TableHead className="text-right">Book quantity</TableHead><TableHead>Unit</TableHead><TableHead>Status</TableHead></TableRow></TableHeader><TableBody>
-          {ledger.items.length===0?<TableRow><TableCell colSpan={5}>No registered items in this location.</TableCell></TableRow>:ledger.items.map((item:any)=><TableRow key={item.id}><TableCell className="font-mono">{item.itemCode}</TableCell><TableCell>{item.name}</TableCell><TableCell className="text-right tabular-nums">{item.quantityValid?item.currentStock:'Review required'}</TableCell><TableCell>{item.unitOfMeasure}</TableCell><TableCell>{item.isActive?'Active':'Inactive'}</TableCell></TableRow>)}
+          <div className="overflow-auto rounded border"><Table><TableHeader><TableRow><TableHead>Item code</TableHead><TableHead>Item</TableHead><TableHead className="text-right">Available</TableHead><TableHead className="text-right">Reserved</TableHead><TableHead>Unit</TableHead><TableHead>Status</TableHead></TableRow></TableHeader><TableBody>
+          {ledger.items.length===0?<TableRow><TableCell colSpan={6}>No registered items in this location.</TableCell></TableRow>:ledger.items.map((item:any)=><TableRow key={item.id}><TableCell className="font-mono">{item.itemCode}</TableCell><TableCell>{item.name}</TableCell><TableCell className="text-right tabular-nums">{item.quantityValid?item.currentStock:'Review required'}</TableCell><TableCell className="text-right tabular-nums">{item.quantityValid?item.reservedQuantity:'Review required'}</TableCell><TableCell>{item.unitOfMeasure}</TableCell><TableCell>{item.isActive?'Active':'Inactive'}</TableCell></TableRow>)}
           </TableBody></Table></div>
           <div className="flex items-center justify-between gap-2 text-sm"><span>{ledger.itemCount} registered items</span><div className="flex items-center gap-2"><Button size="sm" variant="outline" disabled={itemPage<=1} onClick={()=>setItemPage(p=>p-1)}>Previous</Button><span>{itemPage} / {Math.max(1,Math.ceil(ledger.itemCount/ledger.pageSize))}</span><Button size="sm" variant="outline" disabled={itemPage*ledger.pageSize>=ledger.itemCount} onClick={()=>setItemPage(p=>p+1)}>Next</Button></div></div>
           <div><h3 className="font-semibold">Book balance change journal</h3><p className="text-xs text-muted-foreground">Opening snapshots reflect existing records at migration; changes are captured with their database transaction. A dash means no record in this location, not a physical stock issue or receipt. Earlier movements are not reconstructed.</p></div>
@@ -1116,6 +1116,8 @@ export function InventoryRequestsPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
+  const [custody,setCustody]=useState<{request:any;action:'reserve'|'issue'|'release'}|null>(null);
+  const [lineId,setLineId]=useState('');const [issueQty,setIssueQty]=useState('');const [custodyNote,setCustodyNote]=useState('');const [custodyBusy,setCustodyBusy]=useState(false);
   const [requests, setRequests] = useState<any[]>([]);
   const [kpis, setKpis] = useState<any>({});
   const [inventoryItems, setInventoryItems] = useState<any[]>([]);
@@ -1179,10 +1181,24 @@ export function InventoryRequestsPage() {
     } catch { toast.error(`Failed to ${action} request`); }
   };
 
+  const openCustody=(request:any,action:'reserve'|'issue'|'release')=>{setLineId('');setIssueQty('');setCustodyNote('');setCustody({request,action});};
+  const commitCustody=async()=>{
+    if(!custody||custodyBusy)return;
+    const quantity=Number(issueQty);
+    if(custody.action==='issue'&&(!lineId||!Number.isFinite(quantity)||quantity<=0)){toast.error('Select a line and enter a positive quantity');return;}
+    if(custody.action==='release'&&!custodyNote.trim()){toast.error('Enter the release reason');return;}
+    setCustodyBusy(true);
+    try{
+      const res=await api.post('/api/inventory/requests/'+custody.request.id+'/custody',{action:custody.action,expectedVersion:custody.request.custodyVersion,confirmed:true,lineId,quantity,notes:custodyNote});
+      if(res.success){toast.success('Store custody recorded');setCustody(null);await fetchRequests();}
+      else{toast.error(res.error||'Could not record custody');setCustody(null);await fetchRequests();}
+    }catch{toast.error('Could not record custody; refresh before retrying');setCustody(null);await fetchRequests();}finally{setCustodyBusy(false);}
+  };
+
   return (
     <div className="page-content">
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <div><h1 className="text-2xl font-bold tracking-tight">Inventory Requests</h1><p className="text-muted-foreground mt-1">Submit material requests. Approval alone does not reserve or issue stock.</p></div>
+        <div><h1 className="text-2xl font-bold tracking-tight">Inventory Requests</h1><p className="text-muted-foreground mt-1">Submit material requests. Approval authorizes; reserve available quantities, then confirm physical handover or release unused holds.</p></div>
         {(hasPermission('material_requisitions.create') || isAdmin()) && <Button onClick={() => setCreateOpen(true)} className="bg-emerald-600 hover:bg-emerald-700 text-white"><Plus className="h-4 w-4 mr-2" />New Request</Button>}
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -1192,7 +1208,7 @@ export function InventoryRequestsPage() {
       </div>
       <div className="filter-row flex items-center gap-3 flex-wrap">
         <div className="relative flex-1 min-w-[200px] max-w-sm"><Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" /><Input placeholder="Search requests..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9" /></div>
-        <Select value={filterStatus} onValueChange={setFilterStatus}><SelectTrigger className="w-44"><SelectValue placeholder="Status" /></SelectTrigger><SelectContent><SelectItem value="all">All Status</SelectItem><SelectItem value="pending">Pending</SelectItem><SelectItem value="approved">Approved</SelectItem><SelectItem value="partially_fulfilled">Partial</SelectItem><SelectItem value="fulfilled">Fulfilled</SelectItem><SelectItem value="rejected">Rejected</SelectItem></SelectContent></Select>
+        <Select value={filterStatus} onValueChange={setFilterStatus}><SelectTrigger className="w-44"><SelectValue placeholder="Status" /></SelectTrigger><SelectContent><SelectItem value="all">All Status</SelectItem><SelectItem value="pending">Pending</SelectItem><SelectItem value="approved">Approved</SelectItem><SelectItem value="partially_fulfilled">Partial</SelectItem><SelectItem value="fulfilled">Fulfilled</SelectItem><SelectItem value="rejected">Rejected</SelectItem><SelectItem value="closed">Closed / released</SelectItem></SelectContent></Select>
         <Select value={filterPriority} onValueChange={setFilterPriority}><SelectTrigger className="w-36"><SelectValue placeholder="Priority" /></SelectTrigger><SelectContent><SelectItem value="all">All Priority</SelectItem><SelectItem value="low">Low</SelectItem><SelectItem value="medium">Medium</SelectItem><SelectItem value="high">High</SelectItem><SelectItem value="urgent">Urgent</SelectItem></SelectContent></Select>
       </div>
       <Card className="border-0 shadow-sm">
@@ -1207,17 +1223,28 @@ export function InventoryRequestsPage() {
                 <TableCell className="hidden sm:table-cell">{r.items?.length || 0}</TableCell>
                 <TableCell className="hidden sm:table-cell text-muted-foreground">{r.requestedBy?.fullName || '-'}</TableCell>
                 <TableCell><PriorityBadge priority={r.priority} /></TableCell>
-                <TableCell><Badge variant="outline" className={reqStatusColors[r.status]}>{r.status?.replace(/_/g, ' ').toUpperCase()}</Badge></TableCell>
+                <TableCell><Badge variant="outline" className={reqStatusColors[r.status]}>{r.status?.replace(/_/g, ' ').toUpperCase()}</Badge>{r.items?.some((line:any)=>line.quantityReserved>0)&&<div className="text-xs text-muted-foreground mt-1">Reservation active</div>}</TableCell>
                 <TableCell className="hidden lg:table-cell text-xs text-muted-foreground">{formatDate(r.createdAt)}</TableCell>
                 <TableCell className="text-right whitespace-nowrap">
                   {r.status === 'pending' && r.plantId && (hasPermission('material_requisitions.approve') || isAdmin()) && <Button size="sm" variant="outline" className="h-7 text-xs mr-1" onClick={() => handleRequestAction(r.id, 'approve')}>Approve</Button>}
                   {r.status === 'pending' && r.plantId && (hasPermission('material_requisitions.reject') || isAdmin()) && <Button size="sm" variant="ghost" className="h-7 text-xs text-red-600" onClick={() => handleRequestAction(r.id, 'reject')}>Reject</Button>}
+                  {r.status==='approved'&&!r.reservationStartedAt&&r.plantId&&(hasPermission('inventory.reserve')||isAdmin())&&<Button size="sm" variant="outline" onClick={()=>openCustody(r,'reserve')}>Reserve</Button>}
+                  {r.items?.some((line:any)=>line.quantityReserved>0)&&<div className="flex flex-wrap justify-end gap-1">{(hasPermission('material_requisitions.issue')||isAdmin())&&<Button size="sm" variant="outline" onClick={()=>openCustody(r,'issue')}>Issue</Button>}{(hasPermission('inventory.reserve')||isAdmin())&&<Button size="sm" variant="outline" onClick={()=>openCustody(r,'release')}>Release</Button>}</div>}
                 </TableCell>
               </TableRow>
             ))}
           </TableBody></Table>
         </div>
       </Card>
+      <ResponsiveDialog open={!!custody} onOpenChange={open=>{if(!open&&!custodyBusy)setCustody(null);}}>
+        {custody&&<div className="space-y-4">
+          <div><h2 className="text-lg font-semibold capitalize">{custody.action} — {custody.request.requestNumber}</h2><p className="text-sm text-muted-foreground">{custody.action==='reserve'?'Confirm the full requested quantities are set aside at their registered locations. Available stock decreases.':custody.action==='issue'?'Confirm actual handover. Available stock was already debited when reserved.':'Confirm the outstanding quantities are back in available stock. Issued quantities remain issued; this closes the request.'}</p></div>
+          <div className="max-h-[40vh] overflow-auto rounded border"><Table><TableHeader><TableRow><TableHead>Item</TableHead><TableHead>Requested</TableHead><TableHead>Reserved</TableHead><TableHead>Issued</TableHead></TableRow></TableHeader><TableBody>{custody.request.items?.map((line:any)=><TableRow key={line.id}><TableCell>{line.item?.name||line.itemId}</TableCell><TableCell>{line.quantityRequested} {line.item?.unitOfMeasure}</TableCell><TableCell>{line.quantityReserved}</TableCell><TableCell>{line.quantityFulfilled}</TableCell></TableRow>)}</TableBody></Table></div>
+          {custody.action==='issue'&&<div className="space-y-2"><Label>Reserved item</Label><Select value={lineId} onValueChange={v=>{setLineId(v);setIssueQty('');}}><SelectTrigger><SelectValue placeholder="Choose item"/></SelectTrigger><SelectContent>{custody.request.items.filter((line:any)=>line.quantityReserved>0).map((line:any)=><SelectItem key={line.id} value={line.id}>{line.item?.name} — {line.quantityReserved} remaining</SelectItem>)}</SelectContent></Select><Label>Physical issue quantity</Label><Input type="number" min="0" step="any" value={issueQty} onChange={e=>setIssueQty(e.target.value)}/></div>}
+          <div className="space-y-2"><Label>{custody.action==='release'?'Release reason *':'Notes'}</Label><Textarea value={custodyNote} onChange={e=>setCustodyNote(e.target.value)}/></div>
+          <div className="flex justify-end gap-2"><Button variant="outline" disabled={custodyBusy} onClick={()=>setCustody(null)}>Cancel</Button><Button disabled={custodyBusy} onClick={commitCustody}>{custodyBusy?'Recording…':'Confirm '+custody.action}</Button></div>
+        </div>}
+      </ResponsiveDialog>
       <ResponsiveDialog open={createOpen} onOpenChange={setCreateOpen}>
         
           <div className="space-y-1.5 mb-4"><h2 className="text-lg font-semibold leading-none tracking-tight">New Inventory Request</h2><p className="text-sm text-muted-foreground">Submit a material requisition for inventory items.</p></div>

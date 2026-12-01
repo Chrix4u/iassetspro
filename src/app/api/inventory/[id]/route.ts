@@ -3,6 +3,7 @@ import { db } from '@/lib/db';
 import { getSession, hasPermission, hasAnyPermission, isAdmin } from '@/lib/auth';
 import { canAccessPlantStrict, getPlantScope } from '@/lib/plant-scope';
 import { canWriteInventoryPlant } from '@/lib/inventory-plant-ownership';
+import { assertNoOpenReservations } from '@/lib/inventory-reservation-guards';
 import { registeredInventoryLocation } from '@/lib/inventory-location-ownership';
 import { reject, relocationError } from '@/lib/inventory-relocation';
 
@@ -113,6 +114,7 @@ export async function PUT(
       // A registered location can only change through an approved relocation.
       // A previously unregistered item may be bound once after physical review.
       const supplied = body.locationId;
+      if((supplied!==undefined&&supplied!==existing.locationId)||(body.unitOfMeasure!==undefined&&body.unitOfMeasure!==existing.unitOfMeasure)||body.isActive===false)await assertNoOpenReservations(tx,id);
       if(supplied!==undefined&&supplied!==existing.locationId){
         if(existing.locationId!==null||typeof supplied!=='string'||!supplied||body.confirmLocation!==true)return reject(409,'Registered location changes require the relocation workflow; initial binding requires physical confirmation');
         if(await tx.inventoryTransfer.findFirst({where:{itemId:id},select:{id:true}}))return reject(409,'Existing transfer history requires reconciliation before binding');
@@ -123,7 +125,7 @@ export async function PUT(
         delete updateData.location;
       }
       const result = await tx.inventoryItem.update({
-      where: { id, plantId: existing.plantId, locationId: existing.locationId },
+      where: { id, plantId: existing.plantId, locationId: existing.locationId, updatedAt:existing.updatedAt },
       data: updateData,
       include: {
         plant: { select: { id: true, name: true, code: true } },
@@ -171,26 +173,16 @@ export async function DELETE(
       return NextResponse.json({ success: false, error: 'Plant write access required' }, { status: 403 });
     }
     // Soft delete (isActive=false)
-    const deactivated = await db.inventoryItem.update({
-      where: { id, plantId: existing.plantId },
-      data: { isActive: false },
-    });
-
-    // Create audit log
-    await db.auditLog.create({
-      data: {
-        userId: session.userId,
-        action: 'delete',
-        entityType: 'inventory_item',
-        entityId: id,
-        oldValues: JSON.stringify({ name: existing.name, itemCode: existing.itemCode, isActive: true }),
-        newValues: JSON.stringify({ isActive: false }),
-      },
-    });
+    const deactivated=await db.$transaction(async tx=>{
+      await assertNoOpenReservations(tx,id);
+      const row=await tx.inventoryItem.update({where:{id,plantId:existing.plantId,updatedAt:existing.updatedAt},data:{isActive:false}});
+      await tx.auditLog.create({data:{userId:session.userId,plantId:existing.plantId,action:'delete',entityType:'inventory_item',entityId:id,oldValues:JSON.stringify({name:existing.name,itemCode:existing.itemCode,isActive:existing.isActive}),newValues:JSON.stringify({isActive:false})}});
+      return row;
+    },{isolationLevel:'Serializable'});
 
     return NextResponse.json({ success: true, data: deactivated });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Failed to deactivate inventory item';
-    return NextResponse.json({ success: false, error: message }, { status: 500 });
+    const {status,message}=relocationError(error);
+    return NextResponse.json({success:false,error:status===500?'Failed to deactivate inventory item':message},{status});
   }
 }

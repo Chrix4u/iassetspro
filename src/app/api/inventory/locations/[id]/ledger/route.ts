@@ -3,6 +3,7 @@ import { db } from '@/lib/db';
 import { getSession } from '@/lib/auth';
 import { getPlantScope } from '@/lib/plant-scope';
 import { canReadInventoryLocations, inventoryLocationWhere } from '@/lib/inventory-location-ownership';
+import { openInventoryReservations } from '@/lib/inventory-reservation-guards';
 import { reject, relocationError } from '@/lib/inventory-relocation';
 
 function pageParam(value:string|null){
@@ -33,7 +34,8 @@ export async function GET(request:NextRequest,{params}:{params:Promise<{id:strin
         tx.inventoryBalanceEvent.count({where}),
         tx.inventoryItem.count({where:{locationId:id,plantId:{not:location.plantId}}})
       ]);
-      return {location,items:items.map(item=>({...item,quantityValid:Number.isFinite(item.currentStock)&&item.currentStock>=0})),events,itemCount,eventCount,itemPage,eventPage,pageSize,reconciliationRequired:mismatchCount>0||!location.isActive,mode:'single_location_book_balance',physicalCountVerified:false};
+      const balances=await Promise.all(items.map(async item=>{const held=await openInventoryReservations(tx,item.id);return {...item,reservedQuantity:held.general+held.repair,quantityValid:Number.isFinite(item.currentStock)&&item.currentStock>=0&&Number.isFinite(held.general+held.repair)&&held.general+held.repair>=0};}));
+      return {location,items:balances,events,itemCount,eventCount,itemPage,eventPage,pageSize,reconciliationRequired:mismatchCount>0||!location.isActive,mode:'single_location_book_balance',physicalCountVerified:false};
     },{isolationLevel:'RepeatableRead'});
     return NextResponse.json({success:true,data});
   }catch(error){const {status,message}=relocationError(error);return NextResponse.json({success:false,error:status===500?'Could not load location balance journal':message},{status});}

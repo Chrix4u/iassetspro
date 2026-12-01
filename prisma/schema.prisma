@@ -1739,20 +1739,22 @@ model InventoryAdjustment {
 }
 
 model InventoryRequest {
-  id            String    @id @default(cuid())
-  requestNumber String    @unique // IR-YYYYMM-NNNN
-  title         String
-  description   String?
-  status        String    @default("pending") // pending, approved, partially_fulfilled, fulfilled, rejected, closed
-  priority      String    @default("medium") // low, medium, high, urgent
-  requestedById String
-  departmentId  String?
-  plantId       String?
-  approvedById  String?
-  approvedAt    DateTime?
-  notes         String?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  id                   String    @id @default(cuid())
+  requestNumber        String    @unique // IR-YYYYMM-NNNN
+  title                String
+  description          String?
+  status               String    @default("pending") // pending, approved, partially_fulfilled, fulfilled, rejected, closed
+  priority             String    @default("medium") // low, medium, high, urgent
+  requestedById        String
+  departmentId         String?
+  plantId              String?
+  approvedById         String?
+  approvedAt           DateTime?
+  notes                String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  custodyVersion       Int       @default(0)
+  reservationStartedAt DateTime?
 
   items       InventoryRequestItem[]
   requestedBy User                   @relation("InvReqRequestedBy", fields: [requestedById], references: [id])
@@ -1762,13 +1764,17 @@ model InventoryRequest {
 }
 
 model InventoryRequestItem {
-  id                String  @id @default(cuid())
-  requestId         String
-  itemId            String
-  quantityRequested Float
-  quantityFulfilled Float   @default(0)
-  unitCost          Float?
-  notes             String?
+  id                    String  @id @default(cuid())
+  requestId             String
+  itemId                String
+  quantityRequested     Float
+  quantityFulfilled     Float   @default(0)
+  unitCost              Float?
+  notes                 String?
+  quantityReserved      Float   @default(0)
+  quantityReleased      Float   @default(0)
+  reservationLocationId String?
+  reservationUnit       String?
 
   request InventoryRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
   item    InventoryItem    @relation(fields: [itemId], references: [id])

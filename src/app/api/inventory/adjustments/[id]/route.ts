@@ -4,6 +4,7 @@ import { getSession, hasPermission, isAdmin } from '@/lib/auth';
 import { getPlantScope } from '@/lib/plant-scope';
 import { canWriteInventoryPlant } from '@/lib/inventory-plant-ownership';
 import { reject, relocationError } from '@/lib/inventory-relocation';
+import { assertNoOpenReservations } from '@/lib/inventory-reservation-guards';
 import { parseInventoryCount } from '@/lib/inventory-adjustment-count';
 const include={item:{select:{id:true,name:true,itemCode:true}},createdBy:{select:{id:true,fullName:true}},approvedBy:{select:{id:true,fullName:true}}} as const;
 function response(status:number,error:string){return NextResponse.json({success:false,error},{status});}
@@ -25,6 +26,7 @@ export async function PUT(request:NextRequest,{params}:{params:Promise<{id:strin
       const notes=typeof body.notes==='string'?body.notes.trim().slice(0,2000):'';
       const status=body.action==='approve'?'approved':'rejected';
       if(status==='approved'){
+        await assertNoOpenReservations(tx,item.id);
         if(record.expectedStock===null||record.countedStock===null||!record.expectedItemUpdatedAt)return reject(409,'Legacy adjustment has no verified count snapshot. Reject and submit a new physical count.');
         const reviewed=parseInventoryCount({itemId:item.id,type:record.type,expectedStock:record.expectedStock,countedStock:record.countedStock,reason:record.reason});
         if(reviewed.quantity!==record.quantity||!item.isActive||item.currentStock!==record.expectedStock||item.locationId!==record.expectedLocationId||item.updatedAt.getTime()!==record.expectedItemUpdatedAt.getTime())return reject(409,'Inventory changed after this count; reject and recount');

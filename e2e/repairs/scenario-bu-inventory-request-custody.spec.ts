@@ -1,0 +1,42 @@
+import {test,expect} from '@playwright/test';
+import {randomUUID} from 'node:crypto';
+import {PrismaClient} from '@prisma/client';
+import {createAdapter} from '../../src/lib/create-postgres-adapter';
+import {getToken,lookupPlantId,lookupUserByKey} from './helpers/api';
+test('Approved requisitions reserve, partially issue and release exactly once',async({request})=>{
+ const isolated=process.env.CI==='true'&&process.env.DATABASE_URL?.includes('/repairs_uat?schema=public')&&process.env.PLAYWRIGHT_BASE_URL==='http://127.0.0.1:3000';
+ if(process.env.CI==='true'&&!isolated)throw Error('Requires isolated Repairs UAT database');
+ test.skip(!isolated,'Never seed production inventory');
+ const token=await getToken('inventory_manager'),a=await lookupPlantId(token,'PLANT-A'),b=await lookupPlantId(token,'PLANT-B'),user=await lookupUserByKey(token,'inventory_manager');
+ const headers=(plant:string)=>({Authorization:'Bearer '+token,'X-Plant-ID':plant});
+ const db=new PrismaClient({adapter:createAdapter(process.env.DATABASE_URL!)});
+ const suffix=randomUUID().slice(0,8);
+ try{
+  const loc=await db.inventoryLocation.create({data:{code:'CI-CUSTODY-'+suffix,name:'CI custody',plantId:a,createdById:user}});
+  const item=await db.inventoryItem.create({data:{name:'CI custody item',itemCode:'CI-CUSTODY-'+suffix,plantId:a,locationId:loc.id,currentStock:10,createdById:user,specification:'',imageUrls:'[]'}});
+  const endpoint='/api/inventory/requests';
+  const made=await request.post(endpoint,{headers:headers(a),data:{title:'CI custody',items:[{itemId:item.id,quantity:6}]}});expect(made.status(),await made.text()).toBe(201);
+  const record=(await made.json()).data,id=record.id,lineId=record.items[0].id,url=endpoint+'/'+id;
+  const act=(action:string,version:number,other:Record<string,unknown>={},plant=a)=>request.post(url+'/custody',{headers:headers(plant),data:{action,expectedVersion:version,confirmed:true,...other}});
+  const stock=async()=>(await db.inventoryItem.findUniqueOrThrow({where:{id:item.id}})).currentStock;
+  expect((await act('reserve',0)).status()).toBe(409);
+  expect((await request.post(url+'/approve',{headers:headers(a),data:{}})).status()).toBe(200);
+  expect(await stock()).toBe(10);
+  expect((await act('reserve',0,{},b)).status()).toBe(404);
+  const outcomes=await Promise.all([act('reserve',0),act('reserve',0)]);
+  expect(outcomes.map(x=>x.status()).sort()).toEqual([200,409]);expect(await stock()).toBe(4);
+  const ledger=await request.get('/api/inventory/locations/'+loc.id+'/ledger',{headers:headers(a)});
+  expect(ledger.status()).toBe(200);expect((await ledger.json()).data.items[0]).toMatchObject({currentStock:4,reservedQuantity:6});
+  expect((await request.post('/api/inventory/'+item.id+'/stock-movements',{headers:headers(a),data:{type:'out',quantity:5}})).status()).toBe(400);
+  expect((await request.post('/api/inventory/'+item.id+'/stock-movements',{headers:headers(a),data:{type:'adjustment',quantity:10}})).status()).toBe(409);
+  expect((await request.put('/api/inventory/'+item.id,{headers:headers(a),data:{unitOfMeasure:'box'}})).status()).toBe(409);
+  expect((await act('issue',1,{lineId,quantity:7})).status()).toBe(400);
+  const issued=await act('issue',1,{lineId,quantity:2});expect(issued.status(),await issued.text()).toBe(200);
+  expect((await issued.json()).data).toMatchObject({status:'partially_fulfilled',custodyVersion:2,items:[expect.objectContaining({quantityReserved:4,quantityFulfilled:2})]});
+  expect(await stock()).toBe(4);expect((await act('issue',1,{lineId,quantity:2})).status()).toBe(409);
+  const released=await act('release',2,{notes:'Unused quantity physically returned to available stock'});expect(released.status(),await released.text()).toBe(200);
+  expect((await released.json()).data).toMatchObject({status:'closed',custodyVersion:3,items:[expect.objectContaining({quantityReserved:0,quantityReleased:4,quantityFulfilled:2})]});
+  expect(await stock()).toBe(8);expect((await act('release',2,{notes:'Replay'})).status()).toBe(409);
+  expect(await db.stockMovement.count({where:{referenceType:'inventory_request',referenceId:id}})).toBe(2);
+ }finally{await db.$disconnect();}
+});

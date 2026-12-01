@@ -12,7 +12,7 @@ export async function GET(request:NextRequest){
   try{
     const session=getSession(request);
     if(!session)return fail(401,'Not authenticated');
-    if(!isAdmin(session)&&!hasAnyPermission(session,['material_requisitions.view','material_requisitions.create','material_requisitions.update','material_requisitions.approve','material_requisitions.reject']))return fail(403,'Insufficient permissions');
+    if(!isAdmin(session)&&!hasAnyPermission(session,['material_requisitions.view','material_requisitions.create','material_requisitions.update','material_requisitions.approve','material_requisitions.reject','material_requisitions.issue','inventory.reserve']))return fail(403,'Insufficient permissions');
     const scope=await getPlantScope(request,session);if(scope.denyAccess)return fail(403,'Access denied');
     const scoped=requestScope(scope);
     const {searchParams}=request.nextUrl,search=searchParams.get('search'),status=searchParams.get('status'),priority=searchParams.get('priority');

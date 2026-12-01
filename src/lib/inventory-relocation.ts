@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { assertNoOpenReservations } from '@/lib/inventory-reservation-guards';
 export class RelocationError extends Error {
   constructor(public readonly status:number,message:string){super(message);}
 }
@@ -17,6 +18,7 @@ export function parseRelocation(input:unknown){
   return {itemId,fromLocationId,toLocationId,quantity};
 }
 export async function validateRelocation(tx:Prisma.TransactionClient,item:{id:string;plantId:string;locationId:string|null;currentStock:number;isActive:boolean},input:ReturnType<typeof parseRelocation>){
+  await assertNoOpenReservations(tx,item.id);
   if(!item.isActive)return reject(400,'Inactive inventory cannot be relocated');
   if(!item.locationId||item.locationId!==input.fromLocationId)return reject(409,'Source must match registered item location');
   if(!Number.isFinite(item.currentStock)||item.currentStock<=0||item.currentStock!==input.quantity)return reject(409,'Only whole-stock relocation is supported. Refresh the current quantity. Partial transfers require a location balance ledger.');

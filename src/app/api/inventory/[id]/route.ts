@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { getSession, hasPermission, isAdmin } from '@/lib/auth';
+import { getSession, hasPermission, hasAnyPermission, isAdmin } from '@/lib/auth';
+import { canAccessPlantStrict, getPlantScope } from '@/lib/plant-scope';
+import { canWriteInventoryPlant } from '@/lib/inventory-plant-ownership';
 
 export async function GET(
   request: NextRequest,
@@ -12,7 +14,11 @@ export async function GET(
       return NextResponse.json({ success: false, error: 'Not authenticated' }, { status: 401 });
     }
 
+    if (!isAdmin(session) && !hasAnyPermission(session, ['inventory.view_all', 'inventory.manage', 'inventory.create', 'inventory.update', 'inventory.stock_in', 'inventory.stock_out', 'inventory.reserve', 'inventory.export'])) {
+      return NextResponse.json({ success: false, error: 'Insufficient permissions' }, { status: 403 });
+    }
     const { id } = await params;
+    const scope = await getPlantScope(request, session);
 
     const item = await db.inventoryItem.findUnique({
       where: { id },
@@ -35,6 +41,7 @@ export async function GET(
       );
     }
 
+    if (!canAccessPlantStrict(scope, item.plantId)) return NextResponse.json({ success: false, error: 'Access denied' }, { status: 403 });
     return NextResponse.json({ success: true, data: item });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to load inventory item';
@@ -66,13 +73,20 @@ export async function PUT(
       );
     }
 
+    const scope = await getPlantScope(request, session);
+    if (!(await canWriteInventoryPlant(scope, session, existing.plantId))) {
+      return NextResponse.json({ success: false, error: 'Plant write access required' }, { status: 403 });
+    }
+    if (body.plantId !== undefined && body.plantId !== existing.plantId) {
+      return NextResponse.json({ success: false, error: 'Inventory item plant is immutable; use the inventory transfer workflow for stock movements' }, { status: 400 });
+    }
     // Build update data
     const updateData: Record<string, unknown> = {};
     const allowedFields = [
       'name', 'description', 'category', 'unitOfMeasure', 'minStockLevel',
       'maxStockLevel', 'reorderQuantity', 'unitCost', 'supplier',
       'supplierPartNumber', 'location', 'binLocation', 'shelfLocation',
-      'plantId', 'specification', 'imageUrls', 'isActive',
+      'specification', 'imageUrls', 'isActive',
     ];
 
     for (const field of allowedFields) {
@@ -94,7 +108,7 @@ export async function PUT(
     }
 
     const updated = await db.inventoryItem.update({
-      where: { id },
+      where: { id, plantId: existing.plantId },
       data: updateData,
       include: {
         plant: { select: { id: true, name: true, code: true } },
@@ -144,9 +158,13 @@ export async function DELETE(
       );
     }
 
+    const scope = await getPlantScope(request, session);
+    if (!(await canWriteInventoryPlant(scope, session, existing.plantId))) {
+      return NextResponse.json({ success: false, error: 'Plant write access required' }, { status: 403 });
+    }
     // Soft delete (isActive=false)
     const deactivated = await db.inventoryItem.update({
-      where: { id },
+      where: { id, plantId: existing.plantId },
       data: { isActive: false },
     });
 

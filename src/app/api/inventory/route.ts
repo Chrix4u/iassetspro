@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession, hasPermission, hasAnyPermission, isAdmin } from '@/lib/auth';
 import { getPlantScope, canAccessPlant, getPlantFilterWhere } from '@/lib/plant-scope';
+import { canWriteInventoryPlant } from '@/lib/inventory-plant-ownership';
 
 export async function GET(request: NextRequest) {
   try {
@@ -86,27 +87,17 @@ export async function GET(request: NextRequest) {
       Object.assign(where, getPlantFilterWhere(plantScope));
     }
 
-    const items = await db.inventoryItem.findMany({
-      where,
-      ...(isLookup
-        ? {
-            select: {
-              id: true,
-              itemCode: true,
-              name: true,
-              currentStock: true,
-              minStockLevel: true,
-              unitOfMeasure: true,
-              plantId: true,
-            },
-          }
-        : {
-            include: {
-              plant: { select: { id: true, name: true, code: true } },
-            },
-          }),
-      orderBy: { name: 'asc' },
-    });
+    const items = isLookup
+      ? await db.inventoryItem.findMany({
+          where,
+          select: { id: true, itemCode: true, name: true, currentStock: true, minStockLevel: true, unitOfMeasure: true, plantId: true },
+          orderBy: { name: 'asc' },
+        })
+      : await db.inventoryItem.findMany({
+          where,
+          include: { plant: { select: { id: true, name: true, code: true } } },
+          orderBy: { name: 'asc' },
+        });
 
     // Post-filter for lowStock (compare currentStock <= minStockLevel)
     let filteredItems = items;
@@ -160,11 +151,16 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (!plantId) {
+    if (typeof plantId !== 'string' || !plantId) {
       return NextResponse.json(
         { success: false, error: 'Plant is required' },
         { status: 400 }
       );
+    }
+
+    const plantScope = await getPlantScope(request, session);
+    if (!(await canWriteInventoryPlant(plantScope, session, plantId))) {
+      return NextResponse.json({ success: false, error: 'Plant write access required' }, { status: 403 });
     }
 
     // Check item code uniqueness

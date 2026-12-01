@@ -376,6 +376,7 @@ export function InventoryPage() {
               <div className="space-y-1.5"><Label>Plant</Label>
                 <AsyncSearchableSelect
                   value={form.plantId}
+                  disabled={!!editId}
                   onValueChange={(val) => setForm(f => ({ ...f, plantId: val }))}
                   fetchOptions={async () => {
                     const res = await api.get('/api/plants');
@@ -390,10 +391,11 @@ export function InventoryPage() {
                   }}
                   placeholder="Select plant..."
                 />
+                {editId && <p className="text-xs text-muted-foreground">Plant ownership is fixed. Use stock transfers to move materials.</p>}
               </div>
             </div>
             <div className="grid grid-cols-4 gap-3">
-              <div className="space-y-1.5"><Label>Current Stock</Label><Input type="number" value={form.currentStock} onChange={e => setForm(f => ({ ...f, currentStock: e.target.value }))} /></div>
+              <div className="space-y-1.5"><Label>Current Stock</Label><Input type="number" disabled={!!editId} value={form.currentStock} onChange={e => setForm(f => ({ ...f, currentStock: e.target.value }))} /></div>
               <div className="space-y-1.5"><Label>Min Stock Level</Label><Input type="number" value={form.minStockLevel} onChange={e => setForm(f => ({ ...f, minStockLevel: e.target.value }))} /></div>
               <div className="space-y-1.5"><Label>Max Stock Level</Label><Input type="number" value={form.maxStockLevel} onChange={e => setForm(f => ({ ...f, maxStockLevel: e.target.value }))} /></div>
               <div className="space-y-1.5"><Label>Reorder Qty</Label><Input type="number" value={form.reorderQuantity} onChange={e => setForm(f => ({ ...f, reorderQuantity: e.target.value }))} /></div>

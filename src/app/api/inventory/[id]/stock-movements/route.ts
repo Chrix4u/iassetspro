@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession, hasAnyPermission, isAdmin } from '@/lib/auth';
 import { canAccessPlantStrict, getPlantScope } from '@/lib/plant-scope';
+import { canWriteInventoryPlant } from '@/lib/inventory-plant-ownership';
 
 export async function GET(
   request: NextRequest,
@@ -76,7 +77,7 @@ export async function POST(
       const item = await tx.inventoryItem.findUnique({ where: { id } });
       if (!item) throw new Error('NOT_FOUND:Inventory item not found');
       if (!item.isActive) throw new Error('VALIDATION:Cannot move stock for inactive item');
-      if (!canAccessPlantStrict(plantScope, item.plantId)) throw new Error('FORBIDDEN:Inventory item is outside your plant scope');
+      if (!(await canWriteInventoryPlant(plantScope, session, item.plantId))) throw new Error('FORBIDDEN:Plant write access required');
 
       const previousStock = item.currentStock;
       const newStock = type === 'in'
@@ -89,7 +90,7 @@ export async function POST(
       }
 
       const claim = await tx.inventoryItem.updateMany({
-        where: { id, currentStock: previousStock, isActive: true },
+        where: { id, plantId: item.plantId, currentStock: previousStock, isActive: true },
         data: { currentStock: newStock },
       });
       if (claim.count !== 1) throw new Error('CONFLICT:Inventory stock changed concurrently; refresh and retry');

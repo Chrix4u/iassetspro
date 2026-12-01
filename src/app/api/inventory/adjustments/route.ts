@@ -5,6 +5,7 @@ import { getSession, hasAnyPermission, hasPermission, isAdmin } from '@/lib/auth
 import { getPlantScope } from '@/lib/plant-scope';
 import { canWriteInventoryPlant } from '@/lib/inventory-plant-ownership';
 import { reject, relocationError } from '@/lib/inventory-relocation';
+import { assertNoOpenReservations } from '@/lib/inventory-reservation-guards';
 import { parseInventoryCount } from '@/lib/inventory-adjustment-count';
 
 const include = {item:{select:{id:true,name:true,itemCode:true}},createdBy:{select:{id:true,fullName:true}},approvedBy:{select:{id:true,fullName:true}}} as const;
@@ -46,6 +47,7 @@ export async function POST(request:NextRequest) {
       const item=await tx.inventoryItem.findUnique({where:{id:input.itemId}});
       if(!item)return reject(404,'Inventory item not found');
       if(!(await canWriteInventoryPlant(scope,session,item.plantId)))return reject(403,'Plant write access required');
+      await assertNoOpenReservations(tx,item.id);
       if(!item.isActive||item.currentStock!==input.expectedStock)return reject(409,'Item inactive or system quantity changed; refresh and recount');
       const prefix='ADJ-'+new Date().toISOString().slice(0,7).replace('-','');
       const numbers=await tx.inventoryAdjustment.findMany({where:{adjustmentNumber:{startsWith:prefix+'-'}},select:{adjustmentNumber:true}});

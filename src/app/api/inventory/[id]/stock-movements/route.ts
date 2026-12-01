@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession, hasAnyPermission, isAdmin } from '@/lib/auth';
 import { canAccessPlantStrict, getPlantScope } from '@/lib/plant-scope';
+import { assertNoOpenReservations } from '@/lib/inventory-reservation-guards';
+import { relocationError, RelocationError } from '@/lib/inventory-relocation';
 import { canWriteInventoryPlant } from '@/lib/inventory-plant-ownership';
 
 export async function GET(
@@ -79,13 +81,14 @@ export async function POST(
       if (!item.isActive) throw new Error('VALIDATION:Cannot move stock for inactive item');
       if (!(await canWriteInventoryPlant(plantScope, session, item.plantId))) throw new Error('FORBIDDEN:Plant write access required');
 
+      if(type==='adjustment')await assertNoOpenReservations(tx,item.id);
       const previousStock = item.currentStock;
       const newStock = type === 'in'
         ? previousStock + quantity
         : type === 'adjustment'
           ? quantity
           : previousStock - quantity;
-      if (newStock < 0) {
+      if (!Number.isFinite(newStock) || newStock < 0) {
         throw new Error(`VALIDATION:Insufficient stock. Current: ${previousStock}, attempted removal: ${quantity}`);
       }
 
@@ -121,10 +124,12 @@ export async function POST(
         },
       });
       return movement;
-    });
+    },{isolationLevel:'Serializable'});
 
     return NextResponse.json({ success: true, data: result }, { status: 201 });
   } catch (error: unknown) {
+    const mapped=relocationError(error);
+    if(error instanceof RelocationError||mapped.status===409)return NextResponse.json({success:false,error:mapped.message},{status:mapped.status});
     const raw = error instanceof Error ? error.message : 'Failed to create stock movement';
     if (raw.startsWith('NOT_FOUND:')) return NextResponse.json({ success: false, error: raw.slice(10) }, { status: 404 });
     if (raw.startsWith('FORBIDDEN:')) return NextResponse.json({ success: false, error: raw.slice(10) }, { status: 403 });

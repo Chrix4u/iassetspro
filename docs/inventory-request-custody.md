@@ -1,0 +1,7 @@
+# General requisition custody — 2026-12-01
+
+- Approval remains authorization only. Explicit reserve sets aside every line from an active verified same-plant registered location, atomically debits available currentStock, records a movement, and creates outstanding line holds. Existing repair reservation semantics are unchanged.
+- Issue confirms actual handover of one line or part of a line; it never debits available stock again. Close/release credits only the outstanding unissued quantity with a reason, preserving previously issued amounts. Request revision and serializable transaction reject duplicate or stale actions. No automatic legacy reservation backfill.
+- Storekeeper permissions gate reservation/release and issuance separately. Location/unit snapshots protect held quantities. Block relocation, initial rebinding, unit changes, deactivation and absolute stock-count correction while outstanding general or repair holds exist. Scoped journal shows available and reserved amounts; neither is physical certification.
+- Isolated acceptance covers partial issue, release, concurrent reserve, cross-plant access, count/metadata guards, stock shortage, replay and exactly two stock movements for reserve/release.
+- Still required: review legacy repair reservation physical reconciliation (repair reserves already decrease currentStock); full split-location allocation, multi-location issue/return paths and cross-plant transfer accounting; independent storekeeper acceptance. This PR is a single-location reservation lifecycle, not a full split-stock allocator.

@@ -5,7 +5,7 @@ import { canAccessPlantStrict, type PlantScopeResult } from '@/lib/plant-scope';
 import { canWriteInventoryPlant } from '@/lib/inventory-plant-ownership';
 import { reject } from '@/lib/inventory-relocation';
 
-export const requestInclude={items:{include:{item:{select:{id:true,name:true,itemCode:true}}}},requestedBy:{select:{id:true,fullName:true}},approvedBy:{select:{id:true,fullName:true}}} as const;
+export const requestInclude={items:{include:{item:{select:{id:true,name:true,itemCode:true,unitOfMeasure:true}}}},requestedBy:{select:{id:true,fullName:true}},approvedBy:{select:{id:true,fullName:true}}} as const;
 export function requestScope(scope:PlantScopeResult):Prisma.InventoryRequestWhereInput {
   if(scope.denyAccess)return {id:'__ACCESS_DENIED__'};
   if(scope.isSystemWide)return {};

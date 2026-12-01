@@ -45,12 +45,15 @@ test('reviewed machine proposal: one-time import, linked assemblies and retained
     return route.continue({url:url.href});
   });
   let submitted:typeof selection|undefined;
+  let savedResult:unknown;
+  const longName='Industrial Textile Stenter Machine used for fabric drying, heat setting, width control and finishing — synthetic layout fixture';
   await page.route('**/api/assets/ai-generate',async route=>{
     const payload=route.request().postDataJSON();
     expect(route.request().headers()['x-plant-id']).toBe(plant.id);
     expect(payload).toMatchObject(binding);
     if(payload.action==='preview')return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({success:true,data:{previewId,expiresAt:new Date(Date.now()+30*60*1000).toISOString(),machine,research}})});
     submitted=payload.selection;
+    if(savedResult)return route.fulfill({status:201,contentType:'application/json',body:JSON.stringify(savedResult)});
     return route.fulfill({status:409,contentType:'application/json',body:JSON.stringify({success:false,error:'Synthetic review submission captured for concurrent API acceptance'})});
   });
   await page.goto('/#/assets-machines');
@@ -88,7 +91,28 @@ test('reviewed machine proposal: one-time import, linked assemblies and retained
   // Actual atomic import race using the reviewer-selected browser payload.
   const race=await Promise.all([request.post(endpoint,{headers,data:input}),request.post(endpoint,{headers,data:input})]);
   expect(race.map(r=>r.status()).sort(),await Promise.all(race.map(r=>r.text()))+'').toEqual([201,409]);
-  const imported=(await race.find(r=>r.status()===201)!.json()).data.asset;
+  const actualResult=await race.find(r=>r.status()===201)!.json();
+  const imported=actualResult.data.asset;
+  savedResult={...actualResult,data:{...actualResult.data,asset:{...imported,name:longName,manufacturer:'Synthetic '+ 'LongManufacturer'.repeat(8),model:'Model'+ 'LongModel'.repeat(10)},research,identityCandidates:{manufacturer:'Synthetic '+ 'LongManufacturer'.repeat(8),model:'Model'+ 'LongModel'.repeat(10)}}};
+  await review.getByRole('button',{name:'Import reviewed draft'}).click();
+  const result=page.getByTestId('ai-machine-result');
+  await expect(result.getByText(longName,{exact:true})).toBeVisible();
+  for(const viewport of [{width:390,height:844},{width:809,height:840},{width:1366,height:768},{width:360,height:640}]){
+    await page.setViewportSize(viewport);
+    const action=dialog.getByRole('button',{name:'Review Asset & Location',exact:true});
+    await expect(action).toBeVisible();
+    await expect.poll(async()=>dialog.evaluate(el=>{
+      const body=el.querySelector('.responsive-dialog-body') as HTMLElement;
+      const content=el.querySelector('[data-testid="ai-machine-result"]') as HTMLElement;
+      const buttons=Array.from(el.querySelectorAll('button')).filter(b=>b.textContent?.includes('Review Asset & Location'));
+      if(!body||!content||buttons.length!==1)return false;
+      const br=body.getBoundingClientRect(),ar=buttons[0].getBoundingClientRect(),dr=el.getBoundingClientRect();
+      return body.scrollWidth<=body.clientWidth+3&&content.scrollWidth<=content.clientWidth+3&&ar.top>=br.bottom-2&&ar.bottom<=dr.bottom+1&&ar.right<=dr.right+1;
+    })).toBe(true);
+    await dialog.locator('.responsive-dialog-body').evaluate(el=>el.scrollTop=el.scrollHeight);
+    await expect(result.getByText('What you can do now:',{exact:true})).toBeInViewport();
+    await expect(action).toBeInViewport();
+  }
   expect(imported).toMatchObject({assetTag:binding.machineCode,manufacturer:null,model:null,status:'standby',condition:'unknown'});
   const stored=await db.asset.findUniqueOrThrow({where:{id:imported.id}});
   expect(stored.acquisitionCondition).toBe('unknown');

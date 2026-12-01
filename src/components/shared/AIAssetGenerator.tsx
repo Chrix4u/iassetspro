@@ -12,7 +12,6 @@ import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import type {NameResearch} from '@/lib/assets/name-first-research';
 import {initialDraftSelection,type DraftPreview,type DraftSelection} from '@/lib/assets/machine-draft-preview';
 import {MachineDraftReview} from '@/components/assets/MachineDraftReview';
@@ -105,6 +104,8 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
   };
 
   const handleClose = (open: boolean) => {
+    // Do not hide the outcome of an in-flight import that may create records.
+    if (!open && step === 'review' && inFlight.current) return;
     if (!open) reset();
     onOpenChange(open);
   };
@@ -172,17 +173,43 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
     : 0;
 
   return (
-    <ResponsiveDialog open={open} onOpenChange={handleClose}>
+    <ResponsiveDialog open={open} onOpenChange={handleClose} size="wide"
+      title={step==='input'?'AI Asset Generator':step==='generating'?'Generating engineering proposal':step==='review'?'Review proposed technical hierarchy':'Engineering Draft Created'}
+      className="ai-machine-dialog [&_.responsive-dialog-body]:min-h-0 [&_.responsive-dialog-body]:min-w-0"
+      footer={step==='input'?(<div className="flex w-full min-w-0 flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
+            <Button variant="outline" onClick={() => handleClose(false)}>Cancel</Button>
+            <Button
+              onClick={()=>void handleGenerate()}
+              disabled={!machineName.trim() || !plantId || !functionalLocationId || !acknowledgeUnverified || (!!machineCode.trim() && (machineCode.trim().length < 3 || !/^[A-Z0-9]+(?:-[A-Z0-9]+)*$/.test(machineCode.trim())))}
+              className="min-w-0 h-auto min-h-9 whitespace-normal text-center bg-violet-600 hover:bg-violet-700 text-white gap-2"
+            >
+              <Sparkles className="h-4 w-4" />
+              Generate engineering proposal
+            </Button>
+          </div>):step==='result'&&result?(<div className="flex w-full min-w-0 flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
+            <Button variant="outline" onClick={() => handleClose(false)}>Close</Button>
+            <Button
+              onClick={() => {
+                const assetId = result.asset.id;
+                handleClose(false);
+                navigate('assets-machines', { id: assetId });
+              }}
+              className="min-w-0 h-auto min-h-9 whitespace-normal text-center bg-emerald-600 hover:bg-emerald-700 text-white gap-2"
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              Review Asset & Location
+            </Button>
+          </div>):undefined}>
       {/* ── STEP 1: Input ── */}
       {step === 'input' && (
         <>
-          <div className="space-y-1.5 mb-4">
+          <div className="min-w-0 space-y-1.5 mb-4">
             <div className="flex items-center gap-2">
-              <div className="h-8 w-8 rounded-lg bg-violet-100 dark:bg-violet-900/30 flex items-center justify-center">
+              <div className="h-8 w-8 shrink-0 rounded-lg bg-violet-100 dark:bg-violet-900/30 flex items-center justify-center">
                 <Sparkles className="h-4.5 w-4.5 text-violet-600 dark:text-violet-400" />
               </div>
               <div>
-                <h2 className="text-lg font-semibold leading-none tracking-tight">AI Asset Generator</h2>
+                <p className="text-sm font-medium">Machine details</p>
                 <p className="text-sm text-muted-foreground">Enter machine details to create an unverified engineering draft</p>
               </div>
             </div>
@@ -342,17 +369,7 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
             </div>
           )}
 
-          <div className="flex flex-col-reverse gap-2 mt-4 sm:flex-row sm:justify-end">
-            <Button variant="outline" onClick={() => handleClose(false)}>Cancel</Button>
-            <Button
-              onClick={()=>void handleGenerate()}
-              disabled={!machineName.trim() || !plantId || !functionalLocationId || !acknowledgeUnverified || (!!machineCode.trim() && (machineCode.trim().length < 3 || !/^[A-Z0-9]+(?:-[A-Z0-9]+)*$/.test(machineCode.trim())))}
-              className="bg-violet-600 hover:bg-violet-700 text-white gap-2"
-            >
-              <Sparkles className="h-4 w-4" />
-              Generate engineering proposal
-            </Button>
-          </div>
+
         </>
       )}
 
@@ -390,18 +407,17 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
         <>
           <div className="space-y-1.5 mb-4">
             <div className="flex items-center gap-2">
-              <div className="h-8 w-8 rounded-lg bg-emerald-100 dark:bg-emerald-900/30 flex items-center justify-center">
+              <div className="h-8 w-8 shrink-0 rounded-lg bg-emerald-100 dark:bg-emerald-900/30 flex items-center justify-center">
                 <CheckCircle2 className="h-4.5 w-4.5 text-emerald-600 dark:text-emerald-400" />
               </div>
               <div>
-                <h2 className="text-lg font-semibold leading-none tracking-tight">Engineering Draft Created</h2>
+                <p className="text-sm font-medium">Draft saved successfully</p>
                 <p className="text-sm text-muted-foreground">AI generated {totalItems} records for this asset</p>
               </div>
             </div>
           </div>
 
-          <ScrollArea className="max-h-[60vh]">
-            <div className="grid gap-4 py-2">
+          <div data-testid="ai-machine-result" className="grid min-w-0 grid-cols-1 gap-4 py-2 [overflow-wrap:anywhere]">
               {/* Asset info card */}
               <Card className="border-0 shadow-sm bg-gradient-to-br from-violet-50 to-emerald-50 dark:from-violet-950/20 dark:to-emerald-950/20">
                 <CardContent className="p-4">
@@ -419,14 +435,14 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
                       <Building2 className="h-6 w-6 text-violet-600" />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <h3 className="font-semibold text-base truncate">{result.asset.name}</h3>
-                      <p className="text-xs text-muted-foreground font-mono mt-0.5">{result.asset.assetTag}</p>
+                      <h3 className="min-w-0 font-semibold text-base whitespace-normal [overflow-wrap:anywhere]">{result.asset.name}</h3>
+                      <p className="text-xs text-muted-foreground font-mono mt-0.5 [overflow-wrap:anywhere]">{result.asset.assetTag}</p>
                       <div className="flex flex-wrap gap-1.5 mt-2">
                         {result.asset.manufacturer && (
-                          <Badge variant="outline" className="text-[10px]">{result.asset.manufacturer}</Badge>
+                          <Badge variant="outline" className="max-w-full whitespace-normal [overflow-wrap:anywhere] text-[10px]">{result.asset.manufacturer}</Badge>
                         )}
                         {result.asset.model && (
-                          <Badge variant="outline" className="text-[10px]">{result.asset.model}</Badge>
+                          <Badge variant="outline" className="max-w-full whitespace-normal [overflow-wrap:anywhere] text-[10px]">{result.asset.model}</Badge>
                         )}
                         <Badge
                           variant="outline"
@@ -449,12 +465,12 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
               {result.research&&<Card><CardContent className="p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold">Machine identity & public sources</h3><Badge variant="outline">{result.research.status.replaceAll('-',' ')}</Badge></div>
                 <p className="text-xs text-muted-foreground">{result.research.note}</p>
-                <div className="grid sm:grid-cols-2 gap-2 text-sm"><div>Manufacturer candidate: <strong>{result.identityCandidates?.manufacturer||'Unknown'}</strong></div><div>Model candidate: <strong>{result.identityCandidates?.model||'Unknown'}</strong></div></div>
+                <div className="grid min-w-0 grid-cols-1 gap-2 text-sm md:grid-cols-2 [&>*]:min-w-0"><div>Manufacturer candidate: <strong>{result.identityCandidates?.manufacturer||'Unknown'}</strong></div><div>Model candidate: <strong>{result.identityCandidates?.model||'Unknown'}</strong></div></div>
                 <p className="text-xs text-muted-foreground">Candidates are not confirmed nameplate values. This is not an OEM-certified hierarchy.</p>
                 {result.research.candidates.map(source=><div key={source.url} className="border rounded-md p-2 min-w-0"><a href={source.url} target="_blank" rel="noopener noreferrer" className="text-sm font-medium text-primary underline break-words">{source.title}</a><p className="text-xs text-muted-foreground break-words">{source.host} · {source.kind}</p><p className="text-xs mt-1 break-words">{source.snippet}</p></div>)}
               </CardContent></Card>}
               {/* Summary grid */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              <div className="grid min-w-0 grid-cols-2 gap-2 md:grid-cols-3">
                 {[
                   { icon: Layers, label: 'Sub-systems', value: result.summary.subsystems, color: 'text-blue-600' },
                   { icon: Wrench, label: 'Components', value: result.summary.components, color: 'text-indigo-600' },
@@ -467,7 +483,7 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
                   { icon: Activity, label: 'Digital Twin', value: result.summary.digitalTwin, color: 'text-cyan-600' },
                   { icon: Box, label: 'System Diagram', value: result.summary.systemDiagram, color: 'text-fuchsia-600' },
                 ].map(s => (
-                  <div key={s.label} className="flex items-center gap-2.5 p-2.5 rounded-lg bg-muted/50 border">
+                  <div key={s.label} className="flex min-w-0 items-center gap-2.5 p-2.5 rounded-lg bg-muted/50 border">
                     <s.icon className={`h-4 w-4 ${s.color} shrink-0`} />
                     <div className="min-w-0">
                       <p className="text-lg font-bold leading-none">{s.value}</p>
@@ -497,23 +513,9 @@ export function AIAssetGenerator({ open, onOpenChange, onSuccess }: AIAssetGener
                   <li>• Confirm the installed configuration before maintenance commissioning</li>
                 </ul>
               </div>
-            </div>
-          </ScrollArea>
-
-          <div className="flex flex-col-reverse gap-2 mt-4 sm:flex-row sm:justify-end">
-            <Button variant="outline" onClick={() => handleClose(false)}>Close</Button>
-            <Button
-              onClick={() => {
-                const assetId = result.asset.id;
-                handleClose(false);
-                navigate('assets-machines', { id: assetId });
-              }}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white gap-2"
-            >
-              <CheckCircle2 className="h-4 w-4" />
-              Review Asset & Location
-            </Button>
           </div>
+
+
         </>
       )}
     </ResponsiveDialog>

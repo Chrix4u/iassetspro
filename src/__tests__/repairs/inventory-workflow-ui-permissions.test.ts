@@ -15,10 +15,14 @@ const transferUpdateRoute = read('src/app/api/inventory/transfers/[id]/route.ts'
 
 describe('inventory workflow UI permission alignment', () => {
   it('uses the adjustment permissions enforced by the API and exposes pending decisions', () => {
-    expect(adjustmentCreateRoute).toContain("hasPermission(session, 'inventory_adjustments.create')");
-    expect(adjustmentUpdateRoute).toContain("hasPermission(session, 'inventory_adjustments.update')");
+    expect(adjustmentCreateRoute).toMatch(/hasPermission\(session,\s*'inventory_adjustments\.create'\)/);
+    expect(adjustmentUpdateRoute).toMatch(/hasPermission\(session,\s*'inventory_adjustments\.approve'\)/);
+    expect(adjustmentUpdateRoute).toContain("canWriteInventoryPlant(scope,session,item.plantId)");
+    expect(adjustmentUpdateRoute).toContain("currentStock:record.countedStock");
+    expect(adjustmentUpdateRoute).not.toContain("body.type");
     expect(ui).toContain("hasPermission('inventory_adjustments.create')");
-    expect(ui).toContain("hasPermission('inventory_adjustments.update')");
+    expect(ui).toContain("hasPermission('inventory_adjustments.approve')");
+    expect(ui).not.toContain("type: action === 'approve' ? 'gain' : 'loss'");
     expect(ui).toContain("handleAction(a.id, 'approve')");
     expect(ui).toContain("handleAction(a.id, 'reject')");
   });

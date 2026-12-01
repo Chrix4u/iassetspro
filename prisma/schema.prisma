@@ -1691,23 +1691,23 @@ model InventoryLocation {
 }
 
 model InventoryAdjustment {
-  id               String    @id @default(cuid())
-  adjustmentNumber String    @unique // ADJ-YYYYMM-NNNN
-  itemId           String
-  type             String // gain, loss, correction
-  quantity         Float
-  expectedStock    Float?
-  countedStock     Float?
-  expectedLocationId String?
+  id                    String    @id @default(cuid())
+  adjustmentNumber      String    @unique // ADJ-YYYYMM-NNNN
+  itemId                String
+  type                  String    // gain, loss, correction
+  quantity              Float
+  expectedStock         Float?
+  countedStock          Float?
+  expectedLocationId    String?
   expectedItemUpdatedAt DateTime?
-  reason           String
-  status           String    @default("pending") // pending, approved, rejected
-  approvedById     String?
-  approvedAt       DateTime?
-  notes            String?
-  createdById      String
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
+  reason                String
+  status                String    @default("pending") // pending, approved, rejected
+  approvedById          String?
+  approvedAt            DateTime?
+  notes                 String?
+  createdById           String
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
 
   item       InventoryItem @relation(fields: [itemId], references: [id])
   approvedBy User?         @relation("InvAdjApprovedBy", fields: [approvedById], references: [id])

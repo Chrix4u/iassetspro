@@ -1,8 +1,7 @@
 'use client';
 
 import { formatUiDate } from '@/lib/date-display';
-import { useRef, useState, useMemo, useCallback } from 'react';
-import { useFrame, useThree } from '@react-three/fiber';
+import { useState, useCallback } from 'react';
 import { Html, Line } from '@react-three/drei';
 import * as THREE from 'three';
 import {
@@ -31,25 +30,7 @@ interface AnnotationPinProps {
 
 function AnnotationPin({ annotation, index }: AnnotationPinProps) {
   const [isExpanded, setIsExpanded] = useState(false);
-  const pinRef = useRef<HTMLDivElement>(null);
-  const floatOffset = useRef(Math.random() * Math.PI * 2); // Random phase for float animation
   const sceneAssetId = useStoreSelector((s) => s.currentScene?.assetId ?? null);
-
-  // 3D line from annotation position to the label position (offset upward)
-  const targetPosition: [number, number, number] = [
-    annotation.position[0],
-    annotation.position[1] + 1.2,
-    annotation.position[2],
-  ];
-
-  // Animate float effect
-  const currentYOffset = useRef(0);
-
-  useFrame(({ clock }) => {
-    const t = clock.getElapsedTime();
-    const floatAmount = Math.sin(t * 0.8 + floatOffset.current) * 0.08;
-    currentYOffset.current = floatAmount;
-  });
 
   const handleClick = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
@@ -69,8 +50,8 @@ function AnnotationPin({ annotation, index }: AnnotationPinProps) {
     setIsExpanded(true);
   }, [annotation.meshName, sceneAssetId]);
 
-  // Determine the line endpoint including float offset
-  const labelY = annotation.position[1] + 0.3 + currentYOffset.current;
+  // Keep annotations anchored to their registered positions.
+  const labelY = annotation.position[1] + 0.3;
 
   return (
     <group>

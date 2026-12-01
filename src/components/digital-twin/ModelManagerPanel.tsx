@@ -1,7 +1,7 @@
 'use client';
 
 import { showConfirm } from '@/components/shared/AppDialogProvider';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/stores/authStore';
 import {
@@ -54,11 +54,7 @@ export function ModelManagerPanel({ onSelectModel, onClose: _onClose }: ModelMan
   const [page, setPage] = useState(1);
   const [stats, setStats] = useState<Record<string, unknown> | null>(null);
 
-  useEffect(() => {
-    fetchModels();
-  }, [search, formatFilter, statusFilter, page]);
-
-  const fetchModels = async () => {
+  const fetchModels = useCallback(async () => {
     setLoading(true);
     try {
       const params = new URLSearchParams({ page: String(page), limit: '20' });
@@ -75,7 +71,9 @@ export function ModelManagerPanel({ onSelectModel, onClose: _onClose }: ModelMan
     } finally {
       setLoading(false);
     }
-  };
+  }, [search, formatFilter, statusFilter, page]);
+
+  useEffect(() => { void fetchModels(); }, [fetchModels]);
 
   const handleDelete = async (id: string) => {
     if (!canManage || !await showConfirm({title:"Delete model?",description:'This cannot be undone.',confirmLabel:"Delete model",tone:'destructive'})) return;

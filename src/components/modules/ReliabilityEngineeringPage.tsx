@@ -255,11 +255,7 @@ function ReliabilityOverview({ onNavigate }: { onNavigate: (tab: string) => void
   const [loading, setLoading] = useState(true);
   const [summary, setSummary] = useState<Record<string, unknown> | null>(null);
 
-  useEffect(() => {
-    loadCriticality();
-  }, []);
-
-  const loadCriticality = async () => {
+  const loadCriticality = useCallback(async () => {
     try {
       setLoading(true);
       const data = requireData(await api.get<{ rankings: CriticalityItem[]; summary: Record<string, unknown> }>(
@@ -273,7 +269,9 @@ function ReliabilityOverview({ onNavigate }: { onNavigate: (tab: string) => void
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => { void loadCriticality(); }, [loadCriticality]);
 
   const topCritical = rankings.filter((r) => r.criticalityLevel === 'critical').slice(0, 5);
   const topHigh = rankings.filter((r) => r.criticalityLevel === 'high').slice(0, 5);

@@ -87,12 +87,13 @@ export function PmEnterpriseForwardPlan() {
   const scopedTasks = useMemo(() =>
     (feed?.items || []).filter((task) => plantId === 'all' || task.plantId === plantId),
   [feed, plantId]);
+  const generatedAt = feed?.generatedAt;
   const plan = useMemo(() => buildPmForwardPlan(scopedTasks, windowDays,
-    feed?.generatedAt ? new Date(feed.generatedAt) : new Date()),
-  [scopedTasks, windowDays, feed?.generatedAt]);
+    generatedAt ? new Date(generatedAt) : new Date()),
+  [scopedTasks, windowDays, generatedAt]);
   const repeats = useMemo(() => projectFixedCalendarRepeats(scopedTasks, windowDays,
-    feed?.generatedAt ? new Date(feed.generatedAt) : new Date()),
-  [scopedTasks, windowDays, feed?.generatedAt]);
+    generatedAt ? new Date(generatedAt) : new Date()),
+  [scopedTasks, windowDays, generatedAt]);
   const actionableRows = useMemo(() => {
     const term = search.trim().toLowerCase();
     return plan.rows.filter((item) => item.status !== 'later').filter((item) => !term ||

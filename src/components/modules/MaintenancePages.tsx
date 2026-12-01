@@ -4220,15 +4220,16 @@ export function WODetailPage({ id, onUpdate }: { id: string; onUpdate: () => voi
   }, [globalActiveSession, id]);
 
   // Is there a paused session on THIS WO that can be resumed?
+  const sessionTimeLogs = wo?.timeLogs;
   const hasPausedSession = useMemo(() => {
     // Optimistic: if we just paused, show immediately
     if (optimisticPausedOnThisWO) return true;
-    if (!wo?.timeLogs || wo.timeLogs.length === 0) return false;
+    if (!sessionTimeLogs || sessionTimeLogs.length === 0) return false;
     if (isActiveOnThisWO) return false; // currently running, not paused
-    const sorted = [...wo.timeLogs].sort((a, b) => new Date(a.timestamp || a.createdAt).getTime() - new Date(b.timestamp || b.createdAt).getTime());
+    const sorted = [...sessionTimeLogs].sort((a, b) => new Date(a.timestamp || a.createdAt).getTime() - new Date(b.timestamp || b.createdAt).getTime());
     const lastAction = sorted[sorted.length - 1];
     return lastAction?.action === 'pause';
-  }, [wo?.timeLogs, isActiveOnThisWO, optimisticPausedOnThisWO]);
+  }, [sessionTimeLogs, isActiveOnThisWO, optimisticPausedOnThisWO]);
 
   // Quick live-execution controls use canonical lifecycle/session endpoints.
   const handleQuickTimeAction = async (action: string, reason?: string) => {

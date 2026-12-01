@@ -19,6 +19,7 @@ import {
   Users,
   Loader2,
   SearchIcon,
+  type LucideIcon,
 } from 'lucide-react';
 
 // ============================================================================
@@ -51,7 +52,7 @@ interface SearchResponse {
 // Icon map per entity type
 // ============================================================================
 
-const TYPE_ICONS: Record<string, React.ElementType> = {
+const TYPE_ICONS: Record<string, LucideIcon> = {
   assets: Wrench,
   work_orders: ClipboardList,
   maintenance_requests: FileText,
@@ -193,7 +194,7 @@ export default function GlobalSearch() {
   );
 
   // ---- Loading indicator ----
-  const LoadingIndicator = () => (
+  const loadingIndicator = (
     <div className="flex items-center justify-center py-6 text-muted-foreground">
       <Loader2 className="h-4 w-4 mr-2 animate-spin" />
       <span className="text-sm">Searching...</span>
@@ -208,7 +209,7 @@ export default function GlobalSearch() {
         onValueChange={handleValueChange}
       />
       <CommandList>
-        {loading && <LoadingIndicator />}
+        {loading && loadingIndicator}
         {!loading && !hasSearched && (
           <div className="py-8 text-center text-muted-foreground">
             <SearchIcon className="h-8 w-8 mx-auto mb-2 opacity-30" />

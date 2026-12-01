@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/stores/authStore';
 import {
@@ -57,11 +57,7 @@ export function ComponentMappingEditor({ modelId, availableMeshes = [], onMappin
   const [showAddForm, setShowAddForm] = useState(false);
   const [addForm, setAddForm] = useState({ meshName: '', meshPath: '', mappingType: 'component', targetId: '', targetName: '' });
 
-  useEffect(() => {
-    fetchMappings();
-  }, [modelId, typeFilter, search]);
-
-  const fetchMappings = async () => {
+  const fetchMappings = useCallback(async () => {
     setLoading(true);
     try {
       const params = new URLSearchParams({ modelId, limit: '100' });
@@ -77,7 +73,9 @@ export function ComponentMappingEditor({ modelId, availableMeshes = [], onMappin
     } finally {
       setLoading(false);
     }
-  };
+  }, [modelId, typeFilter, search]);
+
+  useEffect(() => { void fetchMappings(); }, [fetchMappings]);
 
   const handleCreate = async () => {
     if (!canManage || !addForm.meshName || !addForm.targetId) return;

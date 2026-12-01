@@ -141,9 +141,11 @@ function CameraController() {
   const targetRef = useRef(cameraTarget);
   const transitioningRef = useRef(isTransitioning);
 
-  positionRef.current = cameraPosition;
-  targetRef.current = cameraTarget;
-  transitioningRef.current = isTransitioning;
+  useEffect(() => {
+    positionRef.current = cameraPosition;
+    targetRef.current = cameraTarget;
+    transitioningRef.current = isTransitioning;
+  }, [cameraPosition, cameraTarget, isTransitioning]);
 
   useEffect(() => {
     if (!controlsRef.current) return;

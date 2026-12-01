@@ -1112,9 +1112,9 @@ export function InventoryRequestsPage() {
         api.get<any>('/api/inventory/requests'),
         api.get<any>('/api/inventory'),
       ]);
-      if (reqRes.success) { setRequests(reqRes.data || []); setKpis(reqRes.kpis || {}); }
+      if (reqRes.success) { setRequests(reqRes.data || []); setKpis(reqRes.kpis || {}); } else { setRequests([]); setKpis({}); toast.error(reqRes.error || 'Could not load requests'); }
       if (itemRes.success) setInventoryItems(itemRes.data || []);
-    } catch {} finally { setLoading(false); }
+    } catch { setRequests([]); setKpis({}); toast.error('Could not load requests'); } finally { setLoading(false); }
   }, []);
 
   useEffect(() => { fetchRequests(); }, [fetchRequests]);
@@ -1137,6 +1137,8 @@ export function InventoryRequestsPage() {
 
   const handleCreate = async () => {
     if (!form.item || !form.quantity || !form.priority) { toast.error('Please fill in all required fields'); return; }
+    const quantity = Number(form.quantity);
+    if (!Number.isFinite(quantity) || quantity <= 0) { toast.error('Enter a positive quantity'); return; }
     setCreating(true);
     try {
       const selectedItem = inventoryItems.find((i: any) => i.id === form.item);
@@ -1144,7 +1146,7 @@ export function InventoryRequestsPage() {
         title: selectedItem?.name || form.item,
         description: form.description || null,
         priority: form.priority,
-        items: [{ itemId: form.item, quantity: parseFloat(form.quantity) || 1 }],
+        items: [{ itemId: form.item, quantity }],
         notes: form.notes || null,
       });
       if (res.success) { toast.success('Request created successfully'); setCreateOpen(false); setForm({ item: '', quantity: '', priority: '', description: '', notes: '' }); fetchRequests(); }
@@ -1165,7 +1167,7 @@ export function InventoryRequestsPage() {
   return (
     <div className="page-content">
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <div><h1 className="text-2xl font-bold tracking-tight">Inventory Requests</h1><p className="text-muted-foreground mt-1">Submit and track material requisitions from work orders</p></div>
+        <div><h1 className="text-2xl font-bold tracking-tight">Inventory Requests</h1><p className="text-muted-foreground mt-1">Submit material requests. Approval alone does not reserve or issue stock.</p></div>
         {(hasPermission('material_requisitions.create') || isAdmin()) && <Button onClick={() => setCreateOpen(true)} className="bg-emerald-600 hover:bg-emerald-700 text-white"><Plus className="h-4 w-4 mr-2" />New Request</Button>}
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -1193,8 +1195,8 @@ export function InventoryRequestsPage() {
                 <TableCell><Badge variant="outline" className={reqStatusColors[r.status]}>{r.status?.replace(/_/g, ' ').toUpperCase()}</Badge></TableCell>
                 <TableCell className="hidden lg:table-cell text-xs text-muted-foreground">{formatDate(r.createdAt)}</TableCell>
                 <TableCell className="text-right whitespace-nowrap">
-                  {r.status === 'pending' && (hasPermission('material_requisitions.approve') || isAdmin()) && <Button size="sm" variant="outline" className="h-7 text-xs mr-1" onClick={() => handleRequestAction(r.id, 'approve')}>Approve</Button>}
-                  {r.status === 'pending' && (hasPermission('material_requisitions.reject') || isAdmin()) && <Button size="sm" variant="ghost" className="h-7 text-xs text-red-600" onClick={() => handleRequestAction(r.id, 'reject')}>Reject</Button>}
+                  {r.status === 'pending' && r.plantId && (hasPermission('material_requisitions.approve') || isAdmin()) && <Button size="sm" variant="outline" className="h-7 text-xs mr-1" onClick={() => handleRequestAction(r.id, 'approve')}>Approve</Button>}
+                  {r.status === 'pending' && r.plantId && (hasPermission('material_requisitions.reject') || isAdmin()) && <Button size="sm" variant="ghost" className="h-7 text-xs text-red-600" onClick={() => handleRequestAction(r.id, 'reject')}>Reject</Button>}
                 </TableCell>
               </TableRow>
             ))}

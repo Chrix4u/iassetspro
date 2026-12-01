@@ -72,10 +72,12 @@ export async function POST(req:NextRequest){
   }
   if(reference&&profile.provider!=='gemini'&&!(profile.provider==='openai'&&profile.model.startsWith('gpt-image')))return fail('Reference-based illustration requires native Gemini or compatible GPT Image',400);
   if(resolution!=='1K'&&profile.provider!=='gemini')return fail('Choose a native Gemini image model for 2K or 4K',400);
+  const children=await db.componentRegistry.findMany({where:{assetId,parentId:componentId},select:{name:true,componentType:true},orderBy:{componentCode:'asc'},take:12});
   const prompt=['Create one clean, vivid industrial reference illustration. Not a certified engineering drawing, no fabricated dimensions or nameplate values.',
    'Subject: '+(component?.name||asset.name)+'. Machine make/model: '+(asset.manufacturer||'unknown')+' '+(asset.model||'unknown')+'.',
    component?.parent?.name?'Assembly context: '+component.parent.name:'',
    'Style: '+visualType+'; requested view: '+view+'.',
+   children.length?'Registered child types to depict only where visually plausible: '+children.map(c=>c.componentType+': '+c.name.slice(0,160)).join('; ')+'. Leave uncertain shapes out; do not claim accurate positions. The application overlays separately reviewed codes.':'No registered direct children supplied.',
    reference?'Preserve the visible machine proportions, colours and known components in the supplied reference. Do not invent hidden geometry.':'Illustrate the general visible machine type; mark uncertain internal components as illustrative.',
    'Clear industrial lighting, neutral background, visually separated assemblies only when requested. No invented labels, safety settings or measurements.'].join('\n');
   const fingerprint=digest(JSON.stringify({assetId,componentId,visualType,provider:profile.provider,model:profile.model,prompt,resolution,aspectRatio,referenceHash}));

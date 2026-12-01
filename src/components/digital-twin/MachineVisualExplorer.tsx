@@ -4,6 +4,8 @@ import { formatUiDate } from '@/lib/date-display';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { componentHealthEstimate } from '@/lib/assets/component-health-estimate';
+import { supportsVisualMarkers, isIllustrativeVisual } from '@/lib/digital-twin/visual-marker-policy';
+import { showConfirm } from '@/components/shared/AppDialogProvider';
 import { useAuthStore } from '@/stores/authStore';
 import { toast } from 'sonner';
 import {
@@ -543,6 +545,7 @@ export function MachineVisualExplorer({
   const [privatePhoto,setPrivatePhoto]=useState<{id:string;url:string}|null>(null);
   const [photoSaving,setPhotoSaving]=useState(false);
   const [markerEditing,setMarkerEditing]=useState(false);
+  const [markerVisualId,setMarkerVisualId]=useState<string|null>(null);
   const [markerTarget,setMarkerTarget]=useState('');
   const [markersSaving,setMarkersSaving]=useState(false);
   const [photoMarkers,setPhotoMarkers]=useState<Array<{componentId:string;x:number;y:number}>>([]);
@@ -1039,15 +1042,20 @@ export function MachineVisualExplorer({
   const imageUrl = currentVisual&&['uploaded','specialist_ai'].includes(currentVisual.sourceProvider||'')
     ? (privatePhoto?.id===currentVisual.id?privatePhoto.url:null)
     : currentVisual?.imageUrl || fallbackImage;
+  const annotatable=supportsVisualMarkers(currentVisual);
+  const illustration=Boolean(currentVisual&&isIllustrativeVisual(currentVisual));
+  const markerSessionMatches=Boolean(currentVisual&&markerVisualId===currentVisual.id);
+  const editingCurrent=markerEditing&&markerSessionMatches;
   const storedPhotoMarkers=useMemo(()=>{
-    if(!currentVisual?.hotspotData||!(mode==='photo'||(mode==='technical2d'&&currentVisual.sourceProvider==='uploaded')))return [];
+    if(!currentVisual?.hotspotData||!supportsVisualMarkers(currentVisual))return [];
     try{
       const data=JSON.parse(currentVisual.hotspotData) as Array<{componentId:string;x:number;y:number}>;
-      return Array.isArray(data)?data.filter(d=>componentMap.has(d.componentId)&&
+      return Array.isArray(data)?data.filter(d=>d&&componentMap.has(d.componentId)&&
+        (!isIllustrativeVisual(currentVisual)||(componentMap.get(d.componentId)?.parentId||null)===(currentVisual.componentId||null))&&
         Number.isFinite(d.x)&&d.x>=0&&d.x<=1&&Number.isFinite(d.y)&&d.y>=0&&d.y<=1):[];
     }catch{return [];}
   },[currentVisual,mode,componentMap]);
-  useEffect(()=>{setPhotoMarkers(storedPhotoMarkers);setMarkerEditing(false);},[storedPhotoMarkers,currentVisual?.id]);
+  useEffect(()=>{setPhotoMarkers(storedPhotoMarkers);setMarkerEditing(false);setMarkerTarget('');setMarkerVisualId(currentVisual?.id||null);},[storedPhotoMarkers,currentVisual?.id]);
   const savePhoto=async()=>{
     if(!/^https:\/\//i.test(photoUrl.trim())&&!photoUrl.trim().startsWith('/api/files/')){
       toast.error('Enter an approved HTTPS image URL or stored file URL');return;
@@ -1107,12 +1115,12 @@ export function MachineVisualExplorer({
     finally{setPhotoSaving(false);}
   };
   const saveMarkers=async()=>{
-    if(!currentVisual||!(currentVisual.visualType==='photo'||(currentVisual.visualType==='technical_2d'&&currentVisual.sourceProvider==='uploaded')))return;
+    if(!currentVisual||!supportsVisualMarkers(currentVisual)||!markerSessionMatches||markersSaving)return;
     setMarkersSaving(true);
     try{
-      const r=await api.patch('/api/component-visuals',{id:currentVisual.id,hotspotData:photoMarkers});
+      const r=await api.patch('/api/component-visuals',{id:currentVisual.id,hotspotData:photoMarkers,expectedHotspotData:currentVisual.hotspotData??null});
       if(!r.success)throw Error(r.error||'Cannot save photo markers');
-      toast.success('Machine photo markers saved');setMarkerEditing(false);await loadData();
+      toast.success(illustration?'Illustrative reference markers saved; not certified geometry':'Machine photo markers saved');setMarkerEditing(false);await loadData();
     }catch(error){toast.error(error instanceof Error?error.message:'Cannot save photo markers');}
     finally{setMarkersSaving(false);}
   };
@@ -1148,6 +1156,8 @@ export function MachineVisualExplorer({
   );
 
   const generateVisual = async () => {
+    if(!canManagePhotos||generating)return;
+    if(!await showConfirm({title:'Generate AI reference visual?',description:'This sends the machine description and technical context to the configured legacy image provider and may incur charges. Use only authorized data. The resulting illustration is not certified geometry.',confirmLabel:'Generate visual',tone:'warning'}))return;
     setGenerating(true);
     try {
       const res = await api.post('/api/component-visuals/generate', {
@@ -1585,6 +1595,15 @@ export function MachineVisualExplorer({
                     <Button type="button" size="sm" disabled={markersSaving||photoMarkers.length===0} onClick={()=>void saveMarkers()}>{markersSaving?'Saving...':'Save '+photoMarkers.length+' markers'}</Button>
                   </div>}
                 </div>}
+                {illustration&&canManagePhotos&&markerSessionMatches&&<details className="rounded-md border p-2 text-xs" data-testid="illustration-marker-editor">
+                  <summary className="cursor-pointer font-medium">Map component codes on AI illustration</summary>
+                  <div className="mt-2 space-y-2"><p className="text-muted-foreground">Place one provisional navigation marker per direct child shown in this illustration. Positions are manually selected, not verified installed geometry. Open an assembly to map its own children.</p>
+                    <div className="flex flex-wrap items-end gap-2"><div className="min-w-0 flex-1 space-y-1"><Label>Registered direct child</Label><Select value={markerTarget} disabled={markersSaving} onValueChange={setMarkerTarget}><SelectTrigger aria-label="Illustration marker component"><SelectValue placeholder="Choose child code"/></SelectTrigger><SelectContent>{components.filter(c=>(c.parentId||null)===(currentVisual?.componentId||null)).map(c=><SelectItem key={c.id} value={c.id}>{c.componentCode} · {c.name}</SelectItem>)}</SelectContent></Select></div>
+                    <Button type="button" size="sm" variant="outline" disabled={!markerTarget||markersSaving||!imageUrl} onClick={()=>setMarkerEditing(v=>!v)}>{editingCurrent?'Stop placing markers':'Place illustration marker'}</Button>
+                    <Button type="button" size="sm" disabled={markersSaving||!imageUrl} onClick={()=>void saveMarkers()}>{markersSaving?'Saving…':'Save illustration markers'}</Button></div>
+                    {photoMarkers.map(m=><div key={m.componentId} className="flex items-center justify-between gap-2"><span className="min-w-0 break-all">{componentMap.get(m.componentId)?.componentCode} · {componentMap.get(m.componentId)?.name}</span><Button type="button" size="sm" variant="ghost" disabled={markersSaving} onClick={()=>{setMarkerEditing(true);setPhotoMarkers(old=>old.filter(x=>x.componentId!==m.componentId));}}>Remove</Button></div>)}
+                    <Button type="button" size="sm" variant="outline" disabled={markersSaving} onClick={()=>void loadData()}>Reload saved markers</Button>
+                  </div></details>}
                 {(tabMode === 'realistic'||currentVisual?.sourceProvider==='specialist_ai') && (
                   <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-900">
                     AI-generated reference visualization — not an OEM drawing or verified as-built photograph. Verify geometry, dimensions, clearances and procedures against approved engineering documents and the physical machine before maintenance.
@@ -1600,21 +1619,21 @@ export function MachineVisualExplorer({
                         style={{transform:`translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,transformOrigin:'center'}}>
                         <img src={imageUrl} alt={(selected?.name || asset.name) + (tabMode==='photo'?' verified photo':' visualization')}
                           className="block max-h-[760px] max-w-full object-contain" draggable={false}/>
-                        {(tabMode==='photo'||(tabMode==='technical2d'&&currentVisual?.sourceProvider==='uploaded'))&&markerEditing&&markerTarget&&<button type="button"
+                        {annotatable&&editingCurrent&&markerTarget&&!markersSaving&&<button type="button"
                           className="absolute inset-0 z-10 cursor-crosshair bg-transparent" aria-label="Place hotspot at clicked image position"
                           onClick={e=>{
                             const bounds=e.currentTarget.getBoundingClientRect();
                             const x=(e.clientX-bounds.left)/bounds.width,y=(e.clientY-bounds.top)/bounds.height;
-                            if(x>=0&&x<=1&&y>=0&&y<=1)setPhotoMarkers(v=>[...v,{componentId:markerTarget,x,y}]);
+                            if(x>=0&&x<=1&&y>=0&&y<=1)setPhotoMarkers(v=>illustration?[...v.filter(m=>m.componentId!==markerTarget),{componentId:markerTarget,x,y}]:v.length<60?[...v,{componentId:markerTarget,x,y}]:v);
                           }}/>}
-                        {(tabMode==='photo'||(tabMode==='technical2d'&&currentVisual?.sourceProvider==='uploaded'))&&(markerEditing?photoMarkers:storedPhotoMarkers).map((marker,i)=>
-                          <button type="button" key={i} onClick={e=>{e.stopPropagation();setSelectedId(marker.componentId);setTourActive(false);}}
+                        {annotatable&&(editingCurrent?photoMarkers:storedPhotoMarkers).map((marker,i)=>
+                          <button type="button" key={i} onClick={e=>{e.stopPropagation();if(editingCurrent){setMarkerTarget(marker.componentId);return;}setSelectedId(marker.componentId);setTourActive(false);}}
                             style={{left:(marker.x*100)+'%',top:(marker.y*100)+'%'}}
                             aria-label={'Inspect '+(componentMap.get(marker.componentId)?.name||'part')}
-                            title={componentMap.get(marker.componentId)?.name||'Part'}
+                            title={(componentMap.get(marker.componentId)?.componentCode||'')+' · '+(componentMap.get(marker.componentId)?.name||'Part')}
                             className={'absolute z-20 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white px-2 py-1 text-[11px] font-bold shadow-lg '+
                               (selectedId===marker.componentId?'bg-amber-500 text-black':'bg-cyan-500 text-slate-950')}>
-                            {i+1}
+                            {illustration?(componentMap.get(marker.componentId)?.componentCode||i+1):i+1}
                           </button>)}
                       </div>
                     ) : (currentVisual?.sourceProvider==='specialist_ai'||currentVisual?.sourceProvider==='uploaded'&&(tabMode==='photo'||tabMode==='technical2d')) ? (
@@ -1632,7 +1651,8 @@ export function MachineVisualExplorer({
                       <div className="flex max-w-sm flex-col items-center gap-3 p-8 text-center text-slate-400">
                         <Sparkles className="h-10 w-10 text-cyan-400" />
                         <div className="text-sm font-semibold text-slate-200">No realistic visual yet</div>
-                        <p className="text-xs">Generate a dedicated real AI image for this exact {selected?.componentType || 'machine'} after an image-capable provider is configured.</p>
+                        <p className="text-xs">Generate an illustration for this exact {selected?.componentType || 'machine'} using an enabled image provider. Free-tier text and vision access does not establish image entitlement.</p>
+                        <Button type="button" size="sm" variant="outline" onClick={()=>setMode('diagram')}>Open coded hierarchy drawing</Button>
                       </div>
                     ) : (
                       <ProgrammaticEngineeringView
@@ -1650,7 +1670,7 @@ export function MachineVisualExplorer({
                 </div>
                 {renderDrillPanel()}
                 {tabMode!=='photo'&&!(tabMode==='technical2d'&&currentVisual?.sourceProvider==='uploaded')&&canManagePhotos&&<SpecialistIllustrationControls key={asset.id+':'+(selectedId||'machine')+':'+desiredType} assetId={asset.id} componentId={selectedId} visualType={desiredType} onGenerated={loadData}/>}
-                {tabMode!=='photo'&&!(tabMode==='technical2d'&&currentVisual?.sourceProvider==='uploaded')&&<div className="flex flex-wrap justify-end gap-2">
+                {canManagePhotos&&tabMode!=='photo'&&!(tabMode==='technical2d'&&currentVisual?.sourceProvider==='uploaded')&&<div className="flex flex-wrap justify-end gap-2">
                     <Button size="sm" onClick={generateVisual} disabled={generating} className="cursor-pointer">
                       {generating ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1.5 h-3.5 w-3.5" />}
                       {imageUrl ? 'Regenerate' : 'Generate AI visual'}

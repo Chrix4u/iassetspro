@@ -1694,13 +1694,8 @@ export function MachineVisualExplorer({
 
                 </div>
                 {renderDrillPanel()}
-                {tabMode!=='photo'&&!(tabMode==='technical2d'&&currentVisual?.sourceProvider==='uploaded')&&canManagePhotos&&<SpecialistIllustrationControls key={asset.id+':'+(selectedId||'machine')+':'+desiredType} assetId={asset.id} componentId={selectedId} visualType={desiredType} onGenerated={loadData}/>}
-                {canManagePhotos&&tabMode!=='photo'&&!(tabMode==='technical2d'&&currentVisual?.sourceProvider==='uploaded')&&<div className="flex flex-wrap justify-end gap-2">
-                    <Button size="sm" onClick={generateVisual} disabled={generating} className="cursor-pointer">
-                      {generating ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1.5 h-3.5 w-3.5" />}
-                      {imageUrl ? 'Regenerate' : 'Generate AI visual'}
-                    </Button>
-                </div>}
+                {tabMode!=='photo'&&!(tabMode==='technical2d'&&currentVisual?.sourceProvider==='uploaded')&&canManagePhotos&&<SpecialistIllustrationControls key={asset.id+':'+(selectedId||'machine')+':'+desiredType} assetId={asset.id} componentId={selectedId} visualType={desiredType} onGenerated={loadData} onLegacyGenerate={generateVisual} legacyBusy={generating} legacyLabel={imageUrl?'Regenerate':'Generate AI visual'}/>}
+
               </TabsContent>
             ))}
           </Tabs>

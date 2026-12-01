@@ -67,6 +67,8 @@ test('UAT-mobile 360px: hierarchy actions align and diagram fits without an empt
   expect(addBox!.x + addBox!.width, 'second action must fit the phone').toBeLessThanOrEqual(361);
 
   await page.getByRole('tab', { name: 'Visual Explorer', exact: true }).click();
+  const panels=page.getByRole('group',{name:'Explorer panels'});
+  await panels.getByRole('button',{name:'Hierarchy',exact:true}).click();
   const hierarchyHeading = page.getByText('Machine hierarchy', { exact: true });
   await expect(hierarchyHeading).toBeVisible({ timeout: 20_000 });
   const hierarchyCard = hierarchyHeading.locator('xpath=../..');
@@ -74,6 +76,7 @@ test('UAT-mobile 360px: hierarchy actions align and diagram fits without an empt
   expect(hierarchyBox).not.toBeNull();
   expect(hierarchyBox!.height, 'short hierarchy must not reserve 560px blank space').toBeLessThan(430);
 
+  await panels.getByRole('button',{name:'Drawing',exact:true}).click();
   // Diagram should fit its own viewport, not draw at its previous fixed 900px
   // width. The drill menu is below the schematic rather than covering nodes.
   await page.getByRole('tab', { name: 'Diagram', exact: true }).click();
@@ -96,6 +99,7 @@ test('UAT-mobile 360px: hierarchy actions align and diagram fits without an empt
   const viewport = page.getByTestId('machine-diagram-viewport');
   const viewportBox = await viewport.boundingBox();
   expect(viewportBox).not.toBeNull();
+  expect(viewportBox!.height).toBeGreaterThanOrEqual(380);
   expect(viewportBox!.x).toBeGreaterThanOrEqual(-1);
   expect(viewportBox!.x + viewportBox!.width).toBeLessThanOrEqual(361);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(2);
@@ -103,7 +107,7 @@ test('UAT-mobile 360px: hierarchy actions align and diagram fits without an empt
   // Regress the exact screenshot defect: desktop's narrow middle pane must
   // retain the 3+4 mode grid, and drill controls must never cover the canvas.
   const modes = page.getByRole('tablist', { name: 'Visual explorer modes' });
-  for (const width of [360, 1280, 1440]) {
+  for (const width of [360, 833, 1280, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     const tabs = modes.getByRole('tab');
     const requiredModes=['3D Model','Site Photo','Real 3D Scan','AI Realistic','Diagram','Engineering 2D','Exploded','Hierarchy 3D'];
@@ -127,6 +131,7 @@ test('UAT-mobile 360px: hierarchy actions align and diagram fits without an empt
       expect(box!.x + box!.width).toBeLessThanOrEqual(modeBox.x + modeBox.width + 1);
     }
     const canvasBox = (await viewport.boundingBox())!;
+    expect(canvasBox.height).toBeGreaterThanOrEqual(380);
     const drillBox = (await page.getByTestId('machine-drill-panel').boundingBox())!;
     expect(drillBox.y).toBeGreaterThanOrEqual(canvasBox.y + canvasBox.height - 1);
   }
@@ -141,7 +146,7 @@ test('UAT-mobile 360px: hierarchy actions align and diagram fits without an empt
   await hierarchyReference.getByRole('button',{name:'Entire machine'}).click();
   await expect(hierarchyReference.getByText(/2 hierarchy nodes shown/)).toBeVisible();
   await modes.getByRole('tab',{name:'Diagram',exact:true}).click();
-  await page.getByRole('button',{name:machineName,exact:true}).first().click();
+  await page.getByText('Deep visual explorer',{exact:true}).locator('xpath=..').getByRole('button',{name:machineName,exact:true}).click();
 
   const longNode = schematic.locator(`g[role="button"][aria-label="Select ${assemblyName}"]`);
   await expect(longNode).toBeVisible();
@@ -177,6 +182,8 @@ test('UAT-mobile 360px: hierarchy actions align and diagram fits without an empt
   await expect(controls).toContainText('100%');
 
   await longNode.click();
+  await expect(schematic.locator('g[aria-label="Select Mobile Regression Bearing"]')).toBeVisible();
+  await expect(longNode).toHaveCount(0);
   const breadcrumb = page.getByText('Deep visual explorer', { exact: true })
     .locator('xpath=..').getByRole('button', { name: assemblyName, exact: true });
   await expect(breadcrumb).toBeVisible();

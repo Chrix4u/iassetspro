@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 
 const explorer = readFileSync('src/components/digital-twin/MachineVisualExplorer.tsx', 'utf8');
+const workspace = readFileSync('src/components/digital-twin/machine-visual-workspace.module.css','utf8');
 const assetDetail = readFileSync('src/components/modules/AssetDetailPage.tsx', 'utf8');
 const inspection = readFileSync('src/components/modules/pm/PmInspectionWorksheetPanel.tsx', 'utf8');
 const portfolio = readFileSync('src/components/modules/pm/PmPortfolioCompliancePanel.tsx', 'utf8');
@@ -9,17 +10,19 @@ const portfolio = readFileSync('src/components/modules/pm/PmPortfolioComplianceP
 describe('mobile asset explorer and preventive maintenance layout', () => {
   it('eliminates 560px empty hierarchy padding and keeps desktop independently scrollable', () => {
     expect(explorer).not.toContain('h-[560px]');
-    expect(explorer).toContain('max-h-[min(36dvh,280px)]');
+    expect(workspace).toContain('max-height:min(72dvh,760px)');
     expect(explorer).toContain('overflow-y-auto overscroll-contain');
     expect(explorer).not.toContain('<ScrollArea');
-    expect(explorer).toContain('xl:max-h-none xl:min-h-0 xl:flex-1');
+    expect(workspace).toContain('max-height:none; min-height:0');
+    expect(explorer).toContain('min-h-0 flex-1 overflow-y-auto overscroll-contain');
   });
 
   it('fits the dark schematic within mobile viewport without cutting off a 900px bitmap', () => {
     expect(explorer).toContain('viewBox={`0 0 ${width} ${height}`}');
     expect(explorer).toContain('preserveAspectRatio="xMidYMid meet"');
     expect(explorer).toContain('className="block h-full w-full min-w-0 max-w-full');
-    expect(explorer).toContain('h-[340px] w-full min-w-0 max-w-full overflow-hidden');
+    expect(workspace).toContain('min-height:380px');
+    expect(explorer).toContain('styles.canvas+" relative w-full min-w-0 max-w-full overflow-hidden');
     expect(explorer).toContain('min-w-0 max-w-full px-1.5 pt-0 sm:px-6');
     expect(explorer).toContain('relative mt-2 w-full min-w-0 max-w-full overflow-hidden rounded-xl');
   });

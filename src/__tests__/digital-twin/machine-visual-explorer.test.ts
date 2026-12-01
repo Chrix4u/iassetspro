@@ -61,12 +61,14 @@ describe('deep machine visual explorer', () => {
   });
 
   it('keeps all three desktop explorer panes independently scrollable beneath sticky asset tabs', () => {
-    expect(explorer).toContain('xl:h-[calc(100dvh-5rem)]');
-    expect(explorer).toContain('xl:grid-cols-[260px_minmax(0,1fr)_290px] xl:items-stretch');
-    expect(explorer).toContain('xl:flex xl:h-full xl:min-h-0 xl:flex-col xl:overflow-hidden');
-    expect(explorer).toContain('xl:h-auto xl:max-h-none xl:min-h-0 xl:flex-1');
-    expect(explorer).toContain('xl:h-full xl:min-h-0 xl:overflow-y-auto xl:overscroll-contain');
-    expect(explorer).toContain('space-y-4 xl:h-full xl:min-h-0 xl:overflow-y-auto xl:overscroll-contain xl:pr-1');
+    const css=fs.readFileSync('src/components/digital-twin/machine-visual-workspace.module.css','utf8');
+    expect(css).toContain('container-type: inline-size');
+    expect(css).toContain('@container (min-width:1080px)');
+    expect(css).toContain('min-height:380px');
+    expect(css).toContain('overflow-y:auto; overscroll-behavior:contain');
+    expect(explorer).toContain('data-panel={compactPanel}');
+    expect(explorer).toContain('data-expanded={wideCanvas}');
+    expect(explorer).toContain('children.slice(currentPage*6,currentPage*6+6)');
   });
 
   it('guides uncommissioned machines into the existing hierarchy workflow', () => {
@@ -94,7 +96,7 @@ describe('deep machine visual explorer', () => {
     const captureIndex = explorer.indexOf('setPointerCapture');
 
     expect(explorer).toContain('onClick={() => onSelect(component.id)}');
-    expect(explorer).toContain('<g onClick={() => onSelect(null)}');
+    expect(explorer).toContain('<g onClick={() => onSelect(subject?.parentId||null)}');
     expect(explorer).toContain('dragging: false');
     expect(explorer).toContain('Math.hypot(deltaX, deltaY) < 5');
     expect(pointerDownIndex).toBeGreaterThanOrEqual(0);
@@ -103,7 +105,7 @@ describe('deep machine visual explorer', () => {
   });
 
   it('keeps long breadcrumbs, nodes and drill-down labels readable on narrow screens', () => {
-    expect(explorer).toContain('wrapSchematicLabel(asset.name, 28)');
+    expect(explorer).toContain('wrapSchematicLabel(subject?.name||asset.name, 28)');
     expect(explorer).toContain('wrapSchematicLabel(component.name, 27)');
     expect(explorer).toContain('rootNameLines.map(');
     expect(explorer).toContain('pos.names.map(');

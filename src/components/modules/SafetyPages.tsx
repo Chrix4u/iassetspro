@@ -82,12 +82,12 @@ export function SafetyIncidentsPage() {
   const typeLabel: Record<string, string> = { injury: 'Injury', near_miss: 'Near Miss', property_damage: 'Property Damage', environmental: 'Environmental', fire: 'Fire', chemical_spill: 'Chemical Spill' };
   const severityLabel: Record<string, string> = { low: 'Low', medium: 'Medium', high: 'High', critical: 'Critical' };
 
-  const filtered = useMemo(() => incidents.filter(i => {
+  const filtered = incidents.filter(i => {
     if (search && !i.title.toLowerCase().includes(search.toLowerCase()) && !(i.incidentNumber || '').toLowerCase().includes(search.toLowerCase())) return false;
     if (typeFilter !== 'all' && i.type !== typeFilter) return false;
     if (statusFilter !== 'all' && i.status !== statusFilter) return false;
     return true;
-  }), [incidents, search, typeFilter, statusFilter]);
+  });
 
   const severityCounts = useMemo(() => {
     const counts: Record<string, number> = {};

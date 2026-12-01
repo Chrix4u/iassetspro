@@ -246,7 +246,7 @@ export function AsyncSearchableSelect({
   // Keep the latest fetchOptions in a ref to avoid recreating the load callback
   // when the parent passes an inline function. This prevents infinite re-render loops.
   const fetchOptionsRef = useRef(fetchOptions);
-  fetchOptionsRef.current = fetchOptions;
+  useEffect(() => { fetchOptionsRef.current = fetchOptions; }, [fetchOptions]);
 
   const load = React.useCallback(async (searchQuery: string) => {
     setLoading(true);

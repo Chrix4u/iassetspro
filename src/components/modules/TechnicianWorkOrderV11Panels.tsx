@@ -271,9 +271,10 @@ export function TechnicianWorkOrderV11Panels({ workOrderId, workOrder, capabilit
     () => plannerToolOptionsFromWorkOrder(workOrder),
     [workOrder?.suggestedTools, workOrder?.repairToolRequests],
   );
+  const personalToolSource = workOrder?.personalTools;
   const personalToolFallbacks = useMemo(
-    () => parseStoredArray(workOrder?.personalTools),
-    [workOrder?.personalTools],
+    () => parseStoredArray(personalToolSource),
+    [personalToolSource],
   );
 
   const loadPanels = useCallback(async () => {

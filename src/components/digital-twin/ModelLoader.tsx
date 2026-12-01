@@ -398,6 +398,8 @@ function LODManager({
 }: LODManagerProps) {
   const { camera } = useThree();
   const frameSkipRef = useRef(0);
+  const lodMeshesRef = useRef({ interactiveMeshes, staticMeshes });
+  useEffect(() => { lodMeshesRef.current = { interactiveMeshes, staticMeshes }; }, [interactiveMeshes, staticMeshes]);
 
   useFrame(() => {
     if (!enabled || !groupRef.current || !bounds) return;
@@ -413,7 +415,7 @@ function LODManager({
     // At very far distance, hide all small meshes
     const sizeThreshold = isVeryFar ? 0.15 : isFar ? 0.08 : 0;
 
-    for (const { mesh } of interactiveMeshes) {
+    for (const { mesh } of lodMeshesRef.current.interactiveMeshes) {
       if (!mesh.geometry) continue;
       mesh.geometry.computeBoundingSphere();
       const bsphere = mesh.geometry.boundingSphere;
@@ -424,7 +426,7 @@ function LODManager({
       (mesh as THREE.Mesh).visible = relativeSize >= sizeThreshold;
     }
 
-    for (const mesh of staticMeshes) {
+    for (const mesh of lodMeshesRef.current.staticMeshes) {
       if (!mesh.geometry) continue;
       mesh.geometry.computeBoundingSphere();
       const bsphere = mesh.geometry.boundingSphere;
@@ -759,13 +761,15 @@ export function ModelLoader({
 
   // Use refs for callbacks to avoid useEffect dependency loops
   const onProgressRef = useRef(onProgress);
-  onProgressRef.current = onProgress;
   const onLoadingStartRef = useRef(onLoadingStart);
-  onLoadingStartRef.current = onLoadingStart;
   const onLoadingCompleteRef = useRef(onLoadingComplete);
-  onLoadingCompleteRef.current = onLoadingComplete;
   const onErrorRef = useRef(onError);
-  onErrorRef.current = onError;
+  useEffect(() => {
+    onProgressRef.current = onProgress;
+    onLoadingStartRef.current = onLoadingStart;
+    onLoadingCompleteRef.current = onLoadingComplete;
+    onErrorRef.current = onError;
+  }, [onProgress, onLoadingStart, onLoadingComplete, onError]);
 
   // Use external bindings if provided, otherwise empty
   const bindings = externalBindings ?? [];

@@ -156,8 +156,10 @@ function CameraController() {
   const positionRef = useRef(cameraPosition);
   const targetRef = useRef(cameraTarget);
 
-  positionRef.current = cameraPosition;
-  targetRef.current = cameraTarget;
+  useEffect(() => {
+    positionRef.current = cameraPosition;
+    targetRef.current = cameraTarget;
+  }, [cameraPosition, cameraTarget]);
 
   useEffect(() => {
     if (!controlsRef.current) return;

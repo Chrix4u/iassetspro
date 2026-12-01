@@ -25,7 +25,7 @@ jobs:
           bun add --exact "next@$next_version" "sharp@$sharp_version"
           bun add --dev --exact "eslint-config-next@$next_version"
           bun install --frozen-lockfile
-          node -e 'for(let n of ["next","sharp","eslint-config-next"]) console.log(n,require(n+"/package.json").version)'
+          node -e 'for(let n of ["next","sharp","eslint-config-next"]) console.log(n,JSON.parse(require("fs").readFileSync("node_modules/"+n+"/package.json","utf8")).version)'
           git diff --stat
           echo DEPENDENCY_PATCH_BEGIN
           git diff --no-color -- package.json bun.lock

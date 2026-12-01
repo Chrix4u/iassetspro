@@ -35,7 +35,9 @@ describe('private plant-scoped factory photos',()=>{
   expect(path.isAbsolute('/tmp/private-component-photos')).toBe(true);
   const markerRoute=source('src/app/api/component-visuals/route.ts');
   expect(markerRoute).toContain('db.$transaction(async tx=>');
-  expect(markerRoute).toContain('tx.componentVisual.update(');
+  expect(markerRoute).toContain('tx.componentVisual.updateMany(');
+  expect(markerRoute).toContain('hotspotData:visual.hotspotData');
+  expect(markerRoute).toContain('if(changed.count!==1)return null');
   expect(markerRoute).toContain('tx.auditLog.create(');
  });
  it('loads images with authenticated bearer API requests rather than unauthenticated img URLs',()=>{

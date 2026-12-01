@@ -58,26 +58,26 @@ model RolePermission {
 }
 
 model User {
-  productionShiftEntries ProductionShiftRecord[] @relation("ProductionShiftRecorder")
-  productionShiftReviews ProductionShiftRecord[] @relation("ProductionShiftReviewer")
+  productionShiftEntries    ProductionShiftRecord[]     @relation("ProductionShiftRecorder")
+  productionShiftReviews    ProductionShiftRecord[]     @relation("ProductionShiftReviewer")
   productionCrewAssignments ProductionShiftAssignment[]
-  id                      String    @id @default(cuid())
-  username                String    @unique
-  email                   String    @unique
-  passwordHash            String
-  fullName                String
-  staffId                 String?   @unique
-  phone                   String?
-  avatar                  String?
-  department              String?
-  status                  String    @default("active") // active, inactive
-  isVendorAdmin           Boolean   @default(false)
-  resetToken              String?
-  resetTokenExpires       DateTime?
-  notificationPreferences Json? // notification preferences (channels, types, quiet hours)
-  preferences             Json? // user display/notification/datetime preferences
-  createdAt               DateTime  @default(now())
-  updatedAt               DateTime  @updatedAt
+  id                        String                      @id @default(cuid())
+  username                  String                      @unique
+  email                     String                      @unique
+  passwordHash              String
+  fullName                  String
+  staffId                   String?                     @unique
+  phone                     String?
+  avatar                    String?
+  department                String?
+  status                    String                      @default("active") // active, inactive
+  isVendorAdmin             Boolean                     @default(false)
+  resetToken                String?
+  resetTokenExpires         DateTime?
+  notificationPreferences   Json? // notification preferences (channels, types, quiet hours)
+  preferences               Json? // user display/notification/datetime preferences
+  createdAt                 DateTime                    @default(now())
+  updatedAt                 DateTime                    @updatedAt
 
   // RBAC relations
   userRoles   UserRole[]
@@ -388,18 +388,18 @@ model Plant {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  productionShiftTemplates ProductionShiftTemplate[]
-  productionShiftRecords ProductionShiftRecord[]
-  productionShiftPlans ProductionShiftPlan[]
+  productionShiftTemplates  ProductionShiftTemplate[]
+  productionShiftRecords    ProductionShiftRecord[]
+  productionShiftPlans      ProductionShiftPlan[]
   productionMachineProducts ProductionMachineProduct[]
-  departments         Department[]
-  plantAccess         UserPlant[]
-  assets              Asset[]
-  functionalLocations FunctionalLocation[]
-  inventoryItems      InventoryItem[]
-  pmTasks             PmTask[]
-  pmTemplates         PmTemplate[]
-  models              ModelLibrary[]       @relation("ModelPlant")
+  departments               Department[]
+  plantAccess               UserPlant[]
+  assets                    Asset[]
+  functionalLocations       FunctionalLocation[]
+  inventoryItems            InventoryItem[]
+  pmTasks                   PmTask[]
+  pmTemplates               PmTemplate[]
+  models                    ModelLibrary[]             @relation("ModelPlant")
 
   // Engineering BOM & Assembly Intelligence relations (Phase B)
   changeRequests EngineeringChangeRequest[] @relation("EcrPlant")
@@ -1113,17 +1113,17 @@ model Asset {
   pmSchedules                   PmSchedule[]
   pmAssignments                 PmScheduleTask[]                    @relation("PmAssignmentAsset")
   assetMeters                   AssetMeter[]
-  productionShiftRecords       ProductionShiftRecord[]
-  productionShiftPlans         ProductionShiftPlan[]
-  productionMachineProducts    ProductionMachineProduct[]
+  productionShiftRecords        ProductionShiftRecord[]
+  productionShiftPlans          ProductionShiftPlan[]
+  productionMachineProducts     ProductionMachineProduct[]
   iotDevices                    IotDevice[]
   bomAsParent                   BillOfMaterial[]                    @relation("BomParent")
   bomAsChild                    BillOfMaterial[]                    @relation("BomChild")
   digitalTwin                   DigitalTwin?
   meshBindings                  AssetMeshBinding[]                  @relation("MeshBoundAsset")
   hotspotRefs                   TwinHotspot[]                       @relation("HotspotAsset")
-  siteScanHotspots              SiteScanHotspot[] @relation("SiteScanMachine")
-  siteScanAlignments            SiteScanAlignment[] @relation("ScanAlignmentMachine")
+  siteScanHotspots              SiteScanHotspot[]                   @relation("SiteScanMachine")
+  siteScanAlignments            SiteScanAlignment[]                 @relation("ScanAlignmentMachine")
   assetModels                   AssetModel[]
   maintenanceRequests           MaintenanceRequest[]                @relation("MRAsset")
   componentVisuals              ComponentVisual[]                   @relation("AssetComponentVisuals")
@@ -2212,11 +2212,11 @@ model AssetMeter {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
-  asset         Asset            @relation(fields: [assetId], references: [id], onDelete: Cascade)
-  component     ComponentRegistry? @relation("ComponentAssignedMeters",fields: [componentId],references: [id],onDelete: Restrict)
-  readings      MeterReading[]
-  pmAssignments PmScheduleTask[]
-  productionShiftRecords ProductionShiftRecord[]
+  asset                         Asset                   @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  component                     ComponentRegistry?      @relation("ComponentAssignedMeters", fields: [componentId], references: [id], onDelete: Restrict)
+  readings                      MeterReading[]
+  pmAssignments                 PmScheduleTask[]
+  productionShiftRecords        ProductionShiftRecord[]
   productionRuntimeShiftRecords ProductionShiftRecord[] @relation("ProductionSurveyRuntimeMeter")
 
   @@unique([assetId, name, unit])
@@ -2242,9 +2242,9 @@ model MeterReading {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  assetMeter AssetMeter? @relation(fields: [assetMeterId], references: [id], onDelete: SetNull)
-  readBy     User        @relation("MeterReadingReadBy", fields: [readById], references: [id], onDelete: Cascade)
-  productionShiftRecord ProductionShiftRecord? @relation("ProductionSurveyMeterReading")
+  assetMeter                   AssetMeter?            @relation(fields: [assetMeterId], references: [id], onDelete: SetNull)
+  readBy                       User                   @relation("MeterReadingReadBy", fields: [readById], references: [id], onDelete: Cascade)
+  productionShiftRecord        ProductionShiftRecord? @relation("ProductionSurveyMeterReading")
   productionRuntimeShiftRecord ProductionShiftRecord? @relation("ProductionSurveyRuntimeMeterReading")
 
   @@index([assetMeterId, readingDate])
@@ -2553,14 +2553,14 @@ model AssetModel {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  asset      Asset              @relation(fields: [assetId], references: [id], onDelete: Cascade)
-  uploadedBy User               @relation("AssetModelUploadedBy", fields: [uploadedById], references: [id])
-  bindings   AssetMeshBinding[]
-  siteScanHotspots SiteScanHotspot[]
-  siteScanAlignmentSource SiteScanAlignment? @relation("ScanAlignmentSource")
-  siteScanAlignmentCAD SiteScanAlignment[] @relation("ScanAlignmentCAD")
-  scenes     DigitalTwinScene[]
-  versions   ModelVersion[]     @relation("ModelVersions")
+  asset                   Asset               @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  uploadedBy              User                @relation("AssetModelUploadedBy", fields: [uploadedById], references: [id])
+  bindings                AssetMeshBinding[]
+  siteScanHotspots        SiteScanHotspot[]
+  siteScanAlignmentSource SiteScanAlignment?  @relation("ScanAlignmentSource")
+  siteScanAlignmentCAD    SiteScanAlignment[] @relation("ScanAlignmentCAD")
+  scenes                  DigitalTwinScene[]
+  versions                ModelVersion[]      @relation("ModelVersions")
 
   @@index([assetId])
   @@index([uploadedById])
@@ -3254,7 +3254,7 @@ model ComponentRegistry {
 
   // Component Maintenance Intelligence relations
   runtimeCounters      ComponentRuntimeCounter[]
-  assetMeters          AssetMeter[] @relation("ComponentAssignedMeters")
+  assetMeters          AssetMeter[]                   @relation("ComponentAssignedMeters")
   conditionReadings    ComponentConditionReading[]
   maintenanceHistory   ComponentMaintenanceHistory[]
   pmSchedules          PmSchedule[]                   @relation("PmScheduleComponent")
@@ -3267,7 +3267,7 @@ model ComponentRegistry {
   installedSpareParts  InstalledSparePart[]           @relation("InstalledSpareComponent")
   visuals              ComponentVisual[]
   meshBindings         AssetMeshBinding[]             @relation("MeshBoundComponent")
-  siteScanHotspots      SiteScanHotspot[]               @relation("SiteScanComponent")
+  siteScanHotspots     SiteScanHotspot[]              @relation("SiteScanComponent")
 
   // Engineering BOM & Assembly Intelligence relations (Phase B)
   bomItems          BomRevisionItem[]      @relation("BomItemComponent")
@@ -5506,7 +5506,6 @@ model LaborRate {
   @@map("labor_rates")
 }
 
-
 // Production survey: an absent shift record is NOT a zero-output shift.
 // Only a reviewed record can post a new cumulative asset-meter reading.
 model ProductionShiftTemplate {
@@ -5522,9 +5521,9 @@ model ProductionShiftTemplate {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  plant    Plant                   @relation(fields: [plantId], references: [id], onDelete: Restrict)
-  records  ProductionShiftRecord[]
-  plans    ProductionShiftPlan[]
+  plant   Plant                   @relation(fields: [plantId], references: [id], onDelete: Restrict)
+  records ProductionShiftRecord[]
+  plans   ProductionShiftPlan[]
 
   @@unique([plantId, code])
   @@index([plantId, isActive, sortOrder])
@@ -5532,55 +5531,55 @@ model ProductionShiftTemplate {
 }
 
 model ProductionShiftRecord {
-  id                   String   @id @default(cuid())
-  plantId              String
-  assetId              String
-  shiftTemplateId      String
-  productionDate       DateTime @db.Date
-  planId               String?
-  productCode          String? @db.VarChar(80)
-  defectiveQuantity    Float @default(0)
-  startDelayMinutes    Int @default(0)
-  outputQuantity       Float
-  unit                 String
-  targetQuantity       Float?
+  id                     String    @id @default(cuid())
+  plantId                String
+  assetId                String
+  shiftTemplateId        String
+  productionDate         DateTime  @db.Date
+  planId                 String?
+  productCode            String?   @db.VarChar(80)
+  defectiveQuantity      Float     @default(0)
+  startDelayMinutes      Int       @default(0)
+  outputQuantity         Float
+  unit                   String
+  targetQuantity         Float?
   standardUtilizationPct Float?
-  standardSpeed        Float?
-  plannedShiftsPerDay  Int?
-  shiftHours           Float?
-  availableMinutes     Int
-  breakMinutes         Int      @default(0)
-  repairMinutes        Int      @default(0)
-  inputDeliveryMinutes Int      @default(0)
-  changeoverMinutes    Int      @default(0)
-  startupCleaningMinutes Int    @default(0)
-  otherMinutes         Int      @default(0)
-  preventiveMinutes    Int      @default(0)
-  notes                String?  @db.Text
-  status               String   @default("submitted") // submitted, approved, rejected
-  reviewNote           String?  @db.Text
-  assetMeterId         String?
-  meterReadingId       String?  @unique
-  runtimeMeterId       String?
-  runtimeCounterHours  Float?
-  runtimeEvidence      String? @db.VarChar(255)
-  runtimeMeterReadingId String? @unique
-  recordedById         String
-  reviewedById         String?
-  reviewedAt           DateTime?
-  createdAt            DateTime @default(now())
-  updatedAt            DateTime @updatedAt
+  standardSpeed          Float?
+  plannedShiftsPerDay    Int?
+  shiftHours             Float?
+  availableMinutes       Int
+  breakMinutes           Int       @default(0)
+  repairMinutes          Int       @default(0)
+  inputDeliveryMinutes   Int       @default(0)
+  changeoverMinutes      Int       @default(0)
+  startupCleaningMinutes Int       @default(0)
+  otherMinutes           Int       @default(0)
+  preventiveMinutes      Int       @default(0)
+  notes                  String?   @db.Text
+  status                 String    @default("submitted") // submitted, approved, rejected
+  reviewNote             String?   @db.Text
+  assetMeterId           String?
+  meterReadingId         String?   @unique
+  runtimeMeterId         String?
+  runtimeCounterHours    Float?
+  runtimeEvidence        String?   @db.VarChar(255)
+  runtimeMeterReadingId  String?   @unique
+  recordedById           String
+  reviewedById           String?
+  reviewedAt             DateTime?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
 
-  plant        Plant                   @relation(fields: [plantId], references: [id], onDelete: Restrict)
-  asset        Asset                   @relation(fields: [assetId], references: [id], onDelete: Restrict)
-  shift        ProductionShiftTemplate @relation(fields: [shiftTemplateId], references: [id], onDelete: Restrict)
-  plan         ProductionShiftPlan? @relation(fields: [planId], references: [id], onDelete: Restrict)
-  meter        AssetMeter?             @relation(fields: [assetMeterId], references: [id], onDelete: Restrict)
-  runtimeMeter AssetMeter?             @relation("ProductionSurveyRuntimeMeter", fields: [runtimeMeterId], references: [id], onDelete: Restrict)
-  runtimeMeterReading MeterReading?    @relation("ProductionSurveyRuntimeMeterReading", fields: [runtimeMeterReadingId], references: [id], onDelete: SetNull)
-  meterReading MeterReading?           @relation("ProductionSurveyMeterReading", fields: [meterReadingId], references: [id], onDelete: SetNull)
-  recordedBy   User                    @relation("ProductionShiftRecorder", fields: [recordedById], references: [id], onDelete: Restrict)
-  reviewedBy   User?                   @relation("ProductionShiftReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  plant               Plant                   @relation(fields: [plantId], references: [id], onDelete: Restrict)
+  asset               Asset                   @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  shift               ProductionShiftTemplate @relation(fields: [shiftTemplateId], references: [id], onDelete: Restrict)
+  plan                ProductionShiftPlan?    @relation(fields: [planId], references: [id], onDelete: Restrict)
+  meter               AssetMeter?             @relation(fields: [assetMeterId], references: [id], onDelete: Restrict)
+  runtimeMeter        AssetMeter?             @relation("ProductionSurveyRuntimeMeter", fields: [runtimeMeterId], references: [id], onDelete: Restrict)
+  runtimeMeterReading MeterReading?           @relation("ProductionSurveyRuntimeMeterReading", fields: [runtimeMeterReadingId], references: [id], onDelete: SetNull)
+  meterReading        MeterReading?           @relation("ProductionSurveyMeterReading", fields: [meterReadingId], references: [id], onDelete: SetNull)
+  recordedBy          User                    @relation("ProductionShiftRecorder", fields: [recordedById], references: [id], onDelete: Restrict)
+  reviewedBy          User?                   @relation("ProductionShiftReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
 
   @@unique([assetId, productionDate, shiftTemplateId])
   @@index([planId, status])
@@ -5599,10 +5598,10 @@ model ProductionShiftPlan {
   plannedShiftsPerDay    Int
   shiftHours             Float
   availableMinutes       Int
-  plannedBreakMinutes    Int @default(0)
+  plannedBreakMinutes    Int      @default(0)
   startsAt               String?
   endsAt                 String?
-  productCode            String? @db.VarChar(80)
+  productCode            String?  @db.VarChar(80)
   targetQuantity         Float
   unit                   String
   standardUtilizationPct Float?
@@ -5612,10 +5611,10 @@ model ProductionShiftPlan {
   createdAt              DateTime @default(now())
   updatedAt              DateTime @updatedAt
 
-  plant Plant @relation(fields: [plantId], references: [id], onDelete: Restrict)
-  asset Asset @relation(fields: [assetId], references: [id], onDelete: Restrict)
-  shift ProductionShiftTemplate @relation(fields: [shiftTemplateId], references: [id], onDelete: Restrict)
-  crew ProductionShiftAssignment[]
+  plant   Plant                       @relation(fields: [plantId], references: [id], onDelete: Restrict)
+  asset   Asset                       @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  shift   ProductionShiftTemplate     @relation(fields: [shiftTemplateId], references: [id], onDelete: Restrict)
+  crew    ProductionShiftAssignment[]
   records ProductionShiftRecord[]
 
   @@unique([assetId, productionDate, shiftTemplateId])
@@ -5626,14 +5625,14 @@ model ProductionShiftPlan {
 // A planner publishes a date-specific roster. Operators may submit only shifts to
 // which they are explicitly assigned; role permissions alone do not grant entry.
 model ProductionShiftAssignment {
-  id         String   @id @default(cuid())
-  planId     String
-  userId     String
-  isLeader   Boolean  @default(false)
-  createdAt  DateTime @default(now())
+  id        String   @id @default(cuid())
+  planId    String
+  userId    String
+  isLeader  Boolean  @default(false)
+  createdAt DateTime @default(now())
 
   plan ProductionShiftPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
-  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  user User                @relation(fields: [userId], references: [id], onDelete: Restrict)
 
   @@unique([planId, userId])
   @@index([userId, planId])
@@ -5642,15 +5641,15 @@ model ProductionShiftAssignment {
 
 // Design codes are machine-specific products, not inferred from the machine tag.
 model ProductionMachineProduct {
-  id          String @id @default(cuid())
-  plantId     String
-  assetId     String
-  code        String @db.VarChar(80)
-  name        String @db.VarChar(160)
-  unit        String @db.VarChar(32)
-  isActive    Boolean @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id        String   @id @default(cuid())
+  plantId   String
+  assetId   String
+  code      String   @db.VarChar(80)
+  name      String   @db.VarChar(160)
+  unit      String   @db.VarChar(32)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   plant Plant @relation(fields: [plantId], references: [id], onDelete: Restrict)
   asset Asset @relation(fields: [assetId], references: [id], onDelete: Restrict)
@@ -5666,21 +5665,21 @@ model ProductionMachineProduct {
  * Positions are expressed in the imported glTF model's local metres.
  */
 model SiteScanHotspot {
-  id           String   @id @default(cuid())
-  modelId      String
-  assetId      String
-  componentId  String
-  label        String
-  sourceMeshPath String? @db.Text
-  positionX    Float
-  positionY    Float
-  positionZ    Float
-  isApproved   Boolean  @default(false)
-  createdById  String
-  reviewedById String?
-  reviewNote   String?  @db.Text
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id             String   @id @default(cuid())
+  modelId        String
+  assetId        String
+  componentId    String
+  label          String
+  sourceMeshPath String?  @db.Text
+  positionX      Float
+  positionY      Float
+  positionZ      Float
+  isApproved     Boolean  @default(false)
+  createdById    String
+  reviewedById   String?
+  reviewNote     String?  @db.Text
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   model     AssetModel        @relation(fields: [modelId], references: [id], onDelete: Cascade)
   asset     Asset             @relation("SiteScanMachine", fields: [assetId], references: [id], onDelete: Cascade)
@@ -5698,34 +5697,34 @@ model SiteScanHotspot {
  * reconstruction, arbitrary scaling or inferred hidden OEM components.
  */
 model SiteScanAlignment {
-  id String @id @default(cuid())
-  scanModelId String @unique
-  cadModelId String
-  assetId String
-  landmarks String @db.Text
-  translationX Float
-  translationY Float
-  translationZ Float
-  rotationX Float
-  rotationY Float
-  rotationZ Float
-  rotationW Float
-  rmsErrorMetres Float
-  maxErrorMetres Float
+  id                       String    @id @default(cuid())
+  scanModelId              String    @unique
+  cadModelId               String
+  assetId                  String
+  landmarks                String    @db.Text
+  translationX             Float
+  translationY             Float
+  translationZ             Float
+  rotationX                Float
+  rotationY                Float
+  rotationZ                Float
+  rotationW                Float
+  rmsErrorMetres           Float
+  maxErrorMetres           Float
   maxRelativeDistanceError Float
-  isApproved Boolean @default(false)
-  createdById String
-  reviewedById String?
-  reviewNote String? @db.Text
-  reviewedAt DateTime?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  isApproved               Boolean   @default(false)
+  createdById              String
+  reviewedById             String?
+  reviewNote               String?   @db.Text
+  reviewedAt               DateTime?
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
 
-  scanModel AssetModel @relation("ScanAlignmentSource", fields:[scanModelId], references:[id], onDelete:Cascade)
-  cadModel AssetModel @relation("ScanAlignmentCAD", fields:[cadModelId], references:[id], onDelete:Cascade)
-  asset Asset @relation("ScanAlignmentMachine",fields:[assetId],references:[id],onDelete:Cascade)
+  scanModel AssetModel @relation("ScanAlignmentSource", fields: [scanModelId], references: [id], onDelete: Cascade)
+  cadModel  AssetModel @relation("ScanAlignmentCAD", fields: [cadModelId], references: [id], onDelete: Cascade)
+  asset     Asset      @relation("ScanAlignmentMachine", fields: [assetId], references: [id], onDelete: Cascade)
 
   @@index([cadModelId])
-  @@index([assetId,isApproved])
+  @@index([assetId, isApproved])
   @@map("site_scan_alignments")
 }

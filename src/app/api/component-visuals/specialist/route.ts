@@ -63,6 +63,8 @@ export async function POST(req:NextRequest){
   const component=componentId?await db.componentRegistry.findUnique({where:{id:componentId},select:{assetId:true,name:true,parent:{select:{name:true}}}}):null;
   if(componentId&&component?.assetId!==assetId)return fail('Component not found for this machine',404);
   const {legacy,profiles}=await getSpecialistConfig(),profile=profiles[cap];
+  // Bind the external request to the provider/model shown in the consent UI.
+  if(form.get('expectedProvider')!==profile.provider||form.get('expectedModel')!==profile.model)return fail('Image configuration changed or was not loaded; refresh and authorize the current profile',409);
   if(['legacy','disabled'].includes(profile.provider))return fail('Enable a specialist illustration provider in AI Settings before using this workspace',400);
   if(!resolveProviderKey(profile.provider,legacy,true))return fail('The selected image provider credential is not configured',400);
   const root=await storage();
@@ -129,8 +131,8 @@ export async function POST(req:NextRequest){
 }
 export async function GET(req:NextRequest){
  const session=getSession(req);if(!session)return fail('Not authenticated',401);
- if(!isAdmin(session)&&!hasPermission(session,'assets.view')&&!hasPermission(session,'assets.view_all')&&!hasPermission(session,'digital_twin.view')&&!hasPermission(session,'digital_twin.manage'))return fail('Insufficient permissions',403);
  if(req.nextUrl.searchParams.get('status')==='1')return illustrationStatus(req,session);
+ if(!isAdmin(session)&&!hasPermission(session,'assets.view')&&!hasPermission(session,'assets.view_all')&&!hasPermission(session,'digital_twin.view')&&!hasPermission(session,'digital_twin.manage'))return fail('Insufficient permissions',403);
  const id=req.nextUrl.searchParams.get('id')||'';
  if(!idPattern.test(id))return fail('Illustration not found',404);
  try{

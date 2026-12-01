@@ -6,6 +6,7 @@ const mocks=vi.hoisted(()=>({
   getPlantScope:vi.fn(),canAccessPlantStrict:vi.fn(),
   asset:vi.fn(),components:vi.fn(),component:vi.fn(),
   createVisual:vi.fn(),updateMany:vi.fn(),audit:vi.fn(),lock:vi.fn(),transaction:vi.fn(),
+  findVisual:vi.fn(),findSaved:vi.fn(),membership:vi.fn(),
 }));
 vi.mock('@/lib/auth',()=>({
   getSession:mocks.getSession,hasPermission:mocks.hasPermission,isAdmin:mocks.isAdmin,
@@ -16,10 +17,11 @@ vi.mock('@/lib/plant-scope',()=>({
 vi.mock('@/lib/db',()=>({db:{
   asset:{findUnique:mocks.asset},
   componentRegistry:{findMany:mocks.components,findUnique:mocks.component},
-  componentVisual:{create:mocks.createVisual,updateMany:mocks.updateMany},
+  componentVisual:{create:mocks.createVisual,updateMany:mocks.updateMany,findUnique:mocks.findVisual},
+  userPlant:{findFirst:mocks.membership},
   $transaction:mocks.transaction,
 }}));
-import {POST} from '@/app/api/component-visuals/route';
+import {POST,PATCH} from '@/app/api/component-visuals/route';
 
 const assetId='machine-a';
 const payload=(hotspots:unknown,options:Record<string,unknown>={})=>({
@@ -44,7 +46,7 @@ beforeEach(()=>{
   mocks.createVisual.mockResolvedValue({id:'photo-a',assetId});
   mocks.audit.mockResolvedValue({id:'audit-a'});
   mocks.transaction.mockImplementation(async(callback:(tx:unknown)=>Promise<unknown>)=>
-    callback({componentVisual:{create:mocks.createVisual,updateMany:mocks.updateMany},
+    callback({componentRegistry:{findMany:mocks.components},componentVisual:{create:mocks.createVisual,updateMany:mocks.updateMany,findUniqueOrThrow:mocks.findSaved},
       auditLog:{create:mocks.audit},$executeRawUnsafe:mocks.lock}));
 });
 
@@ -134,4 +136,53 @@ describe('photo hotspot registration validates actual machine parts at first wri
       hotspotData:JSON.stringify([{componentId:'part-a',x:0.15,y:0.85}]),
     })});
   });
+});
+
+describe('coded AI illustration annotation — reference only',()=>{
+ const visual={id:'illustration-a',assetId,componentId:'assembly-a',visualType:'ai_realistic',sourceProvider:'specialist_ai',isActive:true,hotspotData:null};
+ const marker={componentId:'part-a',x:.45,y:.55};
+ const patch=(data:unknown)=>new NextRequest('http://localhost/api/component-visuals',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+ beforeEach(()=>{
+   mocks.findVisual.mockResolvedValue(visual);
+   mocks.findSaved.mockResolvedValue({...visual,hotspotData:JSON.stringify([marker])});
+   mocks.updateMany.mockResolvedValue({count:1});
+   mocks.membership.mockResolvedValue({accessLevel:'write'});
+ });
+ it('saves manually placed direct child markers with non-certifying provenance and optimistic guard',async()=>{
+   const response=await PATCH(patch({id:visual.id,expectedHotspotData:null,hotspotData:[marker]}));
+   expect(response.status).toBe(200);
+   expect(mocks.components).toHaveBeenLastCalledWith({where:{assetId,parentId:'assembly-a',id:{in:['part-a']}},select:{id:true}});
+   expect(mocks.updateMany).toHaveBeenCalledWith({where:expect.objectContaining({id:visual.id,assetId,componentId:'assembly-a',sourceProvider:'specialist_ai',isActive:true,hotspotData:null}),data:{hotspotData:JSON.stringify([marker])}});
+   const audit=mocks.audit.mock.calls[0][0].data;
+   expect(JSON.parse(audit.newValues)).toMatchObject({annotationKind:'illustrative_reference',certifiesPhysicalGeometry:false,markerCount:1});
+ });
+ it('requires explicit saved revision and refuses a stale editor',async()=>{
+   expect((await PATCH(patch({id:visual.id,hotspotData:[marker]}))).status).toBe(400);
+   expect((await PATCH(patch({id:visual.id,expectedHotspotData:'[]',hotspotData:[marker]}))).status).toBe(409);
+   expect(mocks.updateMany).not.toHaveBeenCalled();
+ });
+ it('refuses a competing save after the initial read',async()=>{
+   mocks.updateMany.mockResolvedValue({count:0});
+   expect((await PATCH(patch({id:visual.id,expectedHotspotData:null,hotspotData:[marker]}))).status).toBe(409);
+   expect(mocks.audit).not.toHaveBeenCalled();
+ });
+ it('rejects duplicate child markers',async()=>{
+   expect((await PATCH(patch({id:visual.id,expectedHotspotData:null,hotspotData:[marker,marker]}))).status).toBe(400);
+   expect(mocks.updateMany).not.toHaveBeenCalled();
+ });
+ it('rejects a same-machine item outside the pictured branch',async()=>{
+   mocks.components.mockResolvedValueOnce([{id:'part-a'}]).mockResolvedValueOnce([]);
+   expect((await PATCH(patch({id:visual.id,expectedHotspotData:null,hotspotData:[marker]}))).status).toBe(400);
+   expect(mocks.updateMany).not.toHaveBeenCalled();
+ });
+ it('rejects read-only plant membership',async()=>{
+   mocks.membership.mockResolvedValue({accessLevel:'read'});
+   expect((await PATCH(patch({id:visual.id,expectedHotspotData:null,hotspotData:[marker]}))).status).toBe(403);
+   expect(mocks.updateMany).not.toHaveBeenCalled();
+ });
+ it('allows clearing markers without falsely certifying the image',async()=>{
+   const response=await PATCH(patch({id:visual.id,expectedHotspotData:null,hotspotData:[]}));
+   expect(response.status).toBe(200);
+   expect(mocks.updateMany).toHaveBeenCalledWith(expect.objectContaining({data:{hotspotData:'[]'}}));
+ });
 });

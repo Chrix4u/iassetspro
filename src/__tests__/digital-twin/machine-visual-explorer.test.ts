@@ -126,6 +126,18 @@ describe('deep machine visual explorer', () => {
     expect(explorer).toContain('onWheel:');
   });
 
+  it('keeps illustration annotations tied to the current registered image and direct child codes', () => {
+    expect(explorer).toContain('data-testid="illustration-marker-editor"');
+    expect(explorer).toContain('markerVisualId===currentVisual.id');
+    expect(explorer).toContain('expectedHotspotData:markerRevision');
+    expect(explorer).toContain('Illustrative reference markers saved; not certified geometry');
+    expect(explorer).toContain('componentMap.get(marker.componentId)?.componentCode');
+    expect(explorer).toContain('Open coded hierarchy drawing');
+    expect(explorer).toContain('Suggest markers with AI vision');
+    expect(explorer).toContain('expectedHotspotData:target.revision,authorized:true');
+    expect(explorer).toContain('Existing positions kept. Inspect and adjust before saving.');
+  });
+
   it('uses an explicit image provider and normalizes provider image payloads', () => {
     expect(aiClient).toContain('No active AI image provider is configured');
     expect(aiClient).toContain("provider === 'custom'");

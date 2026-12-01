@@ -41,7 +41,7 @@ export function SpecialistIllustrationControls({assetId,componentId,visualType,o
     <label className="flex items-center gap-2"><Checkbox checked={economy} onCheckedChange={v=>{setEconomy(v===true);setAuthorized(false);}}/>Use economical image profile</label>
    </div>
    <div className="space-y-1"><Label htmlFor="specialist-image-reference">Optional authorized reference photo (8 MB)</Label><Input id="specialist-image-reference" type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>{setFile(e.target.files?.[0]||null);setAuthorized(false);}}/></div>
-   <label className="flex items-start gap-2"><Checkbox checked={authorized} onCheckedChange={v=>setAuthorized(v===true)}/><span>I authorize the configured image provider to process the machine description and selected reference. A new image may consume paid quota; no automatic second-provider retry.</span></label>
+   <label className="flex items-start gap-2"><Checkbox checked={authorized} onCheckedChange={v=>setAuthorized(v===true)}/><span>I authorize the configured image provider to process the machine description, direct child names and selected reference. Use only public or authorized inputs. A new image may consume paid quota; no automatic second-provider retry.</span></label>
    <Button type="button" size="sm" disabled={busy||!authorized} onClick={()=>void generate()}>{busy?'Generating…':'Generate specialist illustration'}</Button>
    {error&&<p role="alert" className="text-destructive">{error}</p>}
    {message&&<p role="status">{message}</p>}

@@ -107,7 +107,7 @@ export function ResponsiveDialog({
           side="bottom"
           hideClose
           className={cn(
-            "w-full min-w-0 max-h-[92vh] rounded-t-2xl",
+            "w-full min-w-0 max-h-[92dvh] rounded-t-2xl",
             "flex flex-col overflow-hidden",
             className,
           )}
@@ -136,7 +136,7 @@ export function ResponsiveDialog({
             )}
           </div>
 
-          <div className="responsive-dialog-body flex-1 min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain px-4 pb-4">
+          <div className="responsive-dialog-body flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain px-4 pb-4">
             {children}
           </div>
 
@@ -144,7 +144,7 @@ export function ResponsiveDialog({
             <div
               className={cn(
                 "border-t bg-background px-4 pt-3",
-                "sticky bottom-0 z-10",
+                "shrink-0",
               )}
               style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
             >
@@ -161,15 +161,16 @@ export function ResponsiveDialog({
       <DialogContent
         className={cn(
           resolvedMaxWidth,
-          "w-[calc(100vw-2rem)] min-w-0 max-h-[90vh] overflow-hidden flex flex-col",
+          "w-[calc(100vw-2rem)] min-w-0 max-h-[90dvh] overflow-hidden flex flex-col",
           className,
         )}
+        showCloseButton={showCloseButton}
         onPointerDownOutside={handlePointerDownOutside}
         style={desktopMaxWidthCss ? { maxWidth: desktopMaxWidthCss } : undefined}
       >
         <div className="flex shrink-0 flex-wrap items-start justify-between gap-2">
           <DialogHeader className={cn("min-w-0 flex-1", !(title || description) && "sr-only")}>
-            <DialogTitle className={!title ? "sr-only" : undefined}>{title || "Dialog"}</DialogTitle>
+            <DialogTitle className={cn("pr-6 break-words", !title && "sr-only")}>{title || "Dialog"}</DialogTitle>
             {description ? (
               <DialogDescription>{description}</DialogDescription>
             ) : (
@@ -183,7 +184,7 @@ export function ResponsiveDialog({
           {children}
         </div>
 
-        {footer && <DialogFooter className="shrink-0">{footer}</DialogFooter>}
+        {footer && <DialogFooter className="shrink-0 min-w-0 border-t bg-background pt-3">{footer}</DialogFooter>}
       </DialogContent>
     </Dialog>
   );

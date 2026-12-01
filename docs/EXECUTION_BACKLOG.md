@@ -214,3 +214,9 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [ ] Exact-head CI, merge and verified deployment. Scheduled Prisma formatting check and owner acceptance remain outstanding.
 
 - [x] #770 combined CI 46539932232 and deploy 46541493724 succeeded; live cc84c237 healthy 2026-12-01 00:07 UTC. Production startup log confirms ipv4first; authenticated admin model discovery/inference remains unverified. #771 run 46540151495 passed lint/type and 3786/3787 unit tests, failing only a source-contract assertion expecting the old weaker removal guard. Update assertion to require all strengthened guard fields; rerun full gates before release.
+
+### AI machine result dialog visual correction — 2026-12-01
+- [x] #771 corrected exact-head d28869a3 passed all ten gates and merged f9ee697d; combined main CI 46553987594 running. Owner confirmed authenticated Gemini model listing and reported actual generated asset result screenshot with horizontally clipped title/identity and overlapping buttons.
+- [x] Remove nested Radix result ScrollArea and nested review scroll; use a single bounded responsive dialog body and separate non-overlapping action footer. Widen dialog within viewport, wrap long names/codes/identity strings, use bounded grids and dynamic viewport heights; prevent closing during import. Add isolated browser result assertions at 390, 809, 1366 and 360 widths, using synthetic long strings and actual isolated import response. CI/deployment still pending. Free-tier research disabled remains deliberate; unverified results are not OEM data.
+
+- [x] #771 combined CI 46553987594 and deployment 46555550650 passed; live f9ee697d healthy at 05:20 UTC. #772 initial CI 46554172351 passed lint/types, 3786/3787 unit tests; static sizing contract still expected old vh and mobile auto minimum. Update contract for dynamic viewport bounds, both shrinkable scroll bodies and separated footer; rerun all release gates.

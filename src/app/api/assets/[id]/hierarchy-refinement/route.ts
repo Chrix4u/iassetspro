@@ -75,7 +75,7 @@ export async function POST(req:NextRequest,{params}:Context){
    let selected:ProposedNode[];
    try{selected=reviewedAdditions(proposal.nodes,body.selection);}catch(e){throw new Conflict(e instanceof Error?e.message:'Invalid reviewed selection');}
    const refs=new Map(existingReferences(current).map(n=>[n.ref,n.id]));
-   const created=[];
+   const created: (typeof current)[number][]=[];
    for(const node of selected){
     const parentId=node.parentRef==='ROOT'?null:refs.get(node.parentRef);
     if(node.parentRef!=='ROOT'&&!parentId)throw new Conflict('Parent no longer available');

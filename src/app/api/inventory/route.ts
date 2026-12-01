@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession, hasPermission, hasAnyPermission, isAdmin } from '@/lib/auth';
 import { getPlantScope, canAccessPlant, getPlantFilterWhere } from '@/lib/plant-scope';
+import { canWriteInventoryPlant } from '@/lib/inventory-plant-ownership';
 
 export async function GET(request: NextRequest) {
   try {
@@ -160,11 +161,16 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (!plantId) {
+    if (typeof plantId !== 'string' || !plantId) {
       return NextResponse.json(
         { success: false, error: 'Plant is required' },
         { status: 400 }
       );
+    }
+
+    const plantScope = await getPlantScope(request, session);
+    if (!(await canWriteInventoryPlant(plantScope, session, plantId))) {
+      return NextResponse.json({ success: false, error: 'Plant write access required' }, { status: 403 });
     }
 
     // Check item code uniqueness

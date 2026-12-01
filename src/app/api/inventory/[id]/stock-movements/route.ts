@@ -53,7 +53,7 @@ export async function POST(
     const referenceId = typeof body.referenceId === 'string' ? body.referenceId : null;
     const notes = typeof body.notes === 'string' && body.notes.trim() ? body.notes.trim() : null;
 
-    const validTypes = ['in', 'out', 'adjustment', 'transfer'];
+    const validTypes = ['in', 'out', 'adjustment'];
     if (!validTypes.includes(type)) {
       return NextResponse.json({ success: false, error: `Invalid type. Must be one of: ${validTypes.join(', ')}` }, { status: 400 });
     }

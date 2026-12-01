@@ -1,0 +1,51 @@
+import { test, expect } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { PrismaClient } from '@prisma/client';
+import { createAdapter } from '../../src/lib/create-postgres-adapter';
+import { getToken, lookupPlantId, lookupUserByKey } from './helpers/api';
+
+test('Whole-stock relocation preserves balance and rejects invalid and repeated transfers',async({request})=>{
+ const isolated=process.env.CI==='true'&&process.env.DATABASE_URL?.includes('/repairs_uat?schema=public')&&process.env.PLAYWRIGHT_BASE_URL==='http://127.0.0.1:3000';
+ if(process.env.CI==='true'&&!isolated)throw Error('Requires isolated Repairs UAT database');
+ test.skip(!isolated,'Never seed production inventory');
+ const token=await getToken('inventory_manager'),a=await lookupPlantId(token,'PLANT-A'),b=await lookupPlantId(token,'PLANT-B'),user=await lookupUserByKey(token,'inventory_manager');
+ const headers=(plantId:string)=>({Authorization:'Bearer '+token,'X-Plant-ID':plantId});
+ const db=new PrismaClient({adapter:createAdapter(process.env.DATABASE_URL!)});
+ const suffix=randomUUID().slice(0,8);
+ try{
+  const loc=(key:string)=>db.inventoryLocation.create({data:{code:'CI-LOC-'+suffix+key,name:'CI '+key,createdById:user}});
+  const source=await loc('source'),dest=await loc('destination'),foreign=await loc('foreign'),empty=await loc('empty');
+  const item=(key:string,plantId:string,locationId:string,qty:number)=>db.inventoryItem.create({data:{name:'CI '+key,itemCode:'CI-MOVE-'+suffix+key,plantId,locationId,currentStock:qty,createdById:user,specification:'',imageUrls:'[]'}});
+  const moved=await item('item',a,source.id,10);await item('anchor',a,dest.id,1);await item('foreign',b,foreign.id,1);
+  const endpoint='/api/inventory/transfers',payload={itemId:moved.id,fromLocationId:source.id,toLocationId:dest.id,quantity:10};
+  const post=(data:object,plant=a)=>request.post(endpoint,{headers:headers(plant),data});
+  expect((await post(payload,b)).status()).toBe(403);
+  expect((await post({...payload,quantity:-1})).status()).toBe(400);
+  expect((await post({...payload,quantity:3})).status()).toBe(409);
+  expect((await post({...payload,toLocationId:foreign.id})).status()).toBe(409);
+  expect((await post({...payload,toLocationId:empty.id})).status()).toBe(409);
+  expect((await post({...payload,fromLocationId:foreign.id})).status()).toBe(409);
+  const made=await post(payload);expect(made.status(),await made.text()).toBe(201);
+  const id=(await made.json()).data.id,url=endpoint+'/'+id;
+  expect((await post(payload)).status()).toBe(409);
+  const action=(value:string,plant=a)=>request.put(url,{headers:headers(plant),data:{action:value,...(value==='complete'?{confirmReceived:true}:{})}});
+  expect((await action('complete')).status()).toBe(409);
+  expect((await action('approve',b)).status()).toBe(403);
+  expect((await action('approve')).status()).toBe(200);
+  expect((await request.put(url,{headers:headers(a),data:{action:'complete'}})).status()).toBe(400);
+  expect((await db.inventoryItem.findUniqueOrThrow({where:{id:moved.id}})).locationId).toBe(source.id);
+  await db.inventoryItem.update({where:{id:moved.id},data:{currentStock:9}});
+  expect((await action('complete')).status()).toBe(409);
+  await db.inventoryItem.update({where:{id:moved.id},data:{currentStock:10}});
+  const responses=await Promise.all([action('complete'),action('complete')]);
+  expect(responses.map(r=>r.status()).sort()).toEqual([200,409]);
+  expect(await db.inventoryItem.findUniqueOrThrow({where:{id:moved.id}})).toMatchObject({plantId:a,locationId:dest.id,currentStock:10});
+  expect(await db.stockMovement.count({where:{itemId:moved.id}})).toBe(0);
+  expect(await db.auditLog.count({where:{entityType:'inventory_transfer',entityId:id}})).toBe(3);
+  expect((await action('complete')).status()).toBe(409);
+  const other=await request.get(endpoint,{headers:headers(b)});expect(other.status()).toBe(200);
+  expect((await other.json()).data.some((t:{id:string})=>t.id===id)).toBe(false);
+  expect((await request.post('/api/inventory/'+moved.id+'/stock-movements',{headers:headers(a),data:{type:'transfer',quantity:1}})).status()).toBe(400);
+  expect((await db.inventoryItem.findUniqueOrThrow({where:{id:moved.id}})).currentStock).toBe(10);
+ }finally{await db.$disconnect();}
+});

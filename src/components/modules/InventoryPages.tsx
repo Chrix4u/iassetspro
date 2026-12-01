@@ -776,6 +776,22 @@ export function InventoryLocationsPage() {
   const [kpis, setKpis] = useState<any>({});
   const [assigning, setAssigning] = useState<any | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [ledgerLocation,setLedgerLocation]=useState<{id:string;name:string}|null>(null);
+  const [ledger,setLedger]=useState<any>(null);
+  const [ledgerError,setLedgerError]=useState<string|null>(null);
+  const [itemPage,setItemPage]=useState(1);
+  const [eventPage,setEventPage]=useState(1);
+  const [ledgerReload,setLedgerReload]=useState(0);
+  useEffect(()=>{
+    if(!ledgerLocation)return;
+    let cancelled=false;
+    setLedger(null);setLedgerError(null);
+    api.get<any>('/api/inventory/locations/'+encodeURIComponent(ledgerLocation.id)+'/ledger?itemPage='+itemPage+'&eventPage='+eventPage).then(res=>{
+      if(cancelled)return;
+      if(res.success)setLedger(res.data);else setLedgerError(res.error||'Could not load balance journal');
+    }).catch(()=>{if(!cancelled)setLedgerError('Could not load balance journal');});
+    return ()=>{cancelled=true;};
+  },[ledgerLocation,itemPage,eventPage,ledgerReload]);
   const emptyForm={code:'',name:'',type:'warehouse',address:'',plantId:''};
   const [form, setForm] = useState(emptyForm);
 
@@ -839,6 +855,21 @@ export function InventoryLocationsPage() {
         <Select value={filterType} onValueChange={setFilterType}><SelectTrigger className="w-full sm:w-40"><SelectValue placeholder="Type" /></SelectTrigger><SelectContent>{locationTypes.map(t => <SelectItem key={t} value={t}>{t.charAt(0).toUpperCase() + t.slice(1)}</SelectItem>)}</SelectContent></Select>
         <Select value={filterStatus} onValueChange={setFilterStatus}><SelectTrigger className="w-36"><SelectValue placeholder="Status" /></SelectTrigger><SelectContent><SelectItem value="all">All Status</SelectItem><SelectItem value="active">Active</SelectItem><SelectItem value="inactive">Inactive</SelectItem></SelectContent></Select>
       </div>
+      {ledgerLocation&&<Card className="border-border shadow-sm"><CardContent className="space-y-4 p-4 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-lg font-semibold">{ledgerLocation.name} — Stock balances</h2><p className="text-sm text-muted-foreground">Recorded book quantities, not witnessed physical counts. Each item currently belongs to one storage location.</p></div><div className="flex gap-2"><Button variant="outline" size="sm" onClick={()=>setLedgerReload(n=>n+1)}>Refresh</Button><Button variant="outline" size="sm" onClick={()=>{setLedgerLocation(null);setLedger(null);}}>Close balances</Button></div></div>
+        {ledgerError?<div role="alert" className="text-sm text-destructive">{ledgerError}</div>:!ledger?<div className="flex items-center gap-2 text-sm"><Loader2 className="h-4 w-4 animate-spin"/>Loading balance journal…</div>:<>
+          {ledger.reconciliationRequired&&<div role="alert" className="rounded border border-amber-300 p-3 text-sm">Location or assignments require reconciliation. Do not treat these quantities as verified physical stock.</div>}
+          <div className="overflow-auto rounded border"><Table><TableHeader><TableRow><TableHead>Item code</TableHead><TableHead>Item</TableHead><TableHead className="text-right">Book quantity</TableHead><TableHead>Unit</TableHead><TableHead>Status</TableHead></TableRow></TableHeader><TableBody>
+          {ledger.items.length===0?<TableRow><TableCell colSpan={5}>No registered items in this location.</TableCell></TableRow>:ledger.items.map((item:any)=><TableRow key={item.id}><TableCell className="font-mono">{item.itemCode}</TableCell><TableCell>{item.name}</TableCell><TableCell className="text-right tabular-nums">{item.quantityValid?item.currentStock:'Review required'}</TableCell><TableCell>{item.unitOfMeasure}</TableCell><TableCell>{item.isActive?'Active':'Inactive'}</TableCell></TableRow>)}
+          </TableBody></Table></div>
+          <div className="flex items-center justify-between gap-2 text-sm"><span>{ledger.itemCount} registered items</span><div className="flex items-center gap-2"><Button size="sm" variant="outline" disabled={itemPage<=1} onClick={()=>setItemPage(p=>p-1)}>Previous</Button><span>{itemPage} / {Math.max(1,Math.ceil(ledger.itemCount/ledger.pageSize))}</span><Button size="sm" variant="outline" disabled={itemPage*ledger.pageSize>=ledger.itemCount} onClick={()=>setItemPage(p=>p+1)}>Next</Button></div></div>
+          <div><h3 className="font-semibold">Book balance change journal</h3><p className="text-xs text-muted-foreground">Opening snapshots reflect existing records at migration; changes are captured with their database transaction. A dash means no record in this location, not a physical stock issue or receipt. Earlier movements are not reconstructed.</p></div>
+          <div className="overflow-auto rounded border"><Table><TableHeader><TableRow><TableHead>Recorded</TableHead><TableHead>Item code</TableHead><TableHead>Event</TableHead><TableHead className="text-right">Before</TableHead><TableHead className="text-right">After</TableHead></TableRow></TableHeader><TableBody>
+          {ledger.events.length===0?<TableRow><TableCell colSpan={5}>No journal events recorded.</TableCell></TableRow>:ledger.events.map((event:any)=><TableRow key={event.id}><TableCell className="whitespace-nowrap">{new Date(event.createdAt).toLocaleString()}</TableCell><TableCell className="font-mono">{event.itemCode}</TableCell><TableCell className="capitalize">{event.eventType.replaceAll('_',' ')}</TableCell><TableCell className="text-right tabular-nums">{event.quantityBefore===null?'—':event.quantityBefore+' '+(event.unitBefore||'')}</TableCell><TableCell className="text-right tabular-nums">{event.quantityAfter===null?'—':event.quantityAfter+' '+(event.unitAfter||'')}</TableCell></TableRow>)}
+          </TableBody></Table></div>
+          <div className="flex items-center justify-between gap-2 text-sm"><span>{ledger.eventCount} recorded events</span><div className="flex items-center gap-2"><Button size="sm" variant="outline" disabled={eventPage<=1} onClick={()=>setEventPage(p=>p-1)}>Previous</Button><span>{eventPage} / {Math.max(1,Math.ceil(ledger.eventCount/ledger.pageSize))}</span><Button size="sm" variant="outline" disabled={eventPage*ledger.pageSize>=ledger.eventCount} onClick={()=>setEventPage(p=>p+1)}>Next</Button></div></div>
+        </>}
+      </CardContent></Card>}
       <Card className="border-0 shadow-sm">
         <div className="overflow-x-auto rounded border">
           <Table><TableHeader><TableRow><TableHead>Code</TableHead><TableHead>Name</TableHead><TableHead>Plant ownership</TableHead><TableHead className="hidden sm:table-cell">Type</TableHead><TableHead className="hidden md:table-cell">Address</TableHead><TableHead>Status</TableHead><TableHead className="hidden lg:table-cell text-right">Items</TableHead></TableRow></TableHeader><TableBody>
@@ -847,7 +878,7 @@ export function InventoryLocationsPage() {
             ) : filtered.map((l: any) => (
               <TableRow key={l.id} className="hover:bg-muted/30">
                 <TableCell className="font-mono text-sm font-medium">{l.code}</TableCell>
-                <TableCell className="font-medium">{l.name}</TableCell>
+                <TableCell className="font-medium">{l.name}<div>{l.plantId&&<Button size="sm" variant="link" className="h-auto p-0 text-xs" onClick={()=>{setLedger(null);setLedgerError(null);setItemPage(1);setEventPage(1);setLedgerLocation({id:l.id,name:l.name});}}>View balances</Button>}</div></TableCell>
                 <TableCell>{l.plant?.name||<div className="flex flex-wrap items-center gap-1"><Badge variant="outline">Needs review</Badge>{(hasPermission('inventory_locations.update')||isAdmin())&&<Button size="sm" variant="outline" onClick={()=>{setAssigning(l);setForm({code:l.code,name:l.name,type:l.type,address:l.address||'',plantId:''});setCreateOpen(true);}}>Confirm plant</Button>}</div>}</TableCell>
                 <TableCell className="hidden sm:table-cell"><Badge variant="outline" className="capitalize">{(l.type || '').replace('_', ' ')}</Badge></TableCell>
                 <TableCell className="hidden md:table-cell text-muted-foreground">{l.address || '-'}</TableCell>

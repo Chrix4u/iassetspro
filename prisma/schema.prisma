@@ -1214,6 +1214,28 @@ model InventoryItem {
   @@map("inventory_items")
 }
 
+// Book balance observations, not physical counts or authorization to issue stock.
+// Scalar identities intentionally preserve history after master-record removal.
+model InventoryBalanceEvent {
+  id             Int      @id @default(autoincrement())
+  itemId         String
+  itemCode       String
+  plantId        String
+  locationId     String?
+  eventType      String
+  quantityBefore Float?
+  quantityAfter  Float?
+  unitBefore     String?
+  unitAfter      String?
+  activeBefore   Boolean?
+  activeAfter    Boolean?
+  createdAt      DateTime @default(now())
+
+  @@index([plantId, locationId, id])
+  @@index([itemId, id])
+  @@map("inventory_balance_events")
+}
+
 model StockMovement {
   id            String   @id @default(cuid())
   itemId        String

@@ -236,6 +236,7 @@ export async function PATCH(request:NextRequest){
       return NextResponse.json({success:false,error:'Annotatable visual not found'},{status:404});
     if(!(await canAccessAsset(request,session,visual.assetId)))
       return NextResponse.json({success:false,error:'Access denied'},{status:403});
+    const markerAssetId=visual.assetId;
     const illustrative=isIllustrativeVisual(visual);
     // Retain legacy photo clients, but an illustration editor must explicitly
     // bind the revision it saw. A competing marker edit must not be overwritten.
@@ -261,7 +262,7 @@ export async function PATCH(request:NextRequest){
     // Marker changes and their audit evidence must commit or roll back together.
     const updated=await db.$transaction(async tx=>{
       if(illustrative&&normalized.length){
-        const children=await tx.componentRegistry.findMany({where:{assetId:visual.assetId,parentId:visual.componentId,id:{in:normalized.map(marker=>marker.componentId)}},select:{id:true}});
+        const children=await tx.componentRegistry.findMany({where:{assetId:markerAssetId,parentId:visual.componentId,id:{in:normalized.map(marker=>marker.componentId)}},select:{id:true}});
         if(children.length!==normalized.length)throw Error('Invalid photo hotspot: illustration markers must be direct children of the pictured item');
       }
       const changed=await tx.componentVisual.updateMany({where:{id,assetId:visual.assetId,componentId:visual.componentId,visualType:visual.visualType,sourceProvider:visual.sourceProvider,isActive:true,hotspotData:visual.hotspotData},data:{hotspotData:JSON.stringify(normalized)}});

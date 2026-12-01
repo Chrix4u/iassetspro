@@ -546,6 +546,7 @@ export function MachineVisualExplorer({
   const [photoSaving,setPhotoSaving]=useState(false);
   const [markerEditing,setMarkerEditing]=useState(false);
   const [markerVisualId,setMarkerVisualId]=useState<string|null>(null);
+  const [markerRevision,setMarkerRevision]=useState<string|null>(null);
   const [markerTarget,setMarkerTarget]=useState('');
   const [markersSaving,setMarkersSaving]=useState(false);
   const [photoMarkers,setPhotoMarkers]=useState<Array<{componentId:string;x:number;y:number}>>([]);
@@ -1044,7 +1045,7 @@ export function MachineVisualExplorer({
     : currentVisual?.imageUrl || fallbackImage;
   const annotatable=supportsVisualMarkers(currentVisual);
   const illustration=Boolean(currentVisual&&isIllustrativeVisual(currentVisual));
-  const markerSessionMatches=Boolean(currentVisual&&markerVisualId===currentVisual.id);
+  const markerSessionMatches=Boolean(currentVisual&&markerVisualId===currentVisual.id&&markerRevision===(currentVisual.hotspotData??null));
   const editingCurrent=markerEditing&&markerSessionMatches;
   const storedPhotoMarkers=useMemo(()=>{
     if(!currentVisual?.hotspotData||!supportsVisualMarkers(currentVisual))return [];
@@ -1055,7 +1056,7 @@ export function MachineVisualExplorer({
         Number.isFinite(d.x)&&d.x>=0&&d.x<=1&&Number.isFinite(d.y)&&d.y>=0&&d.y<=1):[];
     }catch{return [];}
   },[currentVisual,mode,componentMap]);
-  useEffect(()=>{setPhotoMarkers(storedPhotoMarkers);setMarkerEditing(false);setMarkerTarget('');setMarkerVisualId(currentVisual?.id||null);},[storedPhotoMarkers,currentVisual?.id]);
+  useEffect(()=>{setPhotoMarkers(storedPhotoMarkers);setMarkerEditing(false);setMarkerTarget('');setMarkerVisualId(currentVisual?.id||null);setMarkerRevision(currentVisual?.hotspotData??null);},[storedPhotoMarkers,currentVisual?.id,currentVisual?.hotspotData]);
   const savePhoto=async()=>{
     if(!/^https:\/\//i.test(photoUrl.trim())&&!photoUrl.trim().startsWith('/api/files/')){
       toast.error('Enter an approved HTTPS image URL or stored file URL');return;
@@ -1118,7 +1119,7 @@ export function MachineVisualExplorer({
     if(!currentVisual||!supportsVisualMarkers(currentVisual)||!markerSessionMatches||markersSaving)return;
     setMarkersSaving(true);
     try{
-      const r=await api.patch('/api/component-visuals',{id:currentVisual.id,hotspotData:photoMarkers,expectedHotspotData:currentVisual.hotspotData??null});
+      const r=await api.patch('/api/component-visuals',{id:currentVisual.id,hotspotData:photoMarkers,expectedHotspotData:markerRevision});
       if(!r.success)throw Error(r.error||'Cannot save photo markers');
       toast.success(illustration?'Illustrative reference markers saved; not certified geometry':'Machine photo markers saved');setMarkerEditing(false);await loadData();
     }catch(error){toast.error(error instanceof Error?error.message:'Cannot save photo markers');}
@@ -1624,7 +1625,7 @@ export function MachineVisualExplorer({
                           onClick={e=>{
                             const bounds=e.currentTarget.getBoundingClientRect();
                             const x=(e.clientX-bounds.left)/bounds.width,y=(e.clientY-bounds.top)/bounds.height;
-                            if(x>=0&&x<=1&&y>=0&&y<=1)setPhotoMarkers(v=>illustration?[...v.filter(m=>m.componentId!==markerTarget),{componentId:markerTarget,x,y}]:v.length<60?[...v,{componentId:markerTarget,x,y}]:v);
+                            if(x>=0&&x<=1&&y>=0&&y<=1)setPhotoMarkers(v=>illustration?(v.length<60||v.some(m=>m.componentId===markerTarget)?[...v.filter(m=>m.componentId!==markerTarget),{componentId:markerTarget,x,y}]:v):v.length<60?[...v,{componentId:markerTarget,x,y}]:v);
                           }}/>}
                         {annotatable&&(editingCurrent?photoMarkers:storedPhotoMarkers).map((marker,i)=>
                           <button type="button" key={i} onClick={e=>{e.stopPropagation();if(editingCurrent){setMarkerTarget(marker.componentId);return;}setSelectedId(marker.componentId);setTourActive(false);}}

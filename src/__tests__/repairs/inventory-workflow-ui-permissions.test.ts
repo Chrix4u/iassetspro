@@ -37,8 +37,10 @@ describe('inventory workflow UI permission alignment', () => {
   });
 
   it('uses transfer-specific create/update authority for transfer workflow actions', () => {
-    expect(transferCreateRoute).toContain("hasPermission(session, 'inventory_transfers.create')");
-    expect(transferUpdateRoute).toContain("hasPermission(session, 'inventory_transfers.update')");
+    expect(transferCreateRoute).toMatch(/hasPermission\(session,\s*'inventory_transfers\.create'\)/);
+    expect(transferUpdateRoute).toMatch(/hasPermission\(session,\s*action\s*===\s*'approve'\s*\?\s*'inventory_transfers\.approve'\s*:\s*'inventory_transfers\.update'\)/);
+    expect(transferUpdateRoute).toContain('canWriteInventoryPlant(scope,session,item.plantId)');
+    expect(ui).toContain("hasPermission('inventory_transfers.approve')");
     expect(ui).toContain("hasPermission('inventory_transfers.create')");
     expect(ui).toContain("hasPermission('inventory_transfers.update')");
     expect(ui).not.toContain("(hasPermission('inventory.delete') || isAdmin()) && (t.status === 'pending' || t.status === 'in_transit')");

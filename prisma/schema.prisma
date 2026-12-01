@@ -1696,6 +1696,10 @@ model InventoryAdjustment {
   itemId           String
   type             String // gain, loss, correction
   quantity         Float
+  expectedStock    Float?
+  countedStock     Float?
+  expectedLocationId String?
+  expectedItemUpdatedAt DateTime?
   reason           String
   status           String    @default("pending") // pending, approved, rejected
   approvedById     String?

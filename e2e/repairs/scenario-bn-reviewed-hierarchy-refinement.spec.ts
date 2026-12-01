@@ -57,7 +57,7 @@ test('UAT: reviewed hierarchy regeneration preserves existing machine and reject
   await panel.getByRole('button',{name:'Generate refinement proposal'}).click();
   await expect(panel.getByRole('status')).toContainText('Nothing has been imported');
   await panel.getByRole('checkbox',{name:/CI proposed bearing/}).check();
-  await expect(panel.getByRole('checkbox',{name:/CI proposed subassembly/})).toBeChecked();
+  await expect(panel.getByRole('checkbox',{name:/^CI proposed subassembly\b/})).toBeChecked();
   await expect(panel.getByRole('button',{name:'Import selected additions'})).toBeDisabled();
   await panel.getByRole('checkbox',{name:/I reviewed these additions/}).check();
   const response=page.waitForResponse(r=>new URL(r.url()).pathname===endpoint&&r.request().postDataJSON()?.action==='commit');

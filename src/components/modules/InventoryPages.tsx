@@ -1240,6 +1240,7 @@ export function InventoryTransfersPage() {
   const [kpis, setKpis] = useState<any>({});
   const [inventoryItems, setInventoryItems] = useState<any[]>([]);
   const [locations, setLocations] = useState<any[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [form, setForm] = useState({ item: '', quantity: '', fromLocation: '', toLocation: '', notes: '' });
 
   const transferStatusColors: Record<string, string> = { pending: 'bg-amber-50 text-amber-700 border-amber-200', in_transit: 'bg-sky-50 text-sky-700 border-sky-200', completed: 'bg-emerald-50 text-emerald-700 border-emerald-200', cancelled: 'bg-slate-100 text-slate-600 border-slate-200' };
@@ -1251,10 +1252,11 @@ export function InventoryTransfersPage() {
         api.get<any>('/api/inventory'),
         api.get<any>('/api/inventory/locations'),
       ]);
-      if (txRes.success) { setTransfers(txRes.data || []); setKpis(txRes.kpis || {}); }
+      if (txRes.success) { setTransfers(txRes.data || []); setKpis(txRes.kpis || {}); setLoadError(null); }
+      else { setTransfers([]); setKpis({}); setLoadError(txRes.error || 'Could not load transfers'); }
       if (itemRes.success) setInventoryItems(itemRes.data || []);
       if (locRes.success) setLocations(locRes.data || []);
-    } catch {} finally { setLoading(false); }
+    } catch { setTransfers([]); setKpis({}); setLoadError('Could not load transfers'); } finally { setLoading(false); }
   }, []);
 
   useEffect(() => { fetchTransfers(); }, [fetchTransfers]);
@@ -1291,6 +1293,7 @@ export function InventoryTransfersPage() {
 
   const handleAction = async (id: string, action: 'approve' | 'complete' | 'cancel') => {
     try {
+      if (action === 'complete' && !await showConfirm({title:'Confirm physical relocation',description:'Confirm that the entire recorded stock has arrived at the destination. Its location changes, not its total balance.',confirmLabel:'Confirm receipt'})) return;
       const res = await api.put(`/api/inventory/transfers/${id}`, { action });
       if (res.success) { toast.success(`Transfer ${action}d`); fetchTransfers(); }
       else toast.error(res.error || `Failed to ${action}`);
@@ -1300,9 +1303,11 @@ export function InventoryTransfersPage() {
   return (
     <div className="page-content">
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <div><h1 className="text-2xl font-bold tracking-tight">Inventory Transfers</h1><p className="text-muted-foreground mt-1">Transfer inventory items between locations</p></div>
+        <div><h1 className="text-2xl font-bold tracking-tight">Inventory Transfers</h1><p className="text-muted-foreground mt-1">Relocate the entire stock of an item between verified locations</p></div>
         {(hasPermission('inventory_transfers.create') || isAdmin()) && <Button onClick={() => setCreateOpen(true)} className="bg-emerald-600 hover:bg-emerald-700 text-white"><Plus className="h-4 w-4 mr-2" />New Transfer</Button>}
       </div>
+      <div className="rounded-lg border bg-muted/30 p-3 text-sm">Only whole-stock relocation is supported. Both locations must have unambiguous same-plant inventory assignments. Partial or cross-plant transfers require a location balance ledger.</div>
+      {loadError && <div role="alert" className="text-sm text-destructive">{loadError} <Button variant="link" onClick={fetchTransfers}>Retry</Button></div>}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {kpiCards.map(k => { const I = k.icon; return (
           <Card key={k.label} className="bg-card text-card-foreground border border-border/60 shadow-sm rounded-xl"><CardContent className="p-5"><div className="flex items-center gap-4"><div className={`h-11 w-11 rounded-xl ${k.color} flex items-center justify-center`}><I className="h-5 w-5" /></div><div><p className="text-2xl font-bold">{k.value}</p><p className="text-xs text-muted-foreground">{k.label}</p></div></div></CardContent></Card>
@@ -1327,7 +1332,7 @@ export function InventoryTransfersPage() {
                 <TableCell><Badge variant="outline" className={transferStatusColors[t.status]}>{t.status?.replace('_', ' ').toUpperCase()}</Badge></TableCell>
                 <TableCell className="hidden md:table-cell text-xs text-muted-foreground">{formatDate(t.createdAt)}</TableCell>
                 <TableCell className="hidden lg:table-cell">
-                  {(hasPermission('inventory_transfers.update') || isAdmin()) && t.status === 'pending' && <Button size="sm" variant="outline" className="h-7 text-xs mr-1" onClick={() => handleAction(t.id, 'approve')}>Approve</Button>}
+                  {(hasPermission('inventory_transfers.approve') || isAdmin()) && t.status === 'pending' && <Button size="sm" variant="outline" className="h-7 text-xs mr-1" onClick={() => handleAction(t.id, 'approve')}>Approve</Button>}
                   {(hasPermission('inventory_transfers.update') || isAdmin()) && t.status === 'in_transit' && <Button size="sm" variant="outline" className="h-7 text-xs mr-1" onClick={() => handleAction(t.id, 'complete')}>Complete</Button>}
                   {(hasPermission('inventory_transfers.update') || isAdmin()) && (t.status === 'pending' || t.status === 'in_transit') && <Button size="sm" variant="ghost" className="h-7 text-xs text-red-600" onClick={() => handleAction(t.id, 'cancel')}>Cancel</Button>}
                 </TableCell>
@@ -1338,46 +1343,19 @@ export function InventoryTransfersPage() {
       </Card>
       <ResponsiveDialog open={createOpen} onOpenChange={setCreateOpen}>
         
-          <div className="space-y-1.5 mb-4"><h2 className="text-lg font-semibold leading-none tracking-tight">New Inventory Transfer</h2><p className="text-sm text-muted-foreground">Create a transfer request to move items between locations.</p></div>
+          <div className="space-y-1.5 mb-4"><h2 className="text-lg font-semibold leading-none tracking-tight">New Inventory Transfer</h2><p className="text-sm text-muted-foreground">Request relocation of the entire current stock without changing the total balance.</p></div>
           <div className="grid gap-4 py-2">
             <div className="space-y-2"><Label>Item *</Label>
-              <AsyncSearchableSelect
+              <SearchableSelect
                 value={form.item}
-                onValueChange={v => setForm({ ...form, item: v })}
-                fetchOptions={async () => {
-                  const res = await api.get('/api/inventory?limit=999');
-                  if (res.success && res.data) {
-                    return (Array.isArray(res.data) ? res.data : []).filter((i: any) => i.isActive !== false).map((i: any) => ({
-                      value: i.id,
-                      label: `${i.name} (${i.itemCode})`,
-                    }));
-                  }
-                  return [];
-                }}
-                placeholder="Select item..."
-                searchPlaceholder="Search items..."
+                onValueChange={v=>{const item=inventoryItems.find(i=>i.id===v);setForm(prev=>({...prev,item:v,quantity:item?String(item.currentStock):'',fromLocation:item?.locationId||'',toLocation:''}));}}
+                options={inventoryItems.filter(i=>i.isActive!==false&&i.locationId&&i.currentStock>0).map(i=>({value:i.id,label:`${i.name} (${i.itemCode})`}))}
+                placeholder="Select item with registered location..."
               />
             </div>
             <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2"><Label>Quantity *</Label><Input type="number" placeholder="10" value={form.quantity} onChange={e => setForm({ ...form, quantity: e.target.value })} /></div>
-              <div className="space-y-2"><Label>From Location *</Label>
-                <AsyncSearchableSelect
-                  value={form.fromLocation}
-                  onValueChange={v => setForm({ ...form, fromLocation: v })}
-                  fetchOptions={async () => {
-                    const res = await api.get('/api/inventory/locations?limit=999');
-                    if (res.success && res.data) {
-                      return (Array.isArray(res.data) ? res.data : []).filter((l: any) => l.isActive !== false).map((l: any) => ({
-                        value: l.id,
-                        label: `${l.name} (${l.code})`,
-                      }));
-                    }
-                    return [];
-                  }}
-                  placeholder="Select location..."
-                  searchPlaceholder="Search locations..."
-                />
-              </div>
+              <div className="space-y-2"><Label>Whole-stock quantity</Label><Input value={form.quantity} readOnly placeholder="Select item" /></div>
+              <div className="space-y-2"><Label>Registered source</Label><Input value={locations.find(l=>l.id===form.fromLocation)?.name||''} readOnly placeholder="Select item" /></div>
             </div>
             <div className="space-y-2"><Label>To Location *</Label>
               <AsyncSearchableSelect
@@ -1386,13 +1364,14 @@ export function InventoryTransfersPage() {
                 fetchOptions={async () => {
                   const res = await api.get('/api/inventory/locations?limit=999');
                   if (res.success && res.data) {
-                    return (Array.isArray(res.data) ? res.data : []).filter((l: any) => l.isActive !== false).map((l: any) => ({
+                    return (Array.isArray(res.data) ? res.data : []).filter((l: any) => l.isActive !== false && l.id !== form.fromLocation).map((l: any) => ({
                       value: l.id,
                       label: `${l.name} (${l.code})`,
                     }));
                   }
                   return [];
                 }}
+                deps={[form.fromLocation]}
                 placeholder="Select location..."
                 searchPlaceholder="Search locations..."
               />

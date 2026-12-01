@@ -1,113 +1,53 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { randomUUID } from 'node:crypto';
+import type { Prisma } from '@prisma/client';
 import { db } from '@/lib/db';
-import { getSession, hasPermission, isAdmin } from '@/lib/auth';
-
-async function generateTransferNumber(): Promise<string> {
-  const now = new Date();
-  const prefix = `IT-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`;
-  const latest = await db.inventoryTransfer.findFirst({
-    where: { transferNumber: { startsWith: prefix } },
-    orderBy: { transferNumber: 'desc' },
-    select: { transferNumber: true },
-  });
-  let nextNum = 1;
-  if (latest) {
-    const parts = latest.transferNumber.split('-');
-    const lastNum = parseInt(parts[parts.length - 1], 10);
-    if (!isNaN(lastNum)) nextNum = lastNum + 1;
-  }
-  return `${prefix}-${String(nextNum).padStart(4, '0')}`;
-}
-
-export async function GET(request: NextRequest) {
-  try {
-    const session = getSession(request);
-    if (!session) return NextResponse.json({ success: false, error: 'Not authenticated' }, { status: 401 });
-
-    const { searchParams } = new URL(request.url);
-    const search = searchParams.get('search');
-    const status = searchParams.get('status');
-
-    const where: Record<string, unknown> = {};
-    if (status && status !== 'all') where.status = status;
-    if (search) {
-      where.OR = [
-        { transferNumber: { contains: search } },
-        { item: { name: { contains: search } } },
-      ];
-    }
-
-    const [transfers, total, pendingCount, inTransitCount, completedCount, cancelledCount] = await Promise.all([
-      db.inventoryTransfer.findMany({
-        where: Object.keys(where).length > 0 ? where : undefined,
-        include: {
-          item: { select: { id: true, name: true, itemCode: true } },
-          fromLocation: { select: { id: true, name: true, code: true } },
-          toLocation: { select: { id: true, name: true, code: true } },
-          requestedBy: { select: { id: true, fullName: true } },
-          approvedBy: { select: { id: true, fullName: true } },
-        },
-        orderBy: { createdAt: 'desc' },
-      }),
-      db.inventoryTransfer.count(),
-      db.inventoryTransfer.count({ where: { status: 'pending' } }),
-      db.inventoryTransfer.count({ where: { status: 'in_transit' } }),
-      db.inventoryTransfer.count({ where: { status: 'completed' } }),
-      db.inventoryTransfer.count({ where: { status: 'cancelled' } }),
+import { getSession, hasAnyPermission, hasPermission, isAdmin } from '@/lib/auth';
+import { getPlantScope } from '@/lib/plant-scope';
+import { canWriteInventoryPlant } from '@/lib/inventory-plant-ownership';
+import { parseRelocation, reject, relocationError, validateRelocation } from '@/lib/inventory-relocation';
+const includeTransfer={item:{select:{id:true,name:true,itemCode:true}},fromLocation:{select:{id:true,name:true,code:true}},toLocation:{select:{id:true,name:true,code:true}},requestedBy:{select:{id:true,fullName:true}},approvedBy:{select:{id:true,fullName:true}}} as const;
+function failure(error:unknown){const {status,message}=relocationError(error);return NextResponse.json({success:false,error:message},{status});}
+export async function GET(request:NextRequest){
+  try{
+    const session=getSession(request);
+    if(!session)return NextResponse.json({success:false,error:'Not authenticated'},{status:401});
+    if(!isAdmin(session)&&!hasAnyPermission(session,['inventory_transfers.view','inventory_transfers.create','inventory_transfers.update','inventory_transfers.approve']))return NextResponse.json({success:false,error:'Insufficient permissions'},{status:403});
+    const scope=await getPlantScope(request,session);
+    if(scope.denyAccess)return NextResponse.json({success:false,error:'Access denied'},{status:403});
+    const scoped:Prisma.InventoryTransferWhereInput=scope.isSystemWide?{}:{item:{is:{plantId:scope.isScoped&&scope.plantId?scope.plantId:{in:scope.accessiblePlantIds}}}};
+    const where:Prisma.InventoryTransferWhereInput={...scoped};
+    const search=request.nextUrl.searchParams.get('search'),status=request.nextUrl.searchParams.get('status');
+    if(status&&status!=='all')where.status=status;
+    if(search)where.OR=[{transferNumber:{contains:search}},{item:{is:{name:{contains:search}}}}];
+    const [transfers,total,pending,inTransit,completed,cancelled]=await Promise.all([
+      db.inventoryTransfer.findMany({where,include:includeTransfer,orderBy:{createdAt:'desc'}}),
+      db.inventoryTransfer.count({where:scoped}),db.inventoryTransfer.count({where:{...scoped,status:'pending'}}),
+      db.inventoryTransfer.count({where:{...scoped,status:'in_transit'}}),db.inventoryTransfer.count({where:{...scoped,status:'completed'}}),db.inventoryTransfer.count({where:{...scoped,status:'cancelled'}})
     ]);
-
-    return NextResponse.json({
-      success: true,
-      data: transfers,
-      kpis: { total, pending: pendingCount, inTransit: inTransitCount, completed: completedCount, cancelled: cancelledCount },
-    });
-  } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Failed to load transfers';
-    return NextResponse.json({ success: false, error: message }, { status: 500 });
-  }
+    return NextResponse.json({success:true,data:transfers,kpis:{total,pending,inTransit,completed,cancelled}});
+  }catch(error){return failure(error);}
 }
-
-export async function POST(request: NextRequest) {
-  try {
-    const session = getSession(request);
-    if (!session) return NextResponse.json({ success: false, error: 'Not authenticated' }, { status: 401 });
-    if (!hasPermission(session, 'inventory_transfers.create') && !isAdmin(session)) {
-      return NextResponse.json({ success: false, error: 'Insufficient permissions' }, { status: 403 });
-    }
-
-    const body = await request.json();
-    const { itemId, fromLocationId, toLocationId, quantity, notes } = body;
-
-    if (!itemId || !quantity) {
-      return NextResponse.json({ success: false, error: 'Item and quantity are required' }, { status: 400 });
-    }
-
-    const transferNumber = await generateTransferNumber();
-    const transfer = await db.inventoryTransfer.create({
-      data: {
-        transferNumber,
-        itemId,
-        fromLocationId: fromLocationId || null,
-        toLocationId: toLocationId || null,
-        quantity: parseFloat(quantity),
-        requestedById: session.userId,
-        notes: notes || null,
-      },
-      include: {
-        item: { select: { id: true, name: true, itemCode: true } },
-        fromLocation: { select: { id: true, name: true, code: true } },
-        toLocation: { select: { id: true, name: true, code: true } },
-        requestedBy: { select: { id: true, fullName: true } },
-      },
-    });
-
-    await db.auditLog.create({
-      data: { userId: session.userId, action: 'create', entityType: 'inventory_transfer', entityId: transfer.id, newValues: JSON.stringify({ transferNumber, quantity }) },
-    });
-
-    return NextResponse.json({ success: true, data: transfer }, { status: 201 });
-  } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Failed to create transfer';
-    return NextResponse.json({ success: false, error: message }, { status: 500 });
-  }
+export async function POST(request:NextRequest){
+  try{
+    const session=getSession(request);
+    if(!session)return NextResponse.json({success:false,error:'Not authenticated'},{status:401});
+    if(!isAdmin(session)&&!hasPermission(session,'inventory_transfers.create'))return NextResponse.json({success:false,error:'Insufficient permissions'},{status:403});
+    const scope=await getPlantScope(request,session);
+    if(scope.denyAccess)return NextResponse.json({success:false,error:'Access denied'},{status:403});
+    const body=await request.json().catch(()=>null),input=parseRelocation(body);
+    const transfer=await db.$transaction(async tx=>{
+      const item=await tx.inventoryItem.findUnique({where:{id:input.itemId}});
+      if(!item)return reject(404,'Inventory item not found');
+      if(!(await canWriteInventoryPlant(scope,session,item.plantId)))return reject(403,'Plant write access required');
+      await validateRelocation(tx,item,input);
+      if(await tx.inventoryTransfer.findFirst({where:{itemId:item.id,status:{in:['pending','in_transit']}}}))return reject(409,'An open transfer already exists for this item');
+      const prefix='IT-'+new Date().toISOString().slice(0,7).replace('-','');
+      const transferNumber=prefix+'-'+randomUUID().slice(0,12);
+      const result=await tx.inventoryTransfer.create({data:{...input,transferNumber,requestedById:session.userId,notes:typeof body.notes==='string'?body.notes.trim().slice(0,2000)||null:null},include:includeTransfer});
+      await tx.auditLog.create({data:{userId:session.userId,plantId:item.plantId,action:'create',entityType:'inventory_transfer',entityId:result.id,newValues:JSON.stringify({...input,transferNumber,mode:'whole_stock_relocation'})}});
+      return result;
+    },{isolationLevel:'Serializable'});
+    return NextResponse.json({success:true,data:transfer},{status:201});
+  }catch(error){return failure(error);}
 }

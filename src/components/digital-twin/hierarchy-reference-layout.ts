@@ -21,3 +21,16 @@ export function buildHierarchyReference(input:ReferenceNode[],focusId:string|nul
  nodes.forEach(n=>{n.position[0]-=center;});
  return {nodes,span:Math.max(6,cursor*1.35,maxDepth*1.45),maxDepth,unplaced:focusId?0:all.size-nodes.length};
 }
+
+/** Paginate direct children for legible, bounded code overlays. All registered
+ * branches remain reachable; no component is inferred or invented. */
+export function directReferencePage(input:ReferenceNode[],focusId:string|null,page:number,pageSize=6){
+ const subject=input.find(n=>n.id===focusId);
+ const children=input.filter(n=>subject?n.parentId===subject.id:!n.parentId)
+  .sort((a,b)=>a.componentCode.localeCompare(b.componentCode,'en',{numeric:true})||a.id.localeCompare(b.id));
+ const pages=Math.max(1,Math.ceil(children.length/pageSize));
+ const index=Math.min(Math.max(0,page),pages-1);
+ const rows=children.slice(index*pageSize,index*pageSize+pageSize);
+ const visible=subject?[{...subject,parentId:null},...rows]:rows;
+ return {scene:buildHierarchyReference(visible,subject?.id||null),total:children.length,pages,index};
+}

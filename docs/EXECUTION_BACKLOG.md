@@ -233,3 +233,6 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [ ] Verify actual licensed image model and account quota using authorized owner test; obtain real machine photos/CAD and witness physical mapping before certification. Do not automatically request paid image generation or generate misleading OEM geometry.
 
 - [x] #774 isolated Repairs UAT added for authenticated protected synthetic image retrieval, browser marker placement, stale save rejection, machine → assembly → terminal part navigation and details. No external inference or actual geometry claim. Exact-head checks pending.
+
+### No-provider schematic 3D navigation — 2026-12-01
+- [x] Add generic mechanical/electrical 3D symbols for registered part names (bearings, fans, motors, rollers, heaters, cabinets and others); unknowns remain neutral blocks. Coded assembly view pages direct children, selecting a code or shape drills to that exact registered branch, up/root navigation remains available, and leaf records are retained. This requires no AI image entitlement and is explicitly not OEM CAD or safe disassembly geometry. Unit tests cover symbol and identity/page selection. CI pending.

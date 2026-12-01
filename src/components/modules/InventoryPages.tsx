@@ -954,21 +954,17 @@ export function InventoryAdjustmentsPage() {
   const [loading, setLoading] = useState(true);
   const [adjustments, setAdjustments] = useState<any[]>([]);
   const [kpis, setKpis] = useState<any>({});
-  const [inventoryItems, setInventoryItems] = useState<any[]>([]);
   const [creating, setCreating] = useState(false);
-  const [form, setForm] = useState({ item: '', location: '', type: '', quantityBefore: '', quantityAfter: '', reason: '' });
+  const [form, setForm] = useState({ item: '', type: '', quantityBefore: '', quantityAfter: '', reason: '' });
 
   const adjTypes = ['gain', 'loss', 'correction', 'write_off', 'damage', 'return'];
 
   const fetchAdjustments = useCallback(async () => {
     try {
-      const [adjRes, itemRes] = await Promise.all([
-        api.get<any>('/api/inventory/adjustments'),
-        api.get<any>('/api/inventory'),
-      ]);
+      const adjRes = await api.get<any>('/api/inventory/adjustments');
       if (adjRes.success) { setAdjustments(adjRes.data || []); setKpis(adjRes.kpis || {}); }
-      if (itemRes.success) setInventoryItems(itemRes.data || []);
-    } catch {} finally { setLoading(false); }
+      else { setAdjustments([]); setKpis({}); toast.error(adjRes.error || 'Failed to load adjustments'); }
+    } catch { setAdjustments([]); setKpis({}); toast.error('Failed to load adjustments'); } finally { setLoading(false); }
   }, []);
 
   useEffect(() => { fetchAdjustments(); }, [fetchAdjustments]);
@@ -977,12 +973,6 @@ export function InventoryAdjustmentsPage() {
     const res = await api.get('/api/inventory?limit=500');
     const items = res.success ? (res.data || []) : [];
     return items.map((item: any) => ({ value: item.id, label: item.name + (item.itemCode ? ` (${item.itemCode})` : '') }));
-  }, []);
-
-  const fetchLocationOptions = useCallback(async () => {
-    const res = await api.get('/api/inventory/locations?limit=100');
-    const locs = res.success ? (res.data || []) : [];
-    return locs.map((loc: any) => ({ value: loc.id, label: loc.name || loc.code }));
   }, []);
 
   const adjStatusColors: Record<string, string> = { pending: 'bg-amber-50 text-amber-700 border-amber-200', approved: 'bg-emerald-50 text-emerald-700 border-emerald-200', rejected: 'bg-red-50 text-red-700 border-red-200' };
@@ -1001,28 +991,22 @@ export function InventoryAdjustmentsPage() {
   ];
 
   const handleCreate = async () => {
-    if (!form.item || !form.type || !form.reason) { toast.error('Please fill in all required fields'); return; }
+    if (!form.item || !form.type || !form.reason.trim() || !form.quantityBefore.trim() || !form.quantityAfter.trim()) { toast.error('Please fill in all required fields'); return; }
+    const expectedStock = Number(form.quantityBefore), countedStock = Number(form.quantityAfter);
+    if (!Number.isFinite(expectedStock) || !Number.isFinite(countedStock) || expectedStock < 0 || countedStock < 0 || expectedStock === countedStock) { toast.error('Enter two different non-negative quantities'); return; }
     setCreating(true);
     try {
-      const selectedItem = inventoryItems.find((i: any) => i.id === form.item);
-      const quantity = form.type === 'gain' || form.type === 'return'
-        ? Math.abs(parseFloat(form.quantityAfter || '0') - parseFloat(form.quantityBefore || '0'))
-        : Math.abs(parseFloat(form.quantityBefore || '0') - parseFloat(form.quantityAfter || '0'));
       const res = await api.post('/api/inventory/adjustments', {
-        itemId: form.item,
-        type: form.type === 'write_off' ? 'loss' : form.type === 'damage' ? 'loss' : form.type,
-        quantity: quantity || 1,
-        reason: form.reason,
-        notes: form.location || null,
+        itemId: form.item, type: form.type, expectedStock, countedStock, reason: form.reason,
       });
-      if (res.success) { toast.success('Adjustment created successfully'); setCreateOpen(false); setForm({ item: '', location: '', type: '', quantityBefore: '', quantityAfter: '', reason: '' }); fetchAdjustments(); }
+      if (res.success) { toast.success('Adjustment created successfully'); setCreateOpen(false); setForm({ item: '', type: '', quantityBefore: '', quantityAfter: '', reason: '' }); fetchAdjustments(); }
       else toast.error(res.error || 'Failed to create adjustment');
     } catch { toast.error('Failed to create adjustment'); } finally { setCreating(false); }
   };
 
   const handleAction = async (id: string, action: 'approve' | 'reject') => {
     try {
-      const res = await api.put(`/api/inventory/adjustments/${id}`, { action, type: action === 'approve' ? 'gain' : 'loss' });
+      const res = await api.put(`/api/inventory/adjustments/${id}`, { action });
       if (res.success) { toast.success(`Adjustment ${action}d`); fetchAdjustments(); }
       else toast.error(res.error || `Failed to ${action}`);
     } catch { toast.error(`Failed to ${action}`); }
@@ -1053,14 +1037,14 @@ export function InventoryAdjustmentsPage() {
                 <TableCell className="font-mono text-sm font-medium">{a.adjustmentNumber}</TableCell>
                 <TableCell className="font-medium">{a.item?.name || '-'}</TableCell>
                 <TableCell className="hidden sm:table-cell"><Badge variant="outline" className="capitalize">{a.type?.replace('_', ' ')}</Badge></TableCell>
-                <TableCell className="hidden sm:table-cell font-medium">{a.type === 'gain' ? '+' : '-'}{a.quantity}</TableCell>
+                <TableCell className="hidden sm:table-cell font-medium">{a.expectedStock == null || a.countedStock == null ? 'Legacy — review' : (a.countedStock > a.expectedStock ? '+' : '-') + a.quantity}</TableCell>
                 <TableCell className="hidden md:table-cell text-xs text-muted-foreground max-w-[200px] truncate">{a.reason}</TableCell>
                 <TableCell><Badge variant="outline" className={adjStatusColors[a.status]}>{a.status?.replace('_', ' ').toUpperCase()}</Badge></TableCell>
                 <TableCell className="hidden lg:table-cell text-xs text-muted-foreground">{a.createdBy?.fullName || '-'}</TableCell>
                 <TableCell className="hidden lg:table-cell text-xs text-muted-foreground">{formatDate(a.createdAt)}</TableCell>
                 <TableCell className="text-right whitespace-nowrap">
-                  {a.status === 'pending' && (hasPermission('inventory_adjustments.update') || isAdmin()) && <>
-                    <Button size="sm" variant="outline" className="h-7 text-xs mr-1" onClick={() => handleAction(a.id, 'approve')}>Approve</Button>
+                  {a.status === 'pending' && (hasPermission('inventory_adjustments.approve') || isAdmin()) && <>
+                    <Button size="sm" variant="outline" className="h-7 text-xs mr-1" disabled={a.expectedStock == null || a.countedStock == null || !a.expectedItemUpdatedAt} onClick={() => handleAction(a.id, 'approve')}>Approve</Button>
                     <Button size="sm" variant="ghost" className="h-7 text-xs text-red-600" onClick={() => handleAction(a.id, 'reject')}>Reject</Button>
                   </>}
                 </TableCell>
@@ -1075,18 +1059,18 @@ export function InventoryAdjustmentsPage() {
           <div className="grid gap-4 py-2">
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2"><Label>Item *</Label><AsyncSearchableSelect value={form.item} onValueChange={v => setForm({ ...form, item: v })} fetchOptions={fetchItemOptions} placeholder="Search item..." /></div>
-              <div className="space-y-2"><Label>Location *</Label><AsyncSearchableSelect value={form.location} onValueChange={v => setForm({ ...form, location: v })} fetchOptions={fetchLocationOptions} placeholder="Search location..." /></div>
+              <p className="self-end text-sm text-muted-foreground">The item’s current registered storage location is used. This does not move stock.</p>
             </div>
             <div className="space-y-2"><Label>Adjustment Type *</Label><Select value={form.type} onValueChange={v => setForm({ ...form, type: v })}><SelectTrigger><SelectValue placeholder="Select type" /></SelectTrigger><SelectContent>{adjTypes.map(t => <SelectItem key={t} value={t}>{t.replace('_', ' ').replace(/\b\w/g, c => c.toUpperCase())}</SelectItem>)}</SelectContent></Select></div>
             <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2"><Label>Quantity Before</Label><Input type="number" placeholder="100" value={form.quantityBefore} onChange={e => setForm({ ...form, quantityBefore: e.target.value })} /></div>
-              <div className="space-y-2"><Label>Quantity After</Label><Input type="number" placeholder="95" value={form.quantityAfter} onChange={e => setForm({ ...form, quantityAfter: e.target.value })} /></div>
+              <div className="space-y-2"><Label>Current system quantity *</Label><Input type="number" placeholder="100" value={form.quantityBefore} onChange={e => setForm({ ...form, quantityBefore: e.target.value })} /></div>
+              <div className="space-y-2"><Label>Physically counted quantity *</Label><Input type="number" placeholder="95" value={form.quantityAfter} onChange={e => setForm({ ...form, quantityAfter: e.target.value })} /></div>
             </div>
             <div className="space-y-2"><Label>Reason *</Label><Textarea placeholder="Describe the reason for this adjustment..." value={form.reason} onChange={e => setForm({ ...form, reason: e.target.value })} rows={3} /></div>
           </div>
           <div className="flex flex-col-reverse gap-2 mt-4 sm:flex-row sm:justify-end">
             <Button variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>
-            <Button onClick={handleCreate} className="bg-emerald-600 hover:bg-emerald-700 text-white">Submit Adjustment</Button>
+            <Button disabled={creating} onClick={handleCreate} className="bg-emerald-600 hover:bg-emerald-700 text-white">Submit Adjustment</Button>
           </div>
         
       </ResponsiveDialog>

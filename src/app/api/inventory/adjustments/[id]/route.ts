@@ -1,107 +1,42 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession, hasPermission, isAdmin } from '@/lib/auth';
-
-export async function PUT(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  try {
-    const session = getSession(request);
-    if (!session) return NextResponse.json({ success: false, error: 'Not authenticated' }, { status: 401 });
-    if (!hasPermission(session, 'inventory_adjustments.update') && !isAdmin(session)) {
-      return NextResponse.json({ success: false, error: 'Insufficient permissions' }, { status: 403 });
-    }
-
-    const { id } = await params;
-    const body = await request.json();
-    const existing = await db.inventoryAdjustment.findUnique({
-      where: { id },
-      include: { item: true },
-    });
-
-    if (!existing) return NextResponse.json({ success: false, error: 'Adjustment not found' }, { status: 404 });
-    if (existing.status !== 'pending') {
-      return NextResponse.json({ success: false, error: 'Only pending adjustments can be updated' }, { status: 400 });
-    }
-
-    if (body.action === 'approve') {
-      // Apply stock adjustment
-      const newStock = body.type === 'gain'
-        ? existing.item.currentStock + existing.quantity
-        : existing.item.currentStock - existing.quantity;
-
-      await db.$transaction([
-        db.inventoryAdjustment.update({
-          where: { id },
-          data: {
-            status: 'approved',
-            approvedById: session.userId,
-            approvedAt: new Date(),
-          },
-        }),
-        db.inventoryItem.update({
-          where: { id: existing.itemId },
-          data: { currentStock: Math.max(0, newStock) },
-        }),
-        db.stockMovement.create({
-          data: {
-            itemId: existing.itemId,
-            type: 'adjustment',
-            quantity: existing.quantity,
-            previousStock: existing.item.currentStock,
-            newStock: Math.max(0, newStock),
-            reason: existing.reason,
-            referenceType: 'adjustment',
-            referenceId: id,
-            performedById: session.userId,
-            notes: body.notes || null,
-          },
-        }),
-      ]);
-
-      const updated = await db.inventoryAdjustment.findUnique({
-        where: { id },
-        include: {
-          item: { select: { id: true, name: true, itemCode: true } },
-          createdBy: { select: { id: true, fullName: true } },
-          approvedBy: { select: { id: true, fullName: true } },
-        },
-      });
-
-      await db.auditLog.create({
-        data: { userId: session.userId, action: 'update', entityType: 'inventory_adjustment', entityId: id, oldValues: JSON.stringify({ status: 'pending' }), newValues: JSON.stringify({ status: 'approved' }) },
-      });
-
-      return NextResponse.json({ success: true, data: updated });
-    }
-
-    if (body.action === 'reject') {
-      const updated = await db.inventoryAdjustment.update({
-        where: { id },
-        data: {
-          status: 'rejected',
-          approvedById: session.userId,
-          approvedAt: new Date(),
-          notes: body.notes ? (existing.notes ? `${existing.notes}\n[Rejected]: ${body.notes}` : `[Rejected]: ${body.notes}`) : existing.notes,
-        },
-        include: {
-          item: { select: { id: true, name: true, itemCode: true } },
-          createdBy: { select: { id: true, fullName: true } },
-          approvedBy: { select: { id: true, fullName: true } },
-        },
-      });
-
-      await db.auditLog.create({
-        data: { userId: session.userId, action: 'update', entityType: 'inventory_adjustment', entityId: id, oldValues: JSON.stringify({ status: 'pending' }), newValues: JSON.stringify({ status: 'rejected' }) },
-      });
-
-      return NextResponse.json({ success: true, data: updated });
-    }
-
-    return NextResponse.json({ success: false, error: 'Invalid action. Use "approve" or "reject".' }, { status: 400 });
-  } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Failed to update adjustment';
-    return NextResponse.json({ success: false, error: message }, { status: 500 });
-  }
+import { getPlantScope } from '@/lib/plant-scope';
+import { canWriteInventoryPlant } from '@/lib/inventory-plant-ownership';
+import { reject, relocationError } from '@/lib/inventory-relocation';
+import { parseInventoryCount } from '@/lib/inventory-adjustment-count';
+const include={item:{select:{id:true,name:true,itemCode:true}},createdBy:{select:{id:true,fullName:true}},approvedBy:{select:{id:true,fullName:true}}} as const;
+function response(status:number,error:string){return NextResponse.json({success:false,error},{status});}
+export async function PUT(request:NextRequest,{params}:{params:Promise<{id:string}>}) {
+  try{
+    const session=getSession(request);
+    if(!session)return response(401,'Not authenticated');
+    if(!isAdmin(session)&&!hasPermission(session,'inventory_adjustments.approve'))return response(403,'Adjustment approval permission required');
+    const scope=await getPlantScope(request,session);
+    if(scope.denyAccess)return response(403,'Access denied');
+    const {id}=await params,body=await request.json().catch(()=>null);
+    if(!body||!['approve','reject'].includes(body.action))return response(400,'Choose approve or reject');
+    const result=await db.$transaction(async tx=>{
+      const record=await tx.inventoryAdjustment.findUnique({where:{id},include:{item:true}});
+      if(!record)return reject(404,'Adjustment not found');
+      const item=record.item;
+      if(!(await canWriteInventoryPlant(scope,session,item.plantId)))return reject(403,'Plant write access required');
+      if(record.status!=='pending')return reject(409,'Adjustment already reviewed');
+      const notes=typeof body.notes==='string'?body.notes.trim().slice(0,2000):'';
+      const status=body.action==='approve'?'approved':'rejected';
+      if(status==='approved'){
+        if(record.expectedStock===null||record.countedStock===null||!record.expectedItemUpdatedAt)return reject(409,'Legacy adjustment has no verified count snapshot. Reject and submit a new physical count.');
+        const reviewed=parseInventoryCount({itemId:item.id,type:record.type,expectedStock:record.expectedStock,countedStock:record.countedStock,reason:record.reason});
+        if(reviewed.quantity!==record.quantity||!item.isActive||item.currentStock!==record.expectedStock||item.locationId!==record.expectedLocationId||item.updatedAt.getTime()!==record.expectedItemUpdatedAt.getTime())return reject(409,'Inventory changed after this count; reject and recount');
+        const changed=await tx.inventoryItem.updateMany({where:{id:item.id,plantId:item.plantId,isActive:true,currentStock:record.expectedStock,locationId:record.expectedLocationId,updatedAt:record.expectedItemUpdatedAt},data:{currentStock:record.countedStock}});
+        if(changed.count!==1)return reject(409,'Inventory changed concurrently; recount required');
+        await tx.stockMovement.create({data:{itemId:item.id,type:'adjustment',quantity:record.quantity,previousStock:record.expectedStock,newStock:record.countedStock,reason:record.reason,referenceType:'adjustment',referenceId:id,performedById:session.userId,notes:notes||null}});
+      }
+      const claim=await tx.inventoryAdjustment.updateMany({where:{id,status:'pending'},data:{status,approvedById:session.userId,approvedAt:new Date(),...(notes?{notes:[record.notes,notes].filter(Boolean).join('\n')}: {})}});
+      if(claim.count!==1)return reject(409,'Adjustment changed concurrently');
+      await tx.auditLog.create({data:{userId:session.userId,plantId:item.plantId,action:'update',entityType:'inventory_adjustment',entityId:id,oldValues:JSON.stringify({status:record.status,currentStock:item.currentStock,locationId:item.locationId}),newValues:JSON.stringify({status,type:record.type,quantity:record.quantity,currentStock:status==='approved'?record.countedStock:item.currentStock,locationId:item.locationId,notes:notes||null})}});
+      return tx.inventoryAdjustment.findUniqueOrThrow({where:{id},include});
+    },{isolationLevel:'Serializable'});
+    return NextResponse.json({success:true,data:result});
+  }catch(error){const {status,message}=relocationError(error);return response(status,status===500?'Could not process inventory adjustment':message);}
 }

@@ -22,8 +22,11 @@ describe('ResponsiveDialog form-aware sizing contract', () => {
   });
 
   it('contains dialog bodies horizontally and scrolls the body instead of widening the dialog', () => {
-    expect(source).toContain('w-[calc(100vw-2rem)] min-w-0 max-h-[90vh] overflow-hidden');
+    expect(source).toContain('w-[calc(100vw-2rem)] min-w-0 max-h-[90dvh] overflow-hidden');
     expect(source).toContain('responsive-dialog-body flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden');
-    expect(source).toContain('responsive-dialog-body flex-1 min-w-0 overflow-y-auto overflow-x-hidden');
+    expect(source).toContain('max-h-[92dvh]');
+    expect(source.match(/responsive-dialog-body flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden/g)).toHaveLength(2);
+    expect(source).toContain('<DialogFooter className="shrink-0 min-w-0 border-t bg-background pt-3">');
+    expect(source).not.toContain('sticky bottom-0 z-10');
   });
 });

@@ -50,7 +50,7 @@ function po(overrides: Record<string, unknown> = {}) {
     id: 'po-1', poNumber: 'PO-202610-0001', status: 'approved',
     items: [{
       id: 'line-1', itemId: 'item-1', quantity: 10, quantityReceived: 2,
-      item: { id: 'item-1', plantId: 'plant-a', isActive: true, currentStock: 20 },
+      item: { id: 'item-1', plantId: 'plant-a', isActive: true, currentStock: 20, locationId: 'store-a', unitOfMeasure: 'each', updatedAt: new Date('2026-01-01T00:00:00Z') },
     }],
     ...overrides,
   };
@@ -101,7 +101,7 @@ describe('POST /api/purchase-orders/[id]/receive', () => {
     expect(response.status).toBe(200);
     expect(json.receipt.stockCredited).toBe(true);
     expect(mockTx.inventoryItem.updateMany).toHaveBeenCalledWith({
-      where: { id: 'item-1', currentStock: 20, isActive: true }, data: { currentStock: 23 },
+      where: { id: 'item-1', currentStock: 20, isActive: true, plantId: 'plant-a', locationId: 'store-a', unitOfMeasure: 'each', updatedAt: new Date('2026-01-01T00:00:00Z') }, data: { currentStock: 23 },
     });
     expect(mockTx.stockMovement.create).toHaveBeenCalledTimes(1);
     expect(mockTx.receivingRecord.create).toHaveBeenCalledWith(expect.objectContaining({

@@ -44,7 +44,7 @@ const plantScope = {
 const baseRecord = {
   id: 'grn-1', poId: 'po-1', itemId: 'item-1', quantityReceived: 3,
   condition: 'defective', custodyStatus: 'quarantined',
-  item: { id: 'item-1', plantId: 'plant-a', isActive: true, currentStock: 20 },
+  item: { id: 'item-1', plantId: 'plant-a', isActive: true, currentStock: 20, locationId: 'store-a', unitOfMeasure: 'each', updatedAt: new Date('2026-01-01T00:00:00Z') },
   po: { id: 'po-1', poNumber: 'PO-202610-0001', status: 'received' },
 };
 
@@ -81,7 +81,7 @@ describe('POST /api/receiving-records/[id]/disposition', () => {
     expect(response.status).toBe(200);
     expect(json.stockCredited).toBe(true);
     expect(mockTx.inventoryItem.updateMany).toHaveBeenCalledWith({
-      where: { id: 'item-1', currentStock: 20, isActive: true }, data: { currentStock: 23 },
+      where: { id: 'item-1', currentStock: 20, isActive: true, plantId: 'plant-a', locationId: 'store-a', unitOfMeasure: 'each', updatedAt: new Date('2026-01-01T00:00:00Z') }, data: { currentStock: 23 },
     });
     expect(mockTx.stockMovement.create).toHaveBeenCalledTimes(1);
     expect(mockTx.receivingRecord.updateMany).toHaveBeenCalledWith(expect.objectContaining({

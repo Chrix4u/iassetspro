@@ -72,13 +72,13 @@ describe('material custody CAS', () => {
   it('reserves stock once and writes one matching ledger movement', async () => {
     const req = material({ status: 'supervisor_approved', quantityApproved: 6, quantityIssued: 0 });
     tx.repairMaterialRequest.findUnique.mockResolvedValue(req);
-    tx.inventoryItem.findUnique.mockResolvedValue({ id: 'inv-1', currentStock: 8 });
+    tx.inventoryItem.findUnique.mockResolvedValue({ id: 'inv-1', currentStock: 8, plantId: 'plant-1', locationId: 'store-1', unitOfMeasure: 'pcs', isActive: true, updatedAt: new Date('2026-01-01T00:00:00Z') });
     tx.repairMaterialRequest.findUniqueOrThrow.mockResolvedValue({ ...req, status: 'storekeeper_approved', stockReserved: true });
 
     await reserveMaterialRequest('mat-1', 'store-1', 6);
 
     expect(tx.inventoryItem.updateMany).toHaveBeenCalledWith({
-      where: { id: 'inv-1', currentStock: 8 }, data: { currentStock: 2 },
+      where: { id: 'inv-1', currentStock: 8, plantId: 'plant-1', locationId: 'store-1', unitOfMeasure: 'pcs', isActive: true, updatedAt: new Date('2026-01-01T00:00:00Z') }, data: { currentStock: 2 },
     });
     expect(tx.stockMovement.create).toHaveBeenCalledTimes(1);
     expect(tx.stockMovement.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ previousStock: 8, newStock: 2, quantity: 6 }) }));
@@ -123,12 +123,12 @@ describe('material custody CAS', () => {
   it('issues unreserved stock with exact observed-stock CAS', async () => {
     const req = material({ status: 'storekeeper_approved', stockReserved: false, quantityIssued: 0, quantityApproved: 4 });
     tx.repairMaterialRequest.findUnique.mockResolvedValue(req);
-    tx.inventoryItem.findUnique.mockResolvedValue({ id: 'inv-1', currentStock: 5 });
+    tx.inventoryItem.findUnique.mockResolvedValue({ id: 'inv-1', currentStock: 5, plantId: 'plant-1', locationId: 'store-1', unitOfMeasure: 'pcs', isActive: true, updatedAt: new Date('2026-01-01T00:00:00Z') });
     tx.repairMaterialRequest.findUniqueOrThrow.mockResolvedValue({ ...req, status: 'issued', quantityIssued: 4 });
 
     await issueMaterialRequest('mat-1', 'store-1', 4);
 
-    expect(tx.inventoryItem.updateMany).toHaveBeenCalledWith({ where: { id: 'inv-1', currentStock: 5 }, data: { currentStock: 1 } });
+    expect(tx.inventoryItem.updateMany).toHaveBeenCalledWith({ where: { id: 'inv-1', currentStock: 5, plantId: 'plant-1', locationId: 'store-1', unitOfMeasure: 'pcs', isActive: true, updatedAt: new Date('2026-01-01T00:00:00Z') }, data: { currentStock: 1 } });
     expect(tx.stockMovement.create).toHaveBeenCalledTimes(1);
   });
 
@@ -183,7 +183,7 @@ describe('material reconciliation delta', () => {
   it('credits only the incremental return delta', async () => {
     const req = material({ quantityIssued: 10, consumedQty: 3, wastedQty: 1, quantityReturned: 2 });
     tx.repairMaterialRequest.findUnique.mockResolvedValue(req);
-    tx.inventoryItem.findUnique.mockResolvedValue({ id: 'inv-1', currentStock: 20 });
+    tx.inventoryItem.findUnique.mockResolvedValue({ id: 'inv-1', currentStock: 20, plantId: 'plant-1', locationId: 'store-1', unitOfMeasure: 'pcs', isActive: true, updatedAt: new Date('2026-01-01T00:00:00Z') });
     tx.repairMaterialRequest.findUniqueOrThrow.mockResolvedValue({ ...req, consumedQty: 4, wastedQty: 1, quantityReturned: 5, status: 'closed' });
 
     const result = await reconcileMaterialRequest('mat-1', 'store-1', 4, 1, 'Verified physical return', 'serviceable');
@@ -191,7 +191,7 @@ describe('material reconciliation delta', () => {
     expect(result.additionalReturn).toBe(3);
     expect(tx.auditLog.create).toHaveBeenCalledTimes(1);
     expect(tx.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({entityId:'mat-1',action:'material_request_reconcile',plantId:'plant-1'})}));
-    expect(tx.inventoryItem.updateMany).toHaveBeenCalledWith({ where: { id: 'inv-1', currentStock: 20 }, data: { currentStock: 23 } });
+    expect(tx.inventoryItem.updateMany).toHaveBeenCalledWith({ where: { id: 'inv-1', currentStock: 20, plantId: 'plant-1', locationId: 'store-1', unitOfMeasure: 'pcs', isActive: true, updatedAt: new Date('2026-01-01T00:00:00Z') }, data: { currentStock: 23 } });
     expect(tx.stockMovement.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ quantity: 3, previousStock: 20, newStock: 23 }) }));
   });
 
@@ -330,7 +330,7 @@ describe('spare-part custody accounting', () => {
       installedSparePartId: 'installed-1', itemId: 'inv-1', quantity: 1, plantId: 'plant-1',
       workOrder: { woNumber: 'WO-2', plantId: 'plant-1' }, item: { id: 'inv-1', currentStock: 3, plantId: 'plant-1' },
     });
-    tx.inventoryItem.findUnique.mockResolvedValue({ id: 'inv-1', currentStock: 3 });
+    tx.inventoryItem.findUnique.mockResolvedValue({ id: 'inv-1', currentStock: 3, plantId: 'plant-1', locationId: 'store-1', unitOfMeasure: 'pcs', isActive: true, updatedAt: new Date('2026-01-01T00:00:00Z') });
     tx.sparePartReturn.findUniqueOrThrow.mockResolvedValue({ id: 'spr-linked', status: 'returned_to_store' });
 
     await returnSparePartToStore('spr-linked', 'store-1');
@@ -338,7 +338,7 @@ describe('spare-part custody accounting', () => {
     expect(tx.installedSparePart.updateMany).toHaveBeenCalledWith({
       where: { id: 'installed-1', status: 'removed' }, data: { status: 'returned_to_store' },
     });
-    expect(tx.inventoryItem.updateMany).toHaveBeenCalledWith({ where: { id: 'inv-1', currentStock: 3 }, data: { currentStock: 4 } });
+    expect(tx.inventoryItem.updateMany).toHaveBeenCalledWith({ where: { id: 'inv-1', currentStock: 3, plantId: 'plant-1', locationId: 'store-1', unitOfMeasure: 'pcs', isActive: true, updatedAt: new Date('2026-01-01T00:00:00Z') }, data: { currentStock: 4 } });
   });
 
   const linkedInput={returnNumber:'SPR-STRICT',workOrderId:'wo-1',materialRequestId:'mat-1',itemName:'Bearing',quantity:1,plantId:'plant-1',requestedById:'tech-1',refurbishmentNeeded:false,isConsumed:false};
@@ -407,7 +407,7 @@ describe('spare-part custody accounting', () => {
       itemId: 'inv-1', quantity: 1, plantId: 'plant-1',
       workOrder: { woNumber: 'WO-1', plantId: 'plant-1' }, item: { id: 'inv-1', currentStock: 4, plantId: 'plant-1' },
     });
-    tx.inventoryItem.findUnique.mockResolvedValue({ id: 'inv-1', currentStock: 4 });
+    tx.inventoryItem.findUnique.mockResolvedValue({ id: 'inv-1', currentStock: 4, plantId: 'plant-1', locationId: 'store-1', unitOfMeasure: 'pcs', isActive: true, updatedAt: new Date('2026-01-01T00:00:00Z') });
     tx.sparePartReturn.findUniqueOrThrow.mockResolvedValue({ id: 'spr-ready', status: 'returned_to_store' });
 
     await returnSparePartToStore('spr-ready', 'store-1');
@@ -416,7 +416,7 @@ describe('spare-part custody accounting', () => {
       where: expect.objectContaining({ status: 'inspected', refurbishmentNeeded: false }),
       data: expect.objectContaining({ status: 'returned_to_store' }),
     }));
-    expect(tx.inventoryItem.updateMany).toHaveBeenCalledWith({ where: { id: 'inv-1', currentStock: 4 }, data: { currentStock: 5 } });
+    expect(tx.inventoryItem.updateMany).toHaveBeenCalledWith({ where: { id: 'inv-1', currentStock: 4, plantId: 'plant-1', locationId: 'store-1', unitOfMeasure: 'pcs', isActive: true, updatedAt: new Date('2026-01-01T00:00:00Z') }, data: { currentStock: 5 } });
     expect(tx.stockMovement.create).toHaveBeenCalledTimes(1);
   });
 
@@ -429,7 +429,7 @@ describe('spare-part custody accounting', () => {
   it('claims the exact quantity and row revision and records the authoritative credit audit',async()=>{
     const rev=new Date('2026-01-01T00:00:00Z');
     tx.sparePartReturn.findUnique.mockResolvedValue({id:'spr-current',returnNumber:'SPR-CURRENT',status:'inspected',refurbishmentNeeded:false,updatedAt:rev,quantity:2,workOrderId:'wo-1',itemId:'inv-1',plantId:'plant-1',installedSparePartId:null,workOrder:{plantId:'plant-1',woNumber:'WO-1'},item:{plantId:'plant-1'}});
-    tx.inventoryItem.findUnique.mockResolvedValue({id:'inv-1',currentStock:4});tx.sparePartReturn.findUniqueOrThrow.mockResolvedValue({id:'spr-current',status:'returned_to_store'});
+    tx.inventoryItem.findUnique.mockResolvedValue({ id: 'inv-1', currentStock: 4, plantId: 'plant-1', locationId: 'store-1', unitOfMeasure: 'pcs', isActive: true, updatedAt: new Date('2026-01-01T00:00:00Z') });tx.sparePartReturn.findUniqueOrThrow.mockResolvedValue({id:'spr-current',status:'returned_to_store'});
     await returnSparePartToStore('spr-current','store-1',{updatedAt:rev,quantity:2,workOrderId:'wo-1',itemId:'inv-1',plantId:'plant-1'});
     expect(tx.sparePartReturn.updateMany).toHaveBeenCalledWith(expect.objectContaining({where:expect.objectContaining({updatedAt:rev,quantity:2,itemId:'inv-1',workOrderId:'wo-1',plantId:'plant-1'})}));
     expect(tx.auditLog.create).toHaveBeenCalledWith({data:expect.objectContaining({action:'return_to_store',entityId:'spr-current',plantId:'plant-1',newValues:expect.stringContaining('"stockCredited":2')})});
@@ -439,11 +439,11 @@ describe('spare-part custody accounting', () => {
       id: 'spr-1', returnNumber: 'SPR-1', status: 'refurbished', returnedToStoreAt: null, itemId: 'inv-1', quantity: 2,
       workOrder: { woNumber: 'WO-1' }, item: { id: 'inv-1', currentStock: 9 },
     });
-    tx.inventoryItem.findUnique.mockResolvedValue({ id: 'inv-1', currentStock: 9 });
+    tx.inventoryItem.findUnique.mockResolvedValue({ id: 'inv-1', currentStock: 9, plantId: 'plant-1', locationId: 'store-1', unitOfMeasure: 'pcs', isActive: true, updatedAt: new Date('2026-01-01T00:00:00Z') });
     tx.sparePartReturn.findUniqueOrThrow.mockResolvedValue({ id: 'spr-1', status: 'returned_to_store' });
 
     await returnSparePartToStore('spr-1', 'store-1');
-    expect(tx.inventoryItem.updateMany).toHaveBeenCalledWith({ where: { id: 'inv-1', currentStock: 9 }, data: { currentStock: 11 } });
+    expect(tx.inventoryItem.updateMany).toHaveBeenCalledWith({ where: { id: 'inv-1', currentStock: 9, plantId: 'plant-1', locationId: 'store-1', unitOfMeasure: 'pcs', isActive: true, updatedAt: new Date('2026-01-01T00:00:00Z') }, data: { currentStock: 11 } });
     expect(tx.stockMovement.create).toHaveBeenCalledTimes(1);
 
     tx.sparePartReturn.updateMany.mockResolvedValueOnce({ count: 0 });

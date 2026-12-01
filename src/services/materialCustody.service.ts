@@ -117,7 +117,9 @@ async function mutateInventory(
   if (!item) throw new MaterialCustodyNotFoundError('Linked inventory item not found');
 
   const newStock = item.currentStock + input.delta;
-  if (!item.isActive || !Number.isFinite(item.currentStock) || item.currentStock < 0 || !Number.isFinite(newStock) || newStock < 0) {
+  if (!item.isActive) throw new MaterialCustodyValidationError('Cannot change stock for an inactive item');
+  if (!Number.isFinite(item.currentStock) || item.currentStock < 0 || !Number.isFinite(newStock)) throw new MaterialCustodyValidationError('Invalid inventory balance; reconcile before continuing');
+  if (newStock < 0) {
     throw new MaterialCustodyValidationError(`Insufficient stock. Available: ${item.currentStock}, Required: ${Math.abs(input.delta)}`);
   }
 

@@ -44,7 +44,11 @@ describe('Repairs inventory replenishment and reusable-resource contracts', () =
   it('keeps manual stock top-ups/removals concurrency-safe and plant-scoped', () => {
     const route = read('src/app/api/inventory/[id]/stock-movements/route.ts');
     expect(route).toContain('canAccessPlantStrict');
-    expect(route).toContain('currentStock: previousStock');
+    expect(route).toContain('inventoryAvailableClaim(item,newStock)');
+    const claim=read('src/lib/inventory-available-claim.ts');
+    expect(claim).toContain('currentStock:snapshot.currentStock');
+    expect(claim).toContain('locationId:snapshot.locationId');
+    expect(claim).toContain('updatedAt:snapshot.updatedAt');
     expect(route).toContain('Inventory stock changed concurrently');
     expect(route).toContain("'inventory.stock_in'");
     expect(route).toContain("'inventory.stock_out'");

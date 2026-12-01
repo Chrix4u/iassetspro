@@ -291,7 +291,7 @@ describe('spare-part custody accounting', () => {
     });
 
     expect(tx.installedSparePart.updateMany).toHaveBeenCalledWith({
-      where: { id: 'installed-live', status: 'installed' },
+      where: expect.objectContaining({ id: 'installed-live', status: 'installed', quantity: 1, componentId: 'component-1', inventoryItemId: 'inv-1' }),
       data: expect.objectContaining({
         status: 'removed', removedById: 'tech-1', removalReason: 'Bearing seizure', conditionOnRemoval: 'damaged',
       }),
@@ -341,6 +341,34 @@ describe('spare-part custody accounting', () => {
     expect(tx.inventoryItem.updateMany).toHaveBeenCalledWith({ where: { id: 'inv-1', currentStock: 3 }, data: { currentStock: 4 } });
   });
 
+  const linkedInput={returnNumber:'SPR-STRICT',workOrderId:'wo-1',materialRequestId:'mat-1',itemName:'Bearing',quantity:1,plantId:'plant-1',requestedById:'tech-1',refurbishmentNeeded:false,isConsumed:false};
+  it('never substitutes approved quantity for actual issued custody',async()=>{
+    tx.repairMaterialRequest.findUnique.mockResolvedValue(material({quantityIssued:0,quantityApproved:10}));
+    for(const isConsumed of [false,true]){
+      await expect(createSparePartReturnWithCustody({...linkedInput,isConsumed})).rejects.toBeInstanceOf(MaterialCustodyValidationError);
+    }
+    expect(tx.repairMaterialRequest.updateMany).not.toHaveBeenCalled();
+    expect(tx.sparePartReturn.create).not.toHaveBeenCalled();
+    expect(tx.stockMovement.create).not.toHaveBeenCalled();
+  });
+  it('rejects an unrelated inventory ID for a non-stock material request',async()=>{
+    tx.repairMaterialRequest.findUnique.mockResolvedValue(material({itemId:null,item:null}));
+    await expect(createSparePartReturnWithCustody({...linkedInput,itemId:'inv-1'})).rejects.toBeInstanceOf(MaterialCustodyValidationError);
+    expect(tx.sparePartReturn.create).not.toHaveBeenCalled();
+  });
+  it('rejects cross-plant authoritative inventory for a linked material request',async()=>{
+    tx.repairMaterialRequest.findUnique.mockResolvedValue(material({item:{id:'inv-1',plantId:'plant-other'}}));
+    await expect(createSparePartReturnWithCustody(linkedInput)).rejects.toBeInstanceOf(MaterialCustodyValidationError);
+    expect(tx.repairMaterialRequest.updateMany).not.toHaveBeenCalled();
+  });
+  it('binds the issued quantity and revision before recording a linked spare return',async()=>{
+    const updatedAt=new Date('2026-01-01T00:00:00Z');
+    tx.repairMaterialRequest.findUnique.mockResolvedValue(material({quantityIssued:3,updatedAt}));
+    tx.repairMaterialRequest.updateMany.mockResolvedValueOnce({count:0});
+    await expect(createSparePartReturnWithCustody(linkedInput)).rejects.toBeInstanceOf(MaterialCustodyConflictError);
+    expect(tx.repairMaterialRequest.updateMany).toHaveBeenCalledWith(expect.objectContaining({where:expect.objectContaining({quantityIssued:3,updatedAt,workOrderId:'wo-1',plantId:'plant-1',itemId:'inv-1'})}));
+    expect(tx.sparePartReturn.create).not.toHaveBeenCalled();
+  });
   it('consumed spare increments consumedQty without fabricating quantityReturned', async () => {
     const req = material({ consumedQty: 2, quantityReturned: 1, quantityIssued: 10 });
     tx.repairMaterialRequest.findUnique.mockResolvedValue(req);

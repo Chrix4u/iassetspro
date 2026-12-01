@@ -12,9 +12,14 @@ on:
     # Every Monday at 09:00 UTC
     - cron: '0 9 * * 1'
   workflow_dispatch: # Allow manual trigger from GitHub Actions tab
+  pull_request:
+    paths:
+      - 'prisma/schema.prisma'
+      - 'prisma.config.ts'
+      - '.github/workflows/code-quality.yml'
 
 concurrency:
-  group: code-quality
+  group: code-quality-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -161,17 +166,7 @@ jobs:
         run: bunx prisma generate
 
       - name: Format Prisma schema check
-        run: |
-          FORMAT_DIFF=$(bunx prisma format --check 2>&1 || true)
-          if echo "$FORMAT_DIFF" | grep -qi "formatted"; then
-            echo "⚠️  Prisma schema is not properly formatted!"
-            echo "Run 'bunx prisma format' to fix formatting."
-            echo ""
-            echo "$FORMAT_DIFF"
-            exit 1
-          else
-            echo "✅ Prisma schema is properly formatted"
-          fi
+        run: bunx prisma format --check
 
       - name: Prisma validation summary
         if: always()

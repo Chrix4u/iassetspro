@@ -3,6 +3,8 @@ import { db } from '@/lib/db';
 import { getSession, hasPermission, hasAnyPermission, isAdmin } from '@/lib/auth';
 import { getPlantScope, canAccessPlant, getPlantFilterWhere } from '@/lib/plant-scope';
 import { canWriteInventoryPlant } from '@/lib/inventory-plant-ownership';
+import { registeredInventoryLocation } from '@/lib/inventory-location-ownership';
+import { relocationError } from '@/lib/inventory-relocation';
 
 export async function GET(request: NextRequest) {
   try {
@@ -137,6 +139,7 @@ export async function POST(request: NextRequest) {
       supplier,
       supplierPartNumber,
       location,
+      locationId,
       binLocation,
       shelfLocation,
       plantId,
@@ -178,7 +181,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Plant not found' }, { status: 400 });
     }
 
-    const item = await db.inventoryItem.create({
+    if (locationId !== undefined && locationId !== null && typeof locationId !== 'string') return NextResponse.json({success:false,error:'Invalid registered location'},{status:400});
+    const item = await db.$transaction(async tx => {
+      const registered = locationId ? await registeredInventoryLocation(tx,locationId,plantId) : null;
+      const created = await tx.inventoryItem.create({
       data: {
         itemCode,
         name,
@@ -192,7 +198,8 @@ export async function POST(request: NextRequest) {
         unitCost: unitCost || null,
         supplier: supplier || null,
         supplierPartNumber: supplierPartNumber || null,
-        location: location || null,
+        locationId: registered?.id || null,
+        location: registered?.name || location || null,
         binLocation: binLocation || null,
         shelfLocation: shelfLocation || null,
         plantId,
@@ -206,19 +213,13 @@ export async function POST(request: NextRequest) {
     });
 
     // Create audit log
-    await db.auditLog.create({
-      data: {
-        userId: session.userId,
-        action: 'create',
-        entityType: 'inventory_item',
-        entityId: item.id,
-        newValues: JSON.stringify({ itemCode, name, category, plantId }),
-      },
-    });
+      await tx.auditLog.create({data:{userId:session.userId,plantId,action:'create',entityType:'inventory_item',entityId:created.id,newValues:JSON.stringify({itemCode,name,category,plantId,locationId:registered?.id||null})}});
+      return created;
+    },{isolationLevel:'Serializable'});
 
     return NextResponse.json({ success: true, data: item }, { status: 201 });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Failed to create inventory item';
-    return NextResponse.json({ success: false, error: message }, { status: 500 });
+    const result=relocationError(error);
+    return NextResponse.json({success:false,error:result.status===500?'Failed to create inventory item':result.message},{status:result.status});
   }
 }

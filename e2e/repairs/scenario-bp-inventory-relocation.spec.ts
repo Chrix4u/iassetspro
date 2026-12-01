@@ -13,8 +13,8 @@ test('Whole-stock relocation preserves balance and rejects invalid and repeated 
  const db=new PrismaClient({adapter:createAdapter(process.env.DATABASE_URL!)});
  const suffix=randomUUID().slice(0,8);
  try{
-  const loc=(key:string)=>db.inventoryLocation.create({data:{code:'CI-LOC-'+suffix+key,name:'CI '+key,createdById:user}});
-  const source=await loc('source'),dest=await loc('destination'),foreign=await loc('foreign'),empty=await loc('empty');
+  const loc=(key:string,plantId:string|null)=>db.inventoryLocation.create({data:{code:'CI-LOC-'+suffix+key,name:'CI '+key,createdById:user,plantId}});
+  const source=await loc('source',a),dest=await loc('destination',a),foreign=await loc('foreign',b),empty=await loc('unowned',null);
   const item=(key:string,plantId:string,locationId:string,qty:number)=>db.inventoryItem.create({data:{name:'CI '+key,itemCode:'CI-MOVE-'+suffix+key,plantId,locationId,currentStock:qty,createdById:user,specification:'',imageUrls:'[]'}});
   const moved=await item('item',a,source.id,10);await item('anchor',a,dest.id,1);await item('foreign',b,foreign.id,1);
   const endpoint='/api/inventory/transfers',payload={itemId:moved.id,fromLocationId:source.id,toLocationId:dest.id,quantity:10};

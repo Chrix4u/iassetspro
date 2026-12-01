@@ -1694,7 +1694,7 @@ model InventoryAdjustment {
   id                    String    @id @default(cuid())
   adjustmentNumber      String    @unique // ADJ-YYYYMM-NNNN
   itemId                String
-  type                  String    // gain, loss, correction
+  type                  String // gain, loss, correction
   quantity              Float
   expectedStock         Float?
   countedStock          Float?

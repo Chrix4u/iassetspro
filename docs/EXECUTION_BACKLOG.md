@@ -227,3 +227,7 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [ ] Continue visual enrichment with reviewed machine/assembly/part illustrations, coded mapped hotspots and genuine CAD where available; confirm image generation entitlement separately.
 
 - [x] #772 main CI 46590826460 and deploy 46592447231 succeeded; live 31fac44f healthy 07:34 UTC. #773 initial CI 46591399373 passed lint/types and 3785/3787 units; two static contracts expected obsolete fixed heights. Updated contracts to assert container-aware pane bounds and minimum canvas height. Full CI required.
+
+### Coded illustration navigation — 2026-12-01
+- [x] Extend protected specialist illustration annotations with exact machine/direct-child IDs, normalized positions, unique child mappings, write membership and optimistic conflict checks. Overlay actual internal codes; saved annotation is explicitly not installed geometry. Preserve source and per-image scope. Clear/reload annotations; navigate into the child's illustration or coded schematic. Include bounded child names/types in authorized illustration prompt, no internal codes in added prompt data. Legacy image action now explicitly confirms external data/possible charges. Added API and UI regression coverage. Pending CI and deployment after layout release.
+- [ ] Verify actual licensed image model and account quota using authorized owner test; obtain real machine photos/CAD and witness physical mapping before certification. Do not automatically request paid image generation or generate misleading OEM geometry.

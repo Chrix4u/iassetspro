@@ -65,9 +65,20 @@ test('UAT: protected illustration code markers navigate machine, assembly and te
   const rendered=page.getByRole('img',{name:name+' visualization',exact:true});
   await expect(rendered).toBeVisible();
   await expect.poll(()=>rendered.evaluate((el:HTMLImageElement)=>el.complete&&el.naturalWidth===480)).toBe(true);
+  // Stub only the external inference response; the protected bytes and
+  // marker save/read below still use the real application and database.
+  await page.route('**/api/component-visuals/specialist',async route=>{
+   if(route.request().method()!=='PATCH')return route.continue();
+   expect(route.request().postDataJSON()).toMatchObject({id:records[0].id,expectedHotspotData:null,authorized:true});
+   return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({success:true,data:{id:records[0].id,expectedHotspotData:null,markers:[{componentId:assembly.id,x:.25,y:.35}],note:'Synthetic vision response'}})});
+  });
+  await editor.getByRole('button',{name:'Suggest markers with AI vision'}).click();
+  await page.getByRole('alertdialog',{name:'Suggest illustration markers with AI vision?'}).getByRole('button',{name:'Request suggestions'}).click();
+  await expect(editor.getByRole('status')).toContainText('1 provisional suggestions returned');
+  expect((await db.componentVisual.findUniqueOrThrow({where:{id:records[0].id}})).hotspotData).toBeNull();
   await editor.getByRole('combobox',{name:'Illustration marker component'}).click();
   await page.getByRole('option').filter({hasText:assemblyCode}).click();
-  await editor.getByRole('button',{name:'Place illustration marker'}).click();
+  await expect(editor.getByRole('button',{name:'Stop placing markers'})).toBeVisible();
   const placement=page.getByRole('button',{name:'Place hotspot at clicked image position'});
   await expect(placement).toBeVisible();
   await placement.click();

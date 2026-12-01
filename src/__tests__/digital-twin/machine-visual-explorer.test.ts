@@ -133,6 +133,9 @@ describe('deep machine visual explorer', () => {
     expect(explorer).toContain('Illustrative reference markers saved; not certified geometry');
     expect(explorer).toContain('componentMap.get(marker.componentId)?.componentCode');
     expect(explorer).toContain('Open coded hierarchy drawing');
+    expect(explorer).toContain('Suggest markers with AI vision');
+    expect(explorer).toContain('expectedHotspotData:target.revision,authorized:true');
+    expect(explorer).toContain('Existing positions kept. Inspect and adjust before saving.');
   });
 
   it('uses an explicit image provider and normalizes provider image payloads', () => {

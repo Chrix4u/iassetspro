@@ -547,6 +547,9 @@ export function MachineVisualExplorer({
   const [markerEditing,setMarkerEditing]=useState(false);
   const [markerVisualId,setMarkerVisualId]=useState<string|null>(null);
   const [markerRevision,setMarkerRevision]=useState<string|null>(null);
+  const [suggestingMarkers,setSuggestingMarkers]=useState(false);
+  const [suggestionNote,setSuggestionNote]=useState('');
+  const markerContext=useRef<{id:string|null;revision:string|null}>({id:null,revision:null});
   const [markerTarget,setMarkerTarget]=useState('');
   const [markersSaving,setMarkersSaving]=useState(false);
   const [photoMarkers,setPhotoMarkers]=useState<Array<{componentId:string;x:number;y:number}>>([]);
@@ -1056,7 +1059,26 @@ export function MachineVisualExplorer({
         Number.isFinite(d.x)&&d.x>=0&&d.x<=1&&Number.isFinite(d.y)&&d.y>=0&&d.y<=1):[];
     }catch{return [];}
   },[currentVisual,mode,componentMap]);
-  useEffect(()=>{setPhotoMarkers(storedPhotoMarkers);setMarkerEditing(false);setMarkerTarget('');setMarkerVisualId(currentVisual?.id||null);setMarkerRevision(currentVisual?.hotspotData??null);},[storedPhotoMarkers,currentVisual?.id,currentVisual?.hotspotData]);
+  useEffect(()=>{setPhotoMarkers(storedPhotoMarkers);setMarkerEditing(false);setMarkerTarget('');setMarkerVisualId(currentVisual?.id||null);setMarkerRevision(currentVisual?.hotspotData??null);markerContext.current={id:currentVisual?.id||null,revision:currentVisual?.hotspotData??null};setSuggestionNote('');},[storedPhotoMarkers,currentVisual?.id,currentVisual?.hotspotData]);
+  const suggestIllustrationMarkers=async()=>{
+    if(!illustration||!currentVisual||!markerSessionMatches||!imageUrl||suggestingMarkers||markersSaving)return;
+    const target={id:currentVisual.id,revision:markerRevision};
+    if(!await showConfirm({title:'Suggest illustration markers with AI vision?',description:'This sends the protected reference illustration and registered direct child names to the configured vision provider. Use only authorized or public inputs; the request consumes quota and may incur charges. Suggestions are not automatically saved or engineering-verified.',confirmLabel:'Request suggestions',tone:'warning'}))return;
+    if(markerContext.current.id!==target.id||markerContext.current.revision!==target.revision)return;
+    setSuggestingMarkers(true);setSuggestionNote('');
+    try{
+      const res=await api.patch<{id:string;expectedHotspotData:string|null;markers:Array<{componentId:string;x:number;y:number}>;note:string}>('/api/component-visuals/specialist',{id:target.id,expectedHotspotData:target.revision,authorized:true},{timeout:150000});
+      if(!res.success||!res.data)throw Error(res.error||'No marker suggestions returned');
+      if(markerContext.current.id!==target.id||markerContext.current.revision!==target.revision||res.data.id!==target.id||res.data.expectedHotspotData!==target.revision)return;
+      // Preserve existing reviewed markers; model output only proposes missing
+      // child positions. The engineer explicitly saves after inspection.
+      const proposed=res.data.markers.filter(m=>componentMap.has(m.componentId));
+      setPhotoMarkers(old=>[...old,...proposed.filter(m=>!old.some(x=>x.componentId===m.componentId))].slice(0,60));
+      setMarkerEditing(true);
+      setSuggestionNote(proposed.length+' provisional suggestions returned. Existing positions kept. Inspect and adjust before saving.');
+    }catch(error){if(markerContext.current.id===target.id)toast.error(error instanceof Error?error.message:'Unable to suggest markers');}
+    finally{setSuggestingMarkers(false);}
+  };
   const savePhoto=async()=>{
     if(!/^https:\/\//i.test(photoUrl.trim())&&!photoUrl.trim().startsWith('/api/files/')){
       toast.error('Enter an approved HTTPS image URL or stored file URL');return;
@@ -1116,7 +1138,7 @@ export function MachineVisualExplorer({
     finally{setPhotoSaving(false);}
   };
   const saveMarkers=async()=>{
-    if(!currentVisual||!supportsVisualMarkers(currentVisual)||!markerSessionMatches||markersSaving)return;
+    if(!currentVisual||!supportsVisualMarkers(currentVisual)||!markerSessionMatches||markersSaving||suggestingMarkers)return;
     setMarkersSaving(true);
     try{
       const r=await api.patch('/api/component-visuals',{id:currentVisual.id,hotspotData:photoMarkers,expectedHotspotData:markerRevision});
@@ -1598,12 +1620,14 @@ export function MachineVisualExplorer({
                 </div>}
                 {illustration&&canManagePhotos&&markerSessionMatches&&<details className="rounded-md border p-2 text-xs" data-testid="illustration-marker-editor">
                   <summary className="cursor-pointer font-medium">Map component codes on AI illustration</summary>
-                  <div className="mt-2 space-y-2"><p className="text-muted-foreground">Place one provisional navigation marker per direct child shown in this illustration. Positions are manually selected, not verified installed geometry. Open an assembly to map its own children.</p>
-                    <div className="flex flex-wrap items-end gap-2"><div className="min-w-0 flex-1 space-y-1"><Label>Registered direct child</Label><Select value={markerTarget} disabled={markersSaving} onValueChange={setMarkerTarget}><SelectTrigger aria-label="Illustration marker component"><SelectValue placeholder="Choose child code"/></SelectTrigger><SelectContent>{components.filter(c=>(c.parentId||null)===(currentVisual?.componentId||null)).map(c=><SelectItem key={c.id} value={c.id}>{c.componentCode} · {c.name}</SelectItem>)}</SelectContent></Select></div>
-                    <Button type="button" size="sm" variant="outline" disabled={!markerTarget||markersSaving||!imageUrl} onClick={()=>setMarkerEditing(v=>!v)}>{editingCurrent?'Stop placing markers':'Place illustration marker'}</Button>
-                    <Button type="button" size="sm" disabled={markersSaving||!imageUrl} onClick={()=>void saveMarkers()}>{markersSaving?'Saving…':'Save illustration markers'}</Button></div>
-                    {photoMarkers.map(m=><div key={m.componentId} className="flex items-center justify-between gap-2"><span className="min-w-0 break-all">{componentMap.get(m.componentId)?.componentCode} · {componentMap.get(m.componentId)?.name}</span><Button type="button" size="sm" variant="ghost" disabled={markersSaving} onClick={()=>{setMarkerEditing(true);setPhotoMarkers(old=>old.filter(x=>x.componentId!==m.componentId));}}>Remove</Button></div>)}
-                    <Button type="button" size="sm" variant="outline" disabled={markersSaving} onClick={()=>void loadData()}>Reload saved markers</Button>
+                  <div className="mt-2 space-y-2"><p className="text-muted-foreground">Place or suggest one provisional marker per visible direct child. Positions are not verified installed geometry. Open an assembly to map its own children.</p>
+                    <Button type="button" size="sm" variant="outline" disabled={suggestingMarkers||markersSaving||!imageUrl} onClick={()=>void suggestIllustrationMarkers()}>{suggestingMarkers?'Analyzing illustration…':'Suggest markers with AI vision'}</Button>
+                    {suggestionNote&&<p role="status" className="text-xs text-muted-foreground">{suggestionNote}</p>}
+                    <div className="flex flex-wrap items-end gap-2"><div className="min-w-0 flex-1 space-y-1"><Label>Registered direct child</Label><Select value={markerTarget} disabled={markersSaving||suggestingMarkers} onValueChange={setMarkerTarget}><SelectTrigger aria-label="Illustration marker component"><SelectValue placeholder="Choose child code"/></SelectTrigger><SelectContent>{components.filter(c=>(c.parentId||null)===(currentVisual?.componentId||null)).map(c=><SelectItem key={c.id} value={c.id}>{c.componentCode} · {c.name}</SelectItem>)}</SelectContent></Select></div>
+                    <Button type="button" size="sm" variant="outline" disabled={!markerTarget||markersSaving||suggestingMarkers||!imageUrl} onClick={()=>setMarkerEditing(v=>!v)}>{editingCurrent?'Stop placing markers':'Place illustration marker'}</Button>
+                    <Button type="button" size="sm" disabled={markersSaving||suggestingMarkers||!imageUrl} onClick={()=>void saveMarkers()}>{markersSaving?'Saving…':'Save illustration markers'}</Button></div>
+                    {photoMarkers.map(m=><div key={m.componentId} className="flex items-center justify-between gap-2"><span className="min-w-0 break-all">{componentMap.get(m.componentId)?.componentCode} · {componentMap.get(m.componentId)?.name}</span><Button type="button" size="sm" variant="ghost" disabled={markersSaving||suggestingMarkers} onClick={()=>{setMarkerEditing(true);setPhotoMarkers(old=>old.filter(x=>x.componentId!==m.componentId));}}>Remove</Button></div>)}
+                    <Button type="button" size="sm" variant="outline" disabled={markersSaving||suggestingMarkers} onClick={()=>void loadData()}>Reload saved markers</Button>
                   </div></details>}
                 {(tabMode === 'realistic'||currentVisual?.sourceProvider==='specialist_ai') && (
                   <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-900">
@@ -1620,7 +1644,7 @@ export function MachineVisualExplorer({
                         style={{transform:`translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,transformOrigin:'center'}}>
                         <img src={imageUrl} alt={(selected?.name || asset.name) + (tabMode==='photo'?' verified photo':' visualization')}
                           className="block max-h-[760px] max-w-full object-contain" draggable={false}/>
-                        {annotatable&&editingCurrent&&markerTarget&&!markersSaving&&<button type="button"
+                        {annotatable&&editingCurrent&&markerTarget&&!markersSaving&&!suggestingMarkers&&<button type="button"
                           className="absolute inset-0 z-10 cursor-crosshair bg-transparent" aria-label="Place hotspot at clicked image position"
                           onClick={e=>{
                             const bounds=e.currentTarget.getBoundingClientRect();

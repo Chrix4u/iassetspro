@@ -776,6 +776,24 @@ export function InventoryLocationsPage() {
   const [kpis, setKpis] = useState<any>({});
   const [assigning, setAssigning] = useState<any | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [readinessOpen,setReadinessOpen]=useState(false);
+  const [readiness,setReadiness]=useState<any>(null);
+  const [readinessError,setReadinessError]=useState<string|null>(null);
+  const [readinessFilter,setReadinessFilter]=useState('needs_review');
+  const [readinessSearch,setReadinessSearch]=useState('');
+  const [readinessPage,setReadinessPage]=useState(1);
+  const [readinessReload,setReadinessReload]=useState(0);
+  const readinessLabels:Record<string,string>={allocation_mismatch:'Allocation mismatch',invalid_quantity:'Invalid recorded quantity',missing_location:'No registered location',unconfirmed_location:'Unconfirmed location ownership',foreign_location:'Different plant ownership',inactive_location:'Inactive location',inactive_item:'Inactive item',book_ready:'Book balance aligned'};
+  useEffect(()=>{
+    if(!readinessOpen)return;
+    let cancelled=false;
+    setReadiness(null);setReadinessError(null);
+    api.get<any>('/api/inventory/locations/allocation-readiness?status='+encodeURIComponent(readinessFilter)+'&search='+encodeURIComponent(readinessSearch)+'&page='+readinessPage).then(res=>{
+      if(cancelled)return;
+      if(res.success)setReadiness(res.data);else setReadinessError(res.error||'Could not load allocation review');
+    }).catch(()=>{if(!cancelled)setReadinessError('Could not load allocation review');});
+    return ()=>{cancelled=true;};
+  },[readinessOpen,readinessFilter,readinessSearch,readinessPage,readinessReload]);
   const [ledgerLocation,setLedgerLocation]=useState<{id:string;name:string}|null>(null);
   const [ledger,setLedger]=useState<any>(null);
   const [ledgerError,setLedgerError]=useState<string|null>(null);
@@ -841,7 +859,8 @@ export function InventoryLocationsPage() {
           <h1 className="text-2xl font-bold tracking-tight">Inventory Locations</h1>
           <p className="text-muted-foreground mt-1">Manage warehouse locations, bins, and storage areas</p>
         </div>
-        {(hasPermission('inventory_locations.create') || isAdmin()) && <Button onClick={() => {setAssigning(null);setForm(emptyForm);setCreateOpen(true);}} className="bg-emerald-600 hover:bg-emerald-700 text-white"><Plus className="h-4 w-4 mr-2" />Add Location</Button>}
+        <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={()=>setReadinessOpen(open=>!open)}>{readinessOpen?'Close allocation review':'Allocation review'}</Button>
+        {(hasPermission('inventory_locations.create') || isAdmin()) && <Button onClick={() => {setAssigning(null);setForm(emptyForm);setCreateOpen(true);}} className="bg-emerald-600 hover:bg-emerald-700 text-white"><Plus className="h-4 w-4 mr-2" />Add Location</Button>}</div>
       </div>
       {loadError&&<div role="alert" className="text-sm text-destructive">{loadError} <Button variant="link" onClick={fetchLocations}>Retry</Button></div>}
       {kpis.unassigned>0&&<div className="rounded-lg border bg-muted/30 p-3 text-sm">{kpis.unassigned} legacy location(s) need confirmed plant ownership. Verify physically before assigning; existing balances will not change.</div>}
@@ -855,6 +874,17 @@ export function InventoryLocationsPage() {
         <Select value={filterType} onValueChange={setFilterType}><SelectTrigger className="w-full sm:w-40"><SelectValue placeholder="Type" /></SelectTrigger><SelectContent>{locationTypes.map(t => <SelectItem key={t} value={t}>{t.charAt(0).toUpperCase() + t.slice(1)}</SelectItem>)}</SelectContent></Select>
         <Select value={filterStatus} onValueChange={setFilterStatus}><SelectTrigger className="w-36"><SelectValue placeholder="Status" /></SelectTrigger><SelectContent><SelectItem value="all">All Status</SelectItem><SelectItem value="active">Active</SelectItem><SelectItem value="inactive">Inactive</SelectItem></SelectContent></Select>
       </div>
+      {readinessOpen&&<Card className="border-border shadow-sm"><CardContent className="space-y-4 p-4 sm:p-6">
+        <div className="flex flex-wrap justify-between items-center gap-2"><div><h2 className="text-lg font-semibold">Location allocation review</h2><p className="text-sm text-muted-foreground">Review recorded quantities and missing or inconsistent locations. Book alignment does not certify physical stock.</p></div><Button size="sm" variant="outline" onClick={()=>setReadinessReload(n=>n+1)}>Refresh review</Button></div>
+        <div className="flex flex-wrap items-center gap-2"><Input className="w-full sm:max-w-xs" placeholder="Search item code or name" value={readinessSearch} onChange={e=>{setReadinessSearch(e.target.value);setReadinessPage(1);}}/><Select value={readinessFilter} onValueChange={v=>{setReadinessFilter(v);setReadinessPage(1);}}><SelectTrigger className="w-full sm:w-64"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="needs_review">Needs review</SelectItem><SelectItem value="all">All items</SelectItem>{Object.entries(readinessLabels).map(([value,label])=><SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></div>
+        {readinessError?<div role="alert" className="text-sm text-destructive">{readinessError}</div>:!readiness?<div className="flex items-center gap-2 text-sm"><Loader2 className="h-4 w-4 animate-spin"/>Checking allocation records…</div>:<>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">{[['Recorded items',readiness.total],['Book-aligned',readiness.ready],['Needs review',readiness.needsReview]].map(([label,value])=><div className="rounded-lg border p-3" key={label}><div className="text-xs text-muted-foreground">{label}</div><div className="text-xl font-semibold tabular-nums">{value}</div></div>)}</div>
+          <div className="overflow-auto rounded border"><Table><TableHeader><TableRow><TableHead>Item</TableHead><TableHead>Plant</TableHead><TableHead>Location</TableHead><TableHead className="text-right">Available</TableHead><TableHead>Review status</TableHead></TableRow></TableHeader><TableBody>
+          {readiness.items.length===0?<TableRow><TableCell colSpan={5}>No items match this filter.</TableCell></TableRow>:readiness.items.map((item:any)=><TableRow key={item.id}><TableCell><div className="font-medium">{item.name}</div><div className="text-xs text-muted-foreground font-mono">{item.itemCode}</div></TableCell><TableCell>{item.plantName}</TableCell><TableCell>{item.locationName||(item.locationId?'Needs ownership review':'Unassigned')}</TableCell><TableCell className="text-right tabular-nums">{item.availableQty===null?'Review required':item.availableQty+' '+item.unitOfMeasure}</TableCell><TableCell><Badge variant="outline" className="whitespace-normal">{readinessLabels[item.status]||'Review required'}</Badge></TableCell></TableRow>)}
+          </TableBody></Table></div><div className="flex flex-wrap items-center justify-between gap-2 text-sm"><span>{readiness.matching} matching items</span><div className="flex items-center gap-2"><Button variant="outline" size="sm" disabled={readinessPage<=1} onClick={()=>setReadinessPage(p=>p-1)}>Previous</Button><span>{readinessPage} / {Math.max(1,Math.ceil(readiness.matching/readiness.pageSize))}</span><Button variant="outline" size="sm" disabled={readinessPage*readiness.pageSize>=readiness.matching} onClick={()=>setReadinessPage(p=>p+1)}>Next</Button></div></div>
+          <p className="text-xs text-muted-foreground">Confirm unowned locations here and missing item assignments on the Inventory page after physical review. Do not use stock adjustments to conceal allocation discrepancies. Split transfers remain disabled.</p>
+        </>}
+      </CardContent></Card>}
       {ledgerLocation&&<Card className="border-border shadow-sm"><CardContent className="space-y-4 p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-lg font-semibold">{ledgerLocation.name} — Stock balances</h2><p className="text-sm text-muted-foreground">Recorded available quantities and outstanding reservations, not witnessed physical counts. Each item currently belongs to one storage location.</p></div><div className="flex gap-2"><Button variant="outline" size="sm" onClick={()=>setLedgerReload(n=>n+1)}>Refresh</Button><Button variant="outline" size="sm" onClick={()=>{setLedgerLocation(null);setLedger(null);}}>Close balances</Button></div></div>
         {ledgerError?<div role="alert" className="text-sm text-destructive">{ledgerError}</div>:!ledger?<div className="flex items-center gap-2 text-sm"><Loader2 className="h-4 w-4 animate-spin"/>Loading balance journal…</div>:<>

@@ -1211,11 +1211,32 @@ model InventoryItem {
   sparePartReturns    SparePartReturn[]    @relation("SparePartReturnItem")
   installedSpareParts InstalledSparePart[] @relation("InstalledSpareInventory")
 
+  stockAllocations InventoryStockAllocation[]
+
   @@map("inventory_items")
 }
 
 // Book balance observations, not physical counts or authorization to issue stock.
 // Scalar identities intentionally preserve history after master-record removal.
+// Available stock projection. This release permits exactly one bucket per item.
+// Null location explicitly represents an unassigned book balance.
+model InventoryStockAllocation {
+  id            Int      @id @default(autoincrement())
+  itemId        String
+  plantId       String
+  locationId    String?
+  availableQty  Float
+  unitOfMeasure String
+  isActive      Boolean
+  updatedAt     DateTime @default(now()) @updatedAt
+
+  item InventoryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@unique([itemId, locationId])
+  @@index([plantId, locationId])
+  @@map("inventory_stock_allocations")
+}
+
 model InventoryBalanceEvent {
   id             Int      @id @default(autoincrement())
   itemId         String

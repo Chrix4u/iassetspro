@@ -30,7 +30,7 @@ describe('atomic spare removal custody boundary', () => {
     expect(createRoute).toContain("installedPart.status !== 'installed' && installedPart.status !== 'removed'");
     expect(createRoute).toContain('removalReason');
     expect(custody).toContain("installedPart.status === 'installed'");
-    expect(custody).toContain("where: { id: input.installedSparePartId, status: 'installed' }");
+    expect(custody).toContain("where: { id: input.installedSparePartId, status: 'installed', quantity: installedPart.quantity, componentId: installedPart.componentId, inventoryItemId: installedPart.inventoryItemId, updatedAt: installedPart.updatedAt }");
     expect(custody).toContain("status: 'removed'");
     expect(custody).toContain('removedById: input.requestedById');
   });

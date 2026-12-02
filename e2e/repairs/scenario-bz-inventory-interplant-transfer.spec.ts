@@ -48,7 +48,7 @@ test('Inter-plant transfer: dual scope, conserved value, approved hold and atomi
   expect((await act('receive')).status()).toBe(400);
   const receipt=await act('receive',{confirmReceived:true});expect(receipt.status(),await receipt.text()).toBe(200);await check(6,6);
   const final=(await receipt.json()).data;expect(final.status).toBe('completed');expect(final.sourceMovementId).toBeTruthy();expect(final.destinationMovementId).toBeTruthy();
-  const movements=await db.stockMovement.findMany({where:{referenceType:'interplant_transfer',referenceId:record.id}});
+  const movements=await db.stockMovement.findMany({where:{id:{in:[final.sourceMovementId,final.destinationMovementId]}}});
   expect(movements).toHaveLength(2);expect(movements).toEqual(expect.arrayContaining([expect.objectContaining({id:final.sourceMovementId,itemId:source.id,type:'out',quantity:4,allocationBefore:10,allocationAfter:6}),expect.objectContaining({id:final.destinationMovementId,itemId:dest.id,type:'in',quantity:4,allocationBefore:2,allocationAfter:6})]));
   expect(await db.auditLog.count({where:{entityType:'inventory_interplant_transfer',entityId:record.id,action:'receive'}})).toBe(2);
   expect((await act('receive',{confirmReceived:true})).status()).toBe(409);await check(6,6);
@@ -59,5 +59,21 @@ test('Inter-plant transfer: dual scope, conserved value, approved hold and atomi
   expect((await update('cancel',{reason:'CI physical stock remains at source'})).status()).toBe(400);
   const returned=await update('cancel',{reason:'CI physical shipment returned to source',confirmReturned:true});expect(returned.status(),await returned.text()).toBe(200);expect((await returned.json()).data.returnMovementId).toBeTruthy();await check(6,6);
   expect((await update('cancel',{reason:'CI physical shipment returned to source',confirmReturned:true})).status()).toBe(409);
+  const partial=await post({...data,quantity:4});expect(partial.status()).toBe(201);const pid=(await partial.json()).data.id;
+  const step=(action:string,extra:object={})=>request.put(endpoint+'/'+pid,{headers,data:{action,...extra}});
+  expect((await step('approve',{confirmEquivalent:true})).status()).toBe(200);
+  expect((await step('dispatch',{confirmDispatched:true})).status()).toBe(200);await check(2,6,100);
+  const op=randomUUID(),first={quantity:2,operationId:op,expectedRevision:0,confirmReceived:true,reason:'CI verified partial receipt'};
+  const firstReceipt=await step('receive',first);expect(firstReceipt.status(),await firstReceipt.text()).toBe(200);await check(2,8,50);
+  expect((await firstReceipt.json()).data).toMatchObject({status:'in_transit',receivedQuantity:2,remainingValue:50,custodyRevision:1});
+  expect((await step('receive',first)).status()).toBe(409);await check(2,8,50);
+  const report=await step('report',{quantity:1,operationId:randomUUID(),expectedRevision:1,condition:'damaged',reason:'CI damaged bearing observed'});expect(report.status(),await report.text()).toBe(200);await check(2,8,50);
+  expect((await step('receive',{quantity:2,operationId:randomUUID(),expectedRevision:2,confirmReceived:true})).status()).toBe(409);
+  const second=await step('receive',{quantity:1,operationId:randomUUID(),expectedRevision:2,confirmReceived:true,reason:'CI second good bearing'});expect(second.status(),await second.text()).toBe(200);await check(2,9,25);
+  const recovered=await step('recover',{quantity:1,operationId:randomUUID(),expectedRevision:3,confirmRecovered:true,reason:'CI inspected and recovered bearing'});expect(recovered.status(),await recovered.text()).toBe(200);await check(2,9,25);
+  const last=await step('cancel',{quantity:1,operationId:randomUUID(),expectedRevision:4,confirmReturned:true,reason:'CI recovered bearing returned to source'});expect(last.status(),await last.text()).toBe(200);await check(3,9,0);
+  expect((await last.json()).data).toMatchObject({status:'completed',receivedQuantity:3,returnedQuantity:1,exceptionQuantity:0,remainingValue:0,custodyRevision:5});
+  expect(await db.inventoryTransitEvent.count({where:{transferId:pid}})).toBe(5);
+  const history=await request.get(endpoint+'/'+pid,{headers});expect(history.status(),await history.text()).toBe(200);expect((await history.json()).data.events).toHaveLength(5);
  }finally{await db.$disconnect();}
 });

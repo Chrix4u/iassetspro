@@ -5840,6 +5840,13 @@ model InventoryInterplantTransfer {
   dispatchedAt            DateTime?
   dispatchedById          String?
   returnMovementId        String?   @unique
+  settlementVersion       Int       @default(1)
+  receivedQuantity        Float     @default(0)
+  returnedQuantity        Float     @default(0)
+  exceptionQuantity       Float     @default(0)
+  exceptionType           String?
+  remainingValue          Float     @default(0)
+  custodyRevision         Int       @default(0)
 
   @@index([sourcePlantId, createdAt])
   @@index([destinationPlantId, createdAt])
@@ -5863,4 +5870,20 @@ model InventoryAllocationRetirement {
   @@index([itemId, createdAt])
   @@index([locationId, createdAt])
   @@map("inventory_allocation_retirements")
+}
+
+model InventoryTransitEvent {
+  id          String   @id
+  transferId  String
+  sequence    Int
+  action      String
+  quantity    Float
+  condition   String?
+  reason      String
+  actorId     String
+  createdAt   DateTime @default(now())
+
+  @@unique([transferId, sequence])
+  @@index([transferId, createdAt])
+  @@map("inventory_transit_events")
 }

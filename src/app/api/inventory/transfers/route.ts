@@ -4,7 +4,7 @@ import { db } from '@/lib/db';
 import { getSession, hasAnyPermission, hasPermission, isAdmin } from '@/lib/auth';
 import { getPlantScope } from '@/lib/plant-scope';
 import { canWriteInventoryPlant } from '@/lib/inventory-plant-ownership';
-import { parseRelocation, reject, relocationError, validateRelocation } from '@/lib/inventory-relocation';
+import { parseRelocation, reject, relocationError, validateRelocation,validateAllocatedTransfer } from '@/lib/inventory-relocation';
 const includeTransfer={item:{select:{id:true,name:true,itemCode:true}},fromLocation:{select:{id:true,name:true,code:true}},toLocation:{select:{id:true,name:true,code:true}},requestedBy:{select:{id:true,fullName:true}},approvedBy:{select:{id:true,fullName:true}}} as const;
 function failure(error:unknown){const {status,message}=relocationError(error);return NextResponse.json({success:false,error:message},{status});}
 export async function GET(request:NextRequest){
@@ -35,11 +35,13 @@ export async function POST(request:NextRequest){
     const scope=await getPlantScope(request,session);
     if(scope.denyAccess)return NextResponse.json({success:false,error:'Access denied'},{status:403});
     const body=await request.json().catch(()=>null),input=parseRelocation(body);
+    if(body.allocationMode!==undefined&&!['whole','allocated'].includes(body.allocationMode))return reject(400,'Invalid allocation mode');
+    const allocationMode=body.allocationMode==='allocated'?'allocated':'whole';
     const transfer=await db.$transaction(async tx=>{
       const item=await tx.inventoryItem.findUnique({where:{id:input.itemId}});
       if(!item)return reject(404,'Inventory item not found');
       if(!(await canWriteInventoryPlant(scope,session,item.plantId)))return reject(403,'Plant write access required');
-      await validateRelocation(tx,item,input);
+      if(allocationMode==='allocated')await validateAllocatedTransfer(tx,item,input);else await validateRelocation(tx,item,input);
       if(await tx.inventoryTransfer.findFirst({where:{itemId:item.id,status:{in:['pending','in_transit']}}}))return reject(409,'An open transfer already exists for this item');
       const prefix='IT-'+new Date().toISOString().slice(0,7).replace('-','');
       // Preserve the existing monthly number format. Serializable isolation and
@@ -50,8 +52,8 @@ export async function POST(request:NextRequest){
         return /^\d+$/.test(suffix)&&Number.isSafeInteger(Number(suffix))?Math.max(max,Number(suffix)):max;
       },0);
       const transferNumber=prefix+'-'+String(last+1).padStart(4,'0');
-      const result=await tx.inventoryTransfer.create({data:{...input,transferNumber,requestedById:session.userId,notes:typeof body.notes==='string'?body.notes.trim().slice(0,2000)||null:null},include:includeTransfer});
-      await tx.auditLog.create({data:{userId:session.userId,plantId:item.plantId,action:'create',entityType:'inventory_transfer',entityId:result.id,newValues:JSON.stringify({...input,transferNumber,mode:'whole_stock_relocation'})}});
+      const result=await tx.inventoryTransfer.create({data:{...input,allocationMode,transferNumber,requestedById:session.userId,notes:typeof body.notes==='string'?body.notes.trim().slice(0,2000)||null:null},include:includeTransfer});
+      await tx.auditLog.create({data:{userId:session.userId,plantId:item.plantId,action:'create',entityType:'inventory_transfer',entityId:result.id,newValues:JSON.stringify({...input,transferNumber,mode:allocationMode})}});
       return result;
     },{isolationLevel:'Serializable'});
     return NextResponse.json({success:true,data:transfer},{status:201});

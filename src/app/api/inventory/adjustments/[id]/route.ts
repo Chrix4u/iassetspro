@@ -28,6 +28,7 @@ export async function PUT(request:NextRequest,{params}:{params:Promise<{id:strin
       const status=body.action==='approve'?'approved':'rejected';
       if(status==='approved'){
         await assertNoOpenReservations(tx,item.id);
+        if(await tx.inventoryStockAllocation.count({where:{itemId:item.id}})>1)return reject(409,'Consolidate allocations into the primary location before an aggregate count adjustment');
         if(record.expectedStock===null||record.countedStock===null||!record.expectedItemUpdatedAt)return reject(409,'Legacy adjustment has no verified count snapshot. Reject and submit a new physical count.');
         const reviewed=parseInventoryCount({itemId:item.id,type:record.type,expectedStock:record.expectedStock,countedStock:record.countedStock,reason:record.reason});
         if(reviewed.quantity!==record.quantity||!item.isActive||item.currentStock!==record.expectedStock||item.locationId!==record.expectedLocationId||item.updatedAt.getTime()!==record.expectedItemUpdatedAt.getTime())return reject(409,'Inventory changed after this count; reject and recount');

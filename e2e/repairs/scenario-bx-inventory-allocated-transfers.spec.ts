@@ -1,0 +1,42 @@
+import {test,expect} from '@playwright/test';
+import {randomUUID} from 'node:crypto';
+import {PrismaClient} from '@prisma/client';
+import {createAdapter} from '../../src/lib/create-postgres-adapter';
+import {getToken,lookupPlantId,lookupUserByKey} from './helpers/api';
+test('Allocated transfers conserve stock, isolate plant and protect primary custody',async({request})=>{
+ const isolated=process.env.CI==='true'&&process.env.DATABASE_URL?.includes('/repairs_uat?schema=public')&&process.env.PLAYWRIGHT_BASE_URL==='http://127.0.0.1:3000';
+ if(process.env.CI==='true'&&!isolated)throw Error('Requires isolated Repairs UAT database');
+ test.skip(!isolated,'Never seed production inventory');
+ const token=await getToken('inventory_manager'),a=await lookupPlantId(token,'PLANT-A'),b=await lookupPlantId(token,'PLANT-B'),user=await lookupUserByKey(token,'inventory_manager');
+ const headers={Authorization:'Bearer '+token,'X-Plant-ID':a};
+ const db=new PrismaClient({adapter:createAdapter(process.env.DATABASE_URL!)});
+ const code='CI-SPLIT-'+randomUUID().slice(0,8);
+ try{
+  const loc=(suffix:string,plantId:string)=>db.inventoryLocation.create({data:{code:code+suffix,name:code+suffix,plantId,createdById:user}});
+  const primary=await loc('A',a),secondary=await loc('B',a),foreign=await loc('C',b);
+  const item=await db.inventoryItem.create({data:{name:code,itemCode:code,plantId:a,locationId:primary.id,currentStock:10,createdById:user,specification:'',imageUrls:'[]'}});
+  const endpoint='/api/inventory/transfers';
+  const create=(fromLocationId:string,toLocationId:string,quantity:number)=>request.post(endpoint,{headers,data:{itemId:item.id,fromLocationId,toLocationId,quantity,allocationMode:'allocated'}});
+  const action=(id:string,action:string,extra={})=>request.put(endpoint+'/'+id,{headers,data:{action,...extra}});
+  const balances=async()=>Object.fromEntries((await db.inventoryStockAllocation.findMany({where:{itemId:item.id}})).map(a=>[a.locationId,a.availableQty]));
+  const stock=async()=>(await db.inventoryItem.findUniqueOrThrow({where:{id:item.id}})).currentStock;
+  expect((await create(primary.id,foreign.id,3)).status()).toBe(409);
+  expect((await create(primary.id,secondary.id,11)).status()).toBe(409);
+  const created=await create(primary.id,secondary.id,6);expect(created.status(),await created.text()).toBe(201);const id=(await created.json()).data.id;
+  expect((await action(id,'approve')).status()).toBe(200);
+  const move='/api/inventory/'+item.id+'/stock-movements';
+  expect((await request.post(move,{headers,data:{type:'out',quantity:1}})).status()).toBe(409);
+  expect((await action(id,'complete')).status()).toBe(400);
+  const completed=await Promise.all([action(id,'complete',{confirmReceived:true}),action(id,'complete',{confirmReceived:true})]);expect(completed.map(r=>r.status()).sort()).toEqual([200,409]);
+  expect(await balances()).toEqual({[primary.id]:4,[secondary.id]:6});expect(await stock()).toBe(10);
+  expect((await request.post(move,{headers,data:{type:'out',quantity:5}})).status()).toBe(400);
+  expect((await request.post(move,{headers,data:{type:'adjustment',quantity:8}})).status()).toBe(409);
+  expect((await request.post(move,{headers,data:{type:'out',quantity:2}})).status()).toBe(201);
+  expect(await balances()).toEqual({[primary.id]:2,[secondary.id]:6});expect(await stock()).toBe(8);
+  const ledger=await request.get('/api/inventory/locations/'+secondary.id+'/ledger',{headers});expect(ledger.status()).toBe(200);expect((await ledger.json()).data.items).toEqual([expect.objectContaining({id:item.id,currentStock:6,totalAvailable:8,primary:false,allocationValid:true})]);
+  const back=await create(secondary.id,primary.id,6);expect(back.status()).toBe(201);const backId=(await back.json()).data.id;
+  expect((await action(backId,'approve')).status()).toBe(200);
+  expect((await action(backId,'complete',{confirmReceived:true})).status()).toBe(200);
+  expect(await balances()).toEqual({[primary.id]:8});expect(await stock()).toBe(8);
+ }finally{await db.$disconnect();}
+});

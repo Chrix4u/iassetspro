@@ -27,21 +27,21 @@ export async function GET(request:NextRequest,{params}:{params:Promise<{id:strin
       if(!location)return reject(404,'Location not found in selected plant');
       if(!location.plantId)return reject(409,'Confirm physical plant ownership before opening the location ledger');
       const where={locationId:id,plantId:location.plantId};
-      const [items,itemCount,events,eventCount,mismatchCount]=await Promise.all([
-        tx.inventoryItem.findMany({where,orderBy:[{itemCode:'asc'},{id:'asc'}],skip:(itemPage-1)*pageSize,take:pageSize,select:{id:true,itemCode:true,name:true,currentStock:true,unitOfMeasure:true,isActive:true,stockAllocations:{select:{plantId:true,locationId:true,availableQty:true,unitOfMeasure:true,isActive:true}}}}),
-        tx.inventoryItem.count({where}),
+      const [rows,itemCount,events,eventCount,mismatchCount]=await Promise.all([
+        tx.inventoryStockAllocation.findMany({where,orderBy:[{item:{itemCode:'asc'}},{id:'asc'}],skip:(itemPage-1)*pageSize,take:pageSize,include:{item:{select:{id:true,itemCode:true,name:true,currentStock:true,locationId:true,plantId:true,unitOfMeasure:true,isActive:true,stockAllocations:true}}}}),
+        tx.inventoryStockAllocation.count({where}),
         tx.inventoryBalanceEvent.findMany({where,orderBy:{id:'desc'},skip:(eventPage-1)*pageSize,take:pageSize}),
         tx.inventoryBalanceEvent.count({where}),
-        tx.inventoryItem.count({where:{locationId:id,plantId:{not:location.plantId}}})
+        tx.inventoryStockAllocation.count({where:{locationId:id,plantId:{not:location.plantId}}})
       ]);
-      const balances=await Promise.all(items.map(async item=>{
-        const held=await openInventoryReservations(tx,item.id);
-        const {stockAllocations,...record}=item;
-        const allocation=stockAllocations[0];
-        const allocationValid=stockAllocations.length===1&&allocation.plantId===location.plantId&&allocation.locationId===id&&allocation.availableQty===item.currentStock&&allocation.unitOfMeasure===item.unitOfMeasure&&allocation.isActive===item.isActive;
-        return {...record,allocationValid,reservedQuantity:held.general+held.repair,quantityValid:allocationValid&&Number.isFinite(item.currentStock)&&item.currentStock>=0&&Number.isFinite(held.general+held.repair)&&held.general+held.repair>=0};
+      const balances=await Promise.all(rows.map(async row=>{
+        const item=row.item,primary=item.locationId===id;
+        const held=primary?await openInventoryReservations(tx,item.id):{general:0,repair:0};
+        const valid=item.plantId===location.plantId&&item.stockAllocations.filter(a=>a.locationId===item.locationId).length===1&&item.stockAllocations.every(a=>a.plantId===item.plantId&&a.unitOfMeasure===item.unitOfMeasure&&a.isActive===item.isActive&&Number.isFinite(a.availableQty)&&a.availableQty>=0)&&Number.isFinite(item.currentStock)&&Math.abs(item.stockAllocations.reduce((sum,a)=>sum+a.availableQty,0)-item.currentStock)<=1e-9;
+        const transferHold=await tx.inventoryTransfer.aggregate({where:{itemId:item.id,fromLocationId:id,status:'in_transit',allocationMode:'allocated'},_sum:{quantity:true}});
+        return {id:item.id,itemCode:item.itemCode,name:item.name,currentStock:row.availableQty,totalAvailable:item.currentStock,unitOfMeasure:item.unitOfMeasure,isActive:item.isActive,primary,allocationValid:valid,reservedQuantity:held.general+held.repair,transferHeldQuantity:transferHold._sum.quantity??0,quantityValid:valid&&Number.isFinite(held.general+held.repair)&&held.general+held.repair>=0};
       }));
-      return {location,items:balances,events,itemCount,eventCount,itemPage,eventPage,pageSize,reconciliationRequired:mismatchCount>0||!location.isActive||balances.some(item=>!item.allocationValid),mode:'single_location_book_balance',physicalCountVerified:false};
+      return {location,items:balances,events,itemCount,eventCount,itemPage,eventPage,pageSize,reconciliationRequired:mismatchCount>0||!location.isActive||balances.some(item=>!item.allocationValid),mode:'location_allocations',physicalCountVerified:false};
     },{isolationLevel:'RepeatableRead'});
     return NextResponse.json({success:true,data});
   }catch(error){const {status,message}=relocationError(error);return NextResponse.json({success:false,error:status===500?'Could not load location balance journal':message},{status});}

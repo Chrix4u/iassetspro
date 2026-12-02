@@ -97,7 +97,7 @@ export async function GET(request: NextRequest) {
         })
       : await db.inventoryItem.findMany({
           where,
-          include: { plant: { select: { id: true, name: true, code: true } } },
+          include: { plant: { select: { id: true, name: true, code: true } }, stockAllocations:{select:{locationId:true,availableQty:true,plantId:true,isActive:true}} },
           orderBy: { name: 'asc' },
         });
 

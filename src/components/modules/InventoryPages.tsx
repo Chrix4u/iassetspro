@@ -882,15 +882,15 @@ export function InventoryLocationsPage() {
           <div className="overflow-auto rounded border"><Table><TableHeader><TableRow><TableHead>Item</TableHead><TableHead>Plant</TableHead><TableHead>Location</TableHead><TableHead className="text-right">Available</TableHead><TableHead>Review status</TableHead></TableRow></TableHeader><TableBody>
           {readiness.items.length===0?<TableRow><TableCell colSpan={5}>No items match this filter.</TableCell></TableRow>:readiness.items.map((item:any)=><TableRow key={item.id}><TableCell><div className="font-medium">{item.name}</div><div className="text-xs text-muted-foreground font-mono">{item.itemCode}</div></TableCell><TableCell>{item.plantName}</TableCell><TableCell>{item.locationName||(item.locationId?'Needs ownership review':'Unassigned')}</TableCell><TableCell className="text-right tabular-nums">{item.availableQty===null?'Review required':item.availableQty+' '+item.unitOfMeasure}</TableCell><TableCell><Badge variant="outline" className="whitespace-normal">{readinessLabels[item.status]||'Review required'}</Badge></TableCell></TableRow>)}
           </TableBody></Table></div><div className="flex flex-wrap items-center justify-between gap-2 text-sm"><span>{readiness.matching} matching items</span><div className="flex items-center gap-2"><Button variant="outline" size="sm" disabled={readinessPage<=1} onClick={()=>setReadinessPage(p=>p-1)}>Previous</Button><span>{readinessPage} / {Math.max(1,Math.ceil(readiness.matching/readiness.pageSize))}</span><Button variant="outline" size="sm" disabled={readinessPage*readiness.pageSize>=readiness.matching} onClick={()=>setReadinessPage(p=>p+1)}>Next</Button></div></div>
-          <p className="text-xs text-muted-foreground">Confirm unowned locations here and missing item assignments on the Inventory page after physical review. Do not use stock adjustments to conceal allocation discrepancies. Split transfers remain disabled.</p>
+          <p className="text-xs text-muted-foreground">Confirm unowned locations here and missing item assignments on the Inventory page after physical review. Do not use stock adjustments to conceal allocation discrepancies. Use Inventory Transfers to distribute or consolidate stock within the same plant.</p>
         </>}
       </CardContent></Card>}
       {ledgerLocation&&<Card className="border-border shadow-sm"><CardContent className="space-y-4 p-4 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-lg font-semibold">{ledgerLocation.name} — Stock balances</h2><p className="text-sm text-muted-foreground">Recorded available quantities and outstanding reservations, not witnessed physical counts. Each item currently belongs to one storage location.</p></div><div className="flex gap-2"><Button variant="outline" size="sm" onClick={()=>setLedgerReload(n=>n+1)}>Refresh</Button><Button variant="outline" size="sm" onClick={()=>{setLedgerLocation(null);setLedger(null);}}>Close balances</Button></div></div>
+        <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-lg font-semibold">{ledgerLocation.name} — Stock balances</h2><p className="text-sm text-muted-foreground">Recorded available quantities and outstanding reservations, not witnessed physical counts. The primary location supplies existing repairs, purchases and direct stock operations.</p></div><div className="flex gap-2"><Button variant="outline" size="sm" onClick={()=>setLedgerReload(n=>n+1)}>Refresh</Button><Button variant="outline" size="sm" onClick={()=>{setLedgerLocation(null);setLedger(null);}}>Close balances</Button></div></div>
         {ledgerError?<div role="alert" className="text-sm text-destructive">{ledgerError}</div>:!ledger?<div className="flex items-center gap-2 text-sm"><Loader2 className="h-4 w-4 animate-spin"/>Loading balance journal…</div>:<>
           {ledger.reconciliationRequired&&<div role="alert" className="rounded border border-amber-300 p-3 text-sm">Location or assignments require reconciliation. Do not treat these quantities as verified physical stock.</div>}
           <div className="overflow-auto rounded border"><Table><TableHeader><TableRow><TableHead>Item code</TableHead><TableHead>Item</TableHead><TableHead className="text-right">Available</TableHead><TableHead className="text-right">Reserved</TableHead><TableHead>Unit</TableHead><TableHead>Status</TableHead></TableRow></TableHeader><TableBody>
-          {ledger.items.length===0?<TableRow><TableCell colSpan={6}>No registered items in this location.</TableCell></TableRow>:ledger.items.map((item:any)=><TableRow key={item.id}><TableCell className="font-mono">{item.itemCode}</TableCell><TableCell>{item.name}</TableCell><TableCell className="text-right tabular-nums">{item.quantityValid?item.currentStock:'Review required'}</TableCell><TableCell className="text-right tabular-nums">{item.quantityValid?item.reservedQuantity:'Review required'}</TableCell><TableCell>{item.unitOfMeasure}</TableCell><TableCell>{item.isActive?'Active':'Inactive'}</TableCell></TableRow>)}
+          {ledger.items.length===0?<TableRow><TableCell colSpan={6}>No registered items in this location.</TableCell></TableRow>:ledger.items.map((item:any)=><TableRow key={item.id}><TableCell className="font-mono">{item.itemCode}</TableCell><TableCell>{item.name}{item.primary&&<div className="text-xs text-muted-foreground">Primary</div>}{item.transferHeldQuantity>0&&<div className="text-xs text-muted-foreground">Transfer hold: {item.transferHeldQuantity}</div>}</TableCell><TableCell className="text-right tabular-nums">{item.quantityValid?item.currentStock:'Review required'}</TableCell><TableCell className="text-right tabular-nums">{item.quantityValid?item.reservedQuantity:'Review required'}</TableCell><TableCell>{item.unitOfMeasure}</TableCell><TableCell>{item.isActive?'Active':'Inactive'}</TableCell></TableRow>)}
           </TableBody></Table></div>
           <div className="flex items-center justify-between gap-2 text-sm"><span>{ledger.itemCount} registered items</span><div className="flex items-center gap-2"><Button size="sm" variant="outline" disabled={itemPage<=1} onClick={()=>setItemPage(p=>p-1)}>Previous</Button><span>{itemPage} / {Math.max(1,Math.ceil(ledger.itemCount/ledger.pageSize))}</span><Button size="sm" variant="outline" disabled={itemPage*ledger.pageSize>=ledger.itemCount} onClick={()=>setItemPage(p=>p+1)}>Next</Button></div></div>
           <div><h3 className="font-semibold">Book balance change journal</h3><p className="text-xs text-muted-foreground">Opening snapshots reflect existing records at migration; changes are captured with their database transaction. A dash means no record in this location, not a physical stock issue or receipt. Earlier movements are not reconstructed.</p></div>
@@ -1361,11 +1361,14 @@ export function InventoryTransfersPage() {
   const handleCreate = async () => {
     if (!form.item || !form.quantity || !form.fromLocation || !form.toLocation) { toast.error('Please fill in all required fields'); return; }
     if (form.fromLocation === form.toLocation) { toast.error('From and To locations cannot be the same'); return; }
+    const source=inventoryItems.find(i=>i.id===form.item)?.stockAllocations?.find((b:any)=>b.locationId===form.fromLocation);
+    if(!source||!Number.isFinite(Number(form.quantity))||Number(form.quantity)<=0||Number(form.quantity)>source.availableQty){toast.error('Enter a positive quantity within the source balance');return;}
     setCreating(true);
     try {
       const res = await api.post('/api/inventory/transfers', {
         itemId: form.item,
-        quantity: parseFloat(form.quantity),
+        allocationMode:'allocated',
+        quantity: Number(form.quantity),
         fromLocationId: form.fromLocation,
         toLocationId: form.toLocation,
         notes: form.notes || null,
@@ -1377,8 +1380,9 @@ export function InventoryTransfersPage() {
 
   const handleAction = async (id: string, action: 'approve' | 'complete' | 'cancel') => {
     try {
-      if (action === 'complete' && !await showConfirm({title:'Confirm physical relocation',description:'Confirm that the entire recorded stock has arrived at the destination. Its location changes, not its total balance.',confirmLabel:'Confirm receipt'})) return;
-      const res = await api.put(`/api/inventory/transfers/${id}`, { action, ...(action === 'complete' ? { confirmReceived: true } : {}) });
+      if (action === 'complete' && !await showConfirm({title:'Confirm physical relocation',description:'Confirm the requested quantity has physically arrived at the destination. Total item stock stays unchanged.',confirmLabel:'Confirm receipt'})) return;
+      if(action==='cancel'&&transfers.find(t=>t.id===id)?.status==='in_transit'&&!await showConfirm({title:'Confirm stock at source',description:'Confirm the full transfer quantity remains at or has returned to its source location.',confirmLabel:'Confirm cancellation'}))return;
+      const res = await api.put(`/api/inventory/transfers/${id}`, { action, ...(action === 'complete' ? { confirmReceived: true } : {}),...(action==='cancel'?{confirmReturned:true}:{}) });
       if (res.success) { toast.success(`Transfer ${action}d`); fetchTransfers(); }
       else toast.error(res.error || `Failed to ${action}`);
     } catch { toast.error(`Failed to ${action}`); }
@@ -1387,10 +1391,10 @@ export function InventoryTransfersPage() {
   return (
     <div className="page-content">
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <div><h1 className="text-2xl font-bold tracking-tight">Inventory Transfers</h1><p className="text-muted-foreground mt-1">Relocate the entire stock of an item between verified locations</p></div>
+        <div><h1 className="text-2xl font-bold tracking-tight">Inventory Transfers</h1><p className="text-muted-foreground mt-1">Transfer part or all of available stock between verified same-plant locations</p></div>
         {(hasPermission('inventory_transfers.create') || isAdmin()) && <Button onClick={() => setCreateOpen(true)} className="bg-emerald-600 hover:bg-emerald-700 text-white"><Plus className="h-4 w-4 mr-2" />New Transfer</Button>}
       </div>
-      <div className="rounded-lg border bg-muted/30 p-3 text-sm">Only whole-stock relocation is supported. Both locations must have confirmed ownership by the same plant. Partial or cross-plant transfers require a location balance ledger.</div>
+      <div className="rounded-lg border bg-muted/30 p-3 text-sm">Choose the actual source and quantity. Approval holds stock changes for this item until confirmed receipt or cancellation. Repairs and purchasing continue using the designated primary location. Cross-plant transfers remain disabled.</div>
       {loadError && <div role="alert" className="text-sm text-destructive">{loadError} <Button variant="link" onClick={fetchTransfers}>Retry</Button></div>}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {kpiCards.map(k => { const I = k.icon; return (
@@ -1403,7 +1407,7 @@ export function InventoryTransfersPage() {
       </div>
       <Card className="border-0 shadow-sm">
         <div className="overflow-x-auto rounded border">
-          <Table><TableHeader><TableRow><TableHead>Transfer #</TableHead><TableHead>Item</TableHead><TableHead>Qty</TableHead><TableHead className="hidden sm:table-cell">From</TableHead><TableHead className="hidden sm:table-cell">To</TableHead><TableHead>Status</TableHead><TableHead className="hidden md:table-cell">Date</TableHead><TableHead className="hidden lg:table-cell">Actions</TableHead></TableRow></TableHeader><TableBody>
+          <Table><TableHeader><TableRow><TableHead>Transfer #</TableHead><TableHead>Item</TableHead><TableHead>Qty</TableHead><TableHead className="hidden sm:table-cell">From</TableHead><TableHead className="hidden sm:table-cell">To</TableHead><TableHead>Status</TableHead><TableHead className="hidden md:table-cell">Date</TableHead><TableHead>Actions</TableHead></TableRow></TableHeader><TableBody>
             {loading ? (<TableRow><TableCell colSpan={8} className="h-48 text-center"><Loader2 className="h-6 w-6 animate-spin mx-auto" /></TableCell></TableRow>) : filtered.length === 0 ? (
               <TableRow><TableCell colSpan={8} className="h-48"><EmptyState icon={Truck} title="No transfers found" description="Try adjusting your search or filters." /></TableCell></TableRow>
             ) : filtered.map((t: any) => (
@@ -1415,7 +1419,7 @@ export function InventoryTransfersPage() {
                 <TableCell className="hidden sm:table-cell"><Badge variant="outline" className="bg-sky-50 text-sky-700 border-sky-200">{t.toLocation?.code || '-'}</Badge></TableCell>
                 <TableCell><Badge variant="outline" className={transferStatusColors[t.status]}>{t.status?.replace('_', ' ').toUpperCase()}</Badge></TableCell>
                 <TableCell className="hidden md:table-cell text-xs text-muted-foreground">{formatDate(t.createdAt)}</TableCell>
-                <TableCell className="hidden lg:table-cell">
+                <TableCell className="whitespace-nowrap">
                   {(hasPermission('inventory_transfers.approve') || isAdmin()) && t.status === 'pending' && <Button size="sm" variant="outline" className="h-7 text-xs mr-1" onClick={() => handleAction(t.id, 'approve')}>Approve</Button>}
                   {(hasPermission('inventory_transfers.update') || isAdmin()) && t.status === 'in_transit' && <Button size="sm" variant="outline" className="h-7 text-xs mr-1" onClick={() => handleAction(t.id, 'complete')}>Complete</Button>}
                   {(hasPermission('inventory_transfers.update') || isAdmin()) && (t.status === 'pending' || t.status === 'in_transit') && <Button size="sm" variant="ghost" className="h-7 text-xs text-red-600" onClick={() => handleAction(t.id, 'cancel')}>Cancel</Button>}
@@ -1427,19 +1431,19 @@ export function InventoryTransfersPage() {
       </Card>
       <ResponsiveDialog open={createOpen} onOpenChange={setCreateOpen}>
         
-          <div className="space-y-1.5 mb-4"><h2 className="text-lg font-semibold leading-none tracking-tight">New Inventory Transfer</h2><p className="text-sm text-muted-foreground">Request relocation of the entire current stock without changing the total balance.</p></div>
+          <div className="space-y-1.5 mb-4"><h2 className="text-lg font-semibold leading-none tracking-tight">New Inventory Transfer</h2><p className="text-sm text-muted-foreground">Choose an allocated source and destination. Total item stock does not change.</p></div>
           <div className="grid gap-4 py-2">
             <div className="space-y-2"><Label>Item *</Label>
               <SearchableSelect
                 value={form.item}
-                onValueChange={v=>{const item=inventoryItems.find(i=>i.id===v);setForm(prev=>({...prev,item:v,quantity:item?String(item.currentStock):'',fromLocation:item?.locationId||'',toLocation:''}));}}
-                options={inventoryItems.filter(i=>i.isActive!==false&&i.locationId&&i.currentStock>0&&locations.some(l=>l.id===i.locationId&&l.isActive&&l.plantId===i.plantId)).map(i=>({value:i.id,label:`${i.name} (${i.itemCode})`}))}
+                onValueChange={v=>{const item=inventoryItems.find(i=>i.id===v);const bucket=item?.stockAllocations?.find((b:any)=>b.availableQty>0&&locations.some(l=>l.id===b.locationId&&l.isActive&&l.plantId===item.plantId));setForm(prev=>({...prev,item:v,quantity:'',fromLocation:bucket?.locationId||'',toLocation:''}));}}
+                options={inventoryItems.filter(i=>i.isActive!==false&&i.locationId&&i.stockAllocations?.some((b:any)=>b.availableQty>0&&locations.some(l=>l.id===b.locationId&&l.isActive&&l.plantId===i.plantId))).map(i=>({value:i.id,label:`${i.name} (${i.itemCode})`}))}
                 placeholder="Select item with registered location..."
               />
             </div>
             <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2"><Label>Whole-stock quantity</Label><Input value={form.quantity} readOnly placeholder="Select item" /></div>
-              <div className="space-y-2"><Label>Registered source</Label><Input value={locations.find(l=>l.id===form.fromLocation)?.name||''} readOnly placeholder="Select item" /></div>
+              <div className="space-y-2"><Label>Source location *</Label><SearchableSelect value={form.fromLocation} onValueChange={v=>setForm(prev=>({...prev,fromLocation:v,toLocation:'',quantity:''}))} options={(inventoryItems.find(i=>i.id===form.item)?.stockAllocations||[]).filter((b:any)=>b.availableQty>0&&locations.some(l=>l.id===b.locationId&&l.isActive)).map((b:any)=>({value:b.locationId,label:(locations.find(l=>l.id===b.locationId)?.name||b.locationId)+' — '+b.availableQty+' available'}))} placeholder="Select source"/></div>
+              <div className="space-y-2"><Label>Transfer quantity *</Label><Input type="number" min="0" step="any" value={form.quantity} onChange={e=>setForm(prev=>({...prev,quantity:e.target.value}))} placeholder="Enter quantity"/></div>
             </div>
             <div className="space-y-2"><Label>To Location *</Label>
               <AsyncSearchableSelect

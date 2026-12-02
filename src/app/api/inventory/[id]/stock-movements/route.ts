@@ -82,7 +82,14 @@ export async function POST(
       if (!item.isActive) throw new Error('VALIDATION:Cannot move stock for inactive item');
       if (!(await canWriteInventoryPlant(plantScope, session, item.plantId))) throw new Error('FORBIDDEN:Plant write access required');
 
-      if(type==='adjustment')await assertNoOpenReservations(tx,item.id);
+      if(type==='adjustment'){
+        await assertNoOpenReservations(tx,item.id);
+        if(await tx.inventoryStockAllocation.count({where:{itemId:id}})>1)throw new Error('CONFLICT:Consolidate allocations into the primary location before an aggregate adjustment');
+      }
+      const buckets=await tx.inventoryStockAllocation.findMany({where:{itemId:id},select:{locationId:true,availableQty:true}});
+      const primary=buckets.find(b=>b.locationId===item.locationId);
+      if(type==='out'&&buckets.length>1&&(!primary||primary.availableQty<quantity))throw new Error('VALIDATION:Insufficient primary-location stock. Transfer the required quantity to primary first');
+      if(await tx.inventoryTransfer.findFirst({where:{itemId:id,status:'in_transit',allocationMode:'allocated'},select:{id:true}}))throw new Error('CONFLICT:Complete or cancel the approved transfer before changing stock');
       const previousStock = item.currentStock;
       const newStock = type === 'in'
         ? previousStock + quantity

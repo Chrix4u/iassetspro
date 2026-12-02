@@ -294,3 +294,8 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [ ] CI and release verification. Explicit bucket selection, multi-location persistence/custody migration, partial/interplant transfers and physical acceptance remain open.
 
 - [x] #787 main CI 46769011527 and deploy 46771379989 passed; production f5f79f84 verified healthy. #788 initial CI 46769432866 reported 11 failed unit tests: old fixture lacks active and location/unit/revision fields and static assertions expect replaced inline claims. Update fixtures and assertions to validate the stronger exact snapshot contract without relaxing stock guards. Correct error wording for inactive/invalid balances; retest all gates.
+
+### Same-plant allocated partial transfers — 2026-12-02
+- [x] #788 corrected exact-head 190dfd38 passed all 13 checks (46773269153/46773269212); merged 95152d06, main CI 46830049799 pending. #787 live; read-only audit 37 items and journal entries, 22 unassigned, zero projection mismatches.
+- [x] Add explicit allocated transfer mode, source-specific quantity, atomic source/destination bucket accounting and journal without changing aggregate, approved transfer write hold, scoped balance/ready views, source selection and mobile actions. Legacy whole-stock clients preserved. Existing operations remain bound to primary; aggregate count adjustments require consolidation. New isolated acceptance added. See docs/inventory-allocated-transfers.md.
+- [ ] Exact-head CI and deployment, independently witnessed physical reconciliation. Location-specific direct receipt/issue/return/repair reservation and count selection beyond primary, interplant accounting remain separate gates.

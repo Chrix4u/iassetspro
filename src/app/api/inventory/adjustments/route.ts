@@ -48,6 +48,7 @@ export async function POST(request:NextRequest) {
       if(!item)return reject(404,'Inventory item not found');
       if(!(await canWriteInventoryPlant(scope,session,item.plantId)))return reject(403,'Plant write access required');
       await assertNoOpenReservations(tx,item.id);
+        if(await tx.inventoryStockAllocation.count({where:{itemId:item.id}})>1)return reject(409,'Consolidate allocations into the primary location before an aggregate count adjustment');
       if(!item.isActive||item.currentStock!==input.expectedStock)return reject(409,'Item inactive or system quantity changed; refresh and recount');
       const prefix='ADJ-'+new Date().toISOString().slice(0,7).replace('-','');
       const numbers=await tx.inventoryAdjustment.findMany({where:{adjustmentNumber:{startsWith:prefix+'-'}},select:{adjustmentNumber:true}});

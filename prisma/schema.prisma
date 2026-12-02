@@ -1821,6 +1821,7 @@ model InventoryTransfer {
   notes          String?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
+  allocationMode String    @default("whole")
 
   item         InventoryItem      @relation(fields: [itemId], references: [id])
   fromLocation InventoryLocation? @relation("InvTransferFrom", fields: [fromLocationId], references: [id])

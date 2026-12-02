@@ -2061,7 +2061,7 @@ export function InventoryReceivingPage() {
           </div>
           <div className="flex flex-col-reverse gap-2 mt-4 sm:flex-row sm:justify-end">
             <Button variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>
-            <Button onClick={handleCreate} disabled={creating} className="bg-emerald-600 hover:bg-emerald-700 text-white">{creating ? 'Receiving...' : 'Receive Items'}</Button>
+            <Button onClick={handleCreate} disabled={creating||!receiveOptions||receiveOptionsError||(!!receiveOptions.primaryLocationId&&!receiveLocation)} className="bg-emerald-600 hover:bg-emerald-700 text-white">{creating ? 'Receiving...' : 'Receive Items'}</Button>
           </div>
         
       </ResponsiveDialog>
@@ -2093,7 +2093,7 @@ export function InventoryReceivingPage() {
         </div>}
         <div className="flex flex-col-reverse gap-2 mt-4 sm:flex-row sm:justify-end">
           <Button variant="outline" onClick={() => setDispositionRecord(null)}>Cancel</Button>
-          <Button onClick={handleDisposition} disabled={disposing || !dispositionAction}>{disposing ? 'Updating...' : 'Confirm Disposition'}</Button>
+          <Button onClick={handleDisposition} disabled={disposing || !dispositionAction || (['stock_as_is','return_from_repair'].includes(dispositionAction)&&(!releaseOptions||releaseOptionsError||(!!releaseOptions.primaryLocationId&&!releaseLocation)))}>{disposing ? 'Updating...' : 'Confirm Disposition'}</Button>
         </div>
       </ResponsiveDialog>
     </div>

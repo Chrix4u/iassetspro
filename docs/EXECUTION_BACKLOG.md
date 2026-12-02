@@ -307,3 +307,5 @@ This is the public-safe engineering execution ledger. Do not include customer id
 ### Repair and procurement location custody — 2026-12-02
 - [x] Explicit storekeeper source on repair reservation; preserve unit and source through issuance/serviceable return/reconciliation, damaged return holds inherit location, accepted spare returns can select actual destination. Purchase receipt and quality release choose same-plant usable storage; quarantine remains outside available stock. Scoped storage-option endpoint and UI dialogs; legacy unassigned workflows retained. No historical inferred custody.
 - [ ] CI and physical acceptance; validate alternate UI entry points and interplant quantity/valuation conservation. See docs/inventory-repair-procurement-location.md.
+
+- [x] #788 main CI 46830049799 and deployment 46831674413 passed. #789 CI 46830772982 reached database migration and failed SQL delimiter (42601) in replacement journal function; all builds/unit passed. Correct delimiter on combined #791 branch, add early isolated migration and trigger smoke gate before builds; production unchanged by failed candidate.

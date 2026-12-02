@@ -133,11 +133,45 @@ jobs:
       - name: Run unit tests
         run: bun run test
 
+  inventory-migration-preflight:
+    name: Inventory Migration Preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: inventory_migration_ci
+          POSTGRES_USER: inventory_migration_ci
+          POSTGRES_PASSWORD: inventory_migration_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U inventory_migration_ci -d inventory_migration_ci"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      DATABASE_URL: postgresql://inventory_migration_ci:inventory_migration_ci@127.0.0.1:5432/inventory_migration_ci?schema=public
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Apply every migration before builds
+        run: bunx prisma migrate deploy && bunx prisma migrate status
+      - name: Verify inventory allocation trigger conservation
+        run: bunx prisma generate && bunx tsx scripts/seed-repairs-uat.ts && node scripts/check-inventory-allocation-triggers.mjs
+
   build:
     name: Build
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    needs: [lint, typecheck, unit-tests]
+    needs: [lint, typecheck, unit-tests, inventory-migration-preflight]
 
     steps:
       - name: Checkout repository
@@ -256,7 +290,7 @@ jobs:
     name: Production Container Build
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    needs: [lint, typecheck, unit-tests]
+    needs: [lint, typecheck, unit-tests, inventory-migration-preflight]
 
     steps:
       - name: Checkout repository
@@ -587,7 +621,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: always()
-    needs: [lint, typecheck, unit-tests, build, container-build, repairs-uat, e2e-tests]
+    needs: [lint, typecheck, unit-tests, inventory-migration-preflight, build, container-build, repairs-uat, e2e-tests]
 
     steps:
       - name: Verify all required jobs succeeded
@@ -595,6 +629,7 @@ jobs:
           LINT: ${{ needs.lint.result }}
           TYPECHECK: ${{ needs.typecheck.result }}
           UNIT: ${{ needs.unit-tests.result }}
+          MIGRATIONS: ${{ needs.inventory-migration-preflight.result }}
           BUILD: ${{ needs.build.result }}
           CONTAINER: ${{ needs.container-build.result }}
           REPAIRS_UAT: ${{ needs.repairs-uat.result }}
@@ -602,7 +637,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          RESULTS=("$LINT" "$TYPECHECK" "$UNIT" "$BUILD" "$CONTAINER" "$REPAIRS_UAT" "$E2E")
+          RESULTS=("$LINT" "$TYPECHECK" "$UNIT" "$MIGRATIONS" "$BUILD" "$CONTAINER" "$REPAIRS_UAT" "$E2E")
           printf 'lint=%s typecheck=%s unit=%s build=%s container=%s repairs_uat=%s e2e=%s\n' \
             "$LINT" "$TYPECHECK" "$UNIT" "$BUILD" "$CONTAINER" "$REPAIRS_UAT" "$E2E"
           for result in "${RESULTS[@]}"; do

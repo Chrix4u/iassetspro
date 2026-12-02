@@ -103,7 +103,7 @@ BEGIN
 END;
 $$;
 CREATE TRIGGER inventory_allocation_transfer_completion AFTER UPDATE ON "inventory_transfers" FOR EACH ROW EXECUTE FUNCTION inventory_complete_allocation_transfer();
-CREATE OR REPLACE FUNCTION inventory_capture_book_balance() RETURNS trigger LANGUAGE plpgsql AS $
+CREATE OR REPLACE FUNCTION inventory_capture_book_balance() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF TG_OP = 'INSERT' THEN
     INSERT INTO "inventory_balance_events" ("itemId","itemCode","plantId","locationId","eventType","quantityAfter","unitAfter","activeAfter")
@@ -127,5 +127,5 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$;
+$$;
 COMMIT;

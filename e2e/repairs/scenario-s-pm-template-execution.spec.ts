@@ -30,6 +30,10 @@ test('UAT-19: Planner PM template → generated WO → technician checklist → 
   const technicianToken = await getToken('tech_single');
   const supervisorToken = await getToken('supervisor');
   const assetId = await lookupAssetId(plannerToken, 'UAT-PUMP-001');
+  const partLookup=await apiCall(plannerToken,'GET','/api/component-registry?assetId='+encodeURIComponent(assetId)+'&search=UAT-PUMP-BRG-DE');
+  expect(partLookup.status).toBe(200);
+  const pmPart=(partLookup.data.data as any[]).find(p=>p.componentCode==='UAT-PUMP-BRG-DE'&&p.componentType==='part');
+  expect(pmPart?.id,'UAT bearing must be registered as a part').toBeTruthy();
   const plantId = await lookupPlantId(plannerToken, 'PLANT-A');
   const technicianId = await lookupUserByKey(plannerToken, 'tech_single');
   const supervisorId = await lookupUserByKey(plannerToken, 'supervisor');
@@ -89,6 +93,7 @@ test('UAT-19: Planner PM template → generated WO → technician checklist → 
   const createSchedule = await apiCall(plannerToken, 'POST', '/api/pm-schedules', {
     title: scheduleTitle,
     assetId,
+      componentId: pmPart.id,
     frequencyType: 'time_day',
     frequencyValue: 1,
     frequencyUnit: 'months',

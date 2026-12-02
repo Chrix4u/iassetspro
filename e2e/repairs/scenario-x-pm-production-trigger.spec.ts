@@ -11,6 +11,10 @@ test('UAT-23: production-count PM uses authoritative work-center output and canc
   const productionToken = await getToken('production_manager');
   const technicianId = await lookupUserByKey(plannerToken, 'tech_single');
   const assetId = await lookupAssetId(plannerToken, 'UAT-PUMP-001');
+  const partLookup=await apiCall(plannerToken,'GET','/api/component-registry?assetId='+encodeURIComponent(assetId)+'&search=UAT-PUMP-BRG-DE');
+  expect(partLookup.status).toBe(200);
+  const pmPart=(partLookup.data.data as any[]).find(p=>p.componentCode==='UAT-PUMP-BRG-DE'&&p.componentType==='part');
+  expect(pmPart?.id,'UAT bearing must be registered as a part').toBeTruthy();
   const plantId = await lookupPlantId(plannerToken, 'PLANT-A');
 
   let workCenterId = '';
@@ -62,6 +66,7 @@ test('UAT-23: production-count PM uses authoritative work-center output and canc
       title: scheduleTitle,
       description: 'UAT production-count trigger schedule.',
       assetId,
+      componentId: pmPart.id,
       frequencyType: 'time_day',
       frequencyValue: 1,
       frequencyUnit: 'months',

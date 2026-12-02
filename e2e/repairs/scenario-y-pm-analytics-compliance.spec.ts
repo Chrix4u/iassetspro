@@ -19,6 +19,10 @@ test('UAT-24: PM compliance analytics reflect real planned-window outcomes in th
   const technicianToken = await getToken('tech_single');
   const supervisorToken = await getToken('supervisor');
   const assetId = await lookupAssetId(plannerToken, 'UAT-PUMP-001');
+  const partLookup=await apiCall(plannerToken,'GET','/api/component-registry?assetId='+encodeURIComponent(assetId)+'&search=UAT-PUMP-BRG-DE');
+  expect(partLookup.status).toBe(200);
+  const pmPart=(partLookup.data.data as any[]).find(p=>p.componentCode==='UAT-PUMP-BRG-DE'&&p.componentType==='part');
+  expect(pmPart?.id,'UAT bearing must be registered as a part').toBeTruthy();
   const technicianId = await lookupUserByKey(plannerToken, 'tech_single');
   const supervisorId = await lookupUserByKey(plannerToken, 'supervisor');
 
@@ -37,6 +41,7 @@ test('UAT-24: PM compliance analytics reflect real planned-window outcomes in th
       title,
       description: 'Deterministic PM analytics planned-window UAT.',
       assetId,
+      componentId: pmPart.id,
       frequencyType: 'time_day',
       frequencyValue: 1,
       frequencyUnit: 'days',

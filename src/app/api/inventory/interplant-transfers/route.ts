@@ -14,8 +14,8 @@ export async function GET(request:NextRequest){
  const page=Number(request.nextUrl.searchParams.get('page')||'1');
  if(!Number.isSafeInteger(page)||page<1||page>100000)return reject(400,'Invalid page');
  const where=interplantScope(scope),pageSize=25;
- const [data,total]=await db.$transaction([db.inventoryInterplantTransfer.findMany({where,skip:(page-1)*pageSize,take:pageSize,orderBy:[{createdAt:'desc'},{id:'asc'}]}),db.inventoryInterplantTransfer.count({where})]);
- return NextResponse.json({success:true,data,total,page,pageSize});
+ const [data,total,transit]=await db.$transaction([db.inventoryInterplantTransfer.findMany({where,skip:(page-1)*pageSize,take:pageSize,orderBy:[{createdAt:'desc'},{id:'asc'}]}),db.inventoryInterplantTransfer.count({where}),db.inventoryInterplantTransfer.aggregate({where:{AND:[where,{status:'in_transit'}]},_count:true,_sum:{transferValue:true}})],{isolationLevel:'RepeatableRead'});
+ return NextResponse.json({success:true,data,total,page,pageSize,inTransit:{shipments:transit._count,bookValue:transit._sum.transferValue??0}});
  }catch(error){return fail(error);}
 }
 export async function POST(request:NextRequest){

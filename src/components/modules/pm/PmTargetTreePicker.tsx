@@ -50,7 +50,7 @@ export function PmTargetTreePicker({ asset, componentId, technicalPath = [], onC
     setOpen(true);
   };
 
-  const eligible=draft.component?.componentType==='part'&&draft.component?.lifecycleStatus!=='decommissioned';
+  const eligible=draft.component?.componentType==='part'&&!['decommissioned','uncommissioned'].includes(draft.component?.lifecycleStatus||'');
   const confirm = () => {
     if(!eligible)return;
     onChange(

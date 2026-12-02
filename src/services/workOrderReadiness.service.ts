@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client'
+import { requiresVerifiedPartBeforeStart,maintenanceWorkTarget,PM_PART_REQUIRED } from '@/lib/maintenance-target-policy'
 import { db } from '@/lib/db'
 import { checkTechnicianEligibility } from '@/services/technicianEligibility.service'
 
@@ -97,6 +98,9 @@ export async function checkReadiness(
       id: true,
       status: true,
       type: true,
+      assetId:true,
+      actualStart:true,
+      workOrderComponents:{take:2,select:{componentRegistry:{select:{id:true,assetId:true,name:true,componentCode:true,componentType:true,lifecycleStatus:true}}}},
       plantId: true,
       assignedTo: true,
       totalCost: true,
@@ -202,6 +206,7 @@ export async function checkReadiness(
 
   switch (checkType) {
     case 'start':
+      if(requiresVerifiedPartBeforeStart(wo)&&maintenanceWorkTarget(wo).status!=='registered')blockers.push({code:'PM_PART_TARGET_REQUIRED',category:'task',message:PM_PART_REQUIRED+' Ask the planner to review the legacy work order and create a verified replacement.',severity:'blocker'})
       await checkStartReadiness(effectiveWo, blockers, warnings)
       break
     case 'complete':

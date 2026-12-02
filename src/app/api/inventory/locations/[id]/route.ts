@@ -42,7 +42,8 @@ async function update(request:NextRequest,params:Promise<{id:string}>,deactivate
       const fields=parseLocationFields(body);
       if(fields.isActive===false){
         if(await tx.inventoryStockAllocation.findFirst({where:{locationId:id},select:{id:true}}))return reject(409,'Relocate assigned inventory before deactivating this location');
-        if(await tx.inventoryTransfer.findFirst({where:{OR:[{fromLocationId:id},{toLocationId:id}],status:{in:['pending','in_transit']}},select:{id:true}}))return reject(409,'Resolve open transfers before deactivation');
+        if(await tx.inventoryTransfer.findFirst({where:{OR:[{fromLocationId:id},{toLocationId:id}],status:{in:['pending','in_transit']}},select:{id:true}})||await tx.inventoryInterplantTransfer.findFirst({where:{OR:[{sourceLocationId:id},{destinationLocationId:id}],status:{in:['pending','approved']}},select:{id:true}}))return reject(409,'Resolve open transfers before deactivation');
+        if(await tx.receivingRecord.findFirst({where:{stockLocationId:id,custodyStatus:{in:['quarantined','in_repair']}},select:{id:true}})||await tx.sparePartReturn.findFirst({where:{stockLocationId:id,status:{notIn:['returned_to_store','disposed','rejected']}},select:{id:true}}))return reject(409,'Resolve open return and receiving custody before deactivation');
       }
       const updated=await tx.inventoryLocation.updateMany({where:{id,plantId:existing.plantId},data:{...fields,plantId}});
       if(updated.count!==1)return reject(409,'Location changed concurrently');

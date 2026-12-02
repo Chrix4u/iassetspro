@@ -805,6 +805,7 @@ export function InventoryLocationsPage() {
   const [itemPage,setItemPage]=useState(1);
   const [eventPage,setEventPage]=useState(1);
   const [ledgerReload,setLedgerReload]=useState(0);
+  const [retiring,setRetiring]=useState<any>(null),[retireReason,setRetireReason]=useState(''),[retireBusy,setRetireBusy]=useState(false);
   useEffect(()=>{
     if(!ledgerLocation)return;
     let cancelled=false;
@@ -843,7 +844,7 @@ export function InventoryLocationsPage() {
     { label: 'Total Locations', value: kpis.total || 0, icon: MapPin, color: 'text-emerald-600 bg-emerald-50 dark:bg-emerald-900/30 dark:text-emerald-400' },
     { label: 'Active', value: kpis.active || 0, icon: CheckCircle2, color: 'text-sky-600 bg-sky-50 dark:bg-sky-900/30 dark:text-sky-400' },
     { label: 'Inactive', value: kpis.inactive || 0, icon: AlertTriangle, color: 'text-amber-600 bg-amber-50 dark:bg-amber-900/30 dark:text-amber-400' },
-    { label: 'Empty', value: locations.filter((l: any) => (l._count?.items || 0) === 0).length, icon: Box, color: 'text-violet-600 bg-violet-50 dark:bg-violet-900/30 dark:text-violet-400' },
+    { label: 'Empty', value: locations.filter((l: any) => (l.allocationCount ?? l._count?.items ?? 0) === 0).length, icon: Box, color: 'text-violet-600 bg-violet-50 dark:bg-violet-900/30 dark:text-violet-400' },
   ];
 
   const handleCreate = async () => {
@@ -857,6 +858,11 @@ export function InventoryLocationsPage() {
     } catch { toast.error('Failed to create location'); } finally { setCreating(false); }
   };
 
+  const retireAllocation=async()=>{
+    if(!retiring||!ledgerLocation||retireReason.trim().length<5)return;
+    setRetireBusy(true);
+    try{const r=await api.post('/api/inventory/locations/'+ledgerLocation.id+'/retire-allocation',{itemId:retiring.id,confirmEmpty:true,reason:retireReason});if(r.success){toast.success('Empty secondary allocation retired');setRetiring(null);setLedgerReload(n=>n+1);setReadinessReload(n=>n+1);fetchLocations();}else toast.error(r.error||'Could not retire allocation');}catch{toast.error('Could not retire allocation');}finally{setRetireBusy(false);}
+  };
   return (
     <div className="page-content">
       <div className="flex items-center justify-between flex-wrap gap-3">
@@ -895,7 +901,7 @@ export function InventoryLocationsPage() {
         {ledgerError?<div role="alert" className="text-sm text-destructive">{ledgerError}</div>:!ledger?<div className="flex items-center gap-2 text-sm"><Loader2 className="h-4 w-4 animate-spin"/>Loading balance journal…</div>:<>
           {ledger.reconciliationRequired&&<div role="alert" className="rounded border border-amber-300 p-3 text-sm">Location or assignments require reconciliation. Do not treat these quantities as verified physical stock.</div>}
           <div className="overflow-auto rounded border"><Table><TableHeader><TableRow><TableHead>Item code</TableHead><TableHead>Item</TableHead><TableHead className="text-right">Available</TableHead><TableHead className="text-right">Reserved</TableHead><TableHead>Unit</TableHead><TableHead>Status</TableHead></TableRow></TableHeader><TableBody>
-          {ledger.items.length===0?<TableRow><TableCell colSpan={6}>No registered items in this location.</TableCell></TableRow>:ledger.items.map((item:any)=><TableRow key={item.id}><TableCell className="font-mono">{item.itemCode}</TableCell><TableCell>{item.name}{item.primary&&<div className="text-xs text-muted-foreground">Primary</div>}{item.transferHeldQuantity>0&&<div className="text-xs text-muted-foreground">Transfer hold: {item.transferHeldQuantity}</div>}</TableCell><TableCell className="text-right tabular-nums">{item.quantityValid?item.currentStock:'Review required'}</TableCell><TableCell className="text-right tabular-nums">{item.quantityValid?item.reservedQuantity:'Review required'}</TableCell><TableCell>{item.unitOfMeasure}</TableCell><TableCell>{item.isActive?'Active':'Inactive'}</TableCell></TableRow>)}
+          {ledger.items.length===0?<TableRow><TableCell colSpan={6}>No registered items in this location.</TableCell></TableRow>:ledger.items.map((item:any)=><TableRow key={item.id}><TableCell className="font-mono">{item.itemCode}</TableCell><TableCell>{item.name}{item.primary&&<div className="text-xs text-muted-foreground">Primary</div>}{item.transferHeldQuantity>0&&<div className="text-xs text-muted-foreground">Transfer hold: {item.transferHeldQuantity}</div>}</TableCell><TableCell className="text-right tabular-nums">{item.quantityValid?item.currentStock:'Review required'}</TableCell><TableCell className="text-right tabular-nums">{item.quantityValid?item.reservedQuantity:'Review required'}</TableCell><TableCell>{item.unitOfMeasure}</TableCell><TableCell>{item.isActive?'Active':'Inactive'}{!item.primary&&item.quantityValid&&item.currentStock===0&&item.reservedQuantity===0&&item.transferHeldQuantity===0&&(hasPermission('inventory.manage')||isAdmin())&&<div><Button size="sm" variant="outline" onClick={()=>{setRetiring(item);setRetireReason('');}}>Retire empty allocation</Button></div>}</TableCell></TableRow>)}
           </TableBody></Table></div>
           <div className="flex items-center justify-between gap-2 text-sm"><span>{ledger.itemCount} registered items</span><div className="flex items-center gap-2"><Button size="sm" variant="outline" disabled={itemPage<=1} onClick={()=>setItemPage(p=>p-1)}>Previous</Button><span>{itemPage} / {Math.max(1,Math.ceil(ledger.itemCount/ledger.pageSize))}</span><Button size="sm" variant="outline" disabled={itemPage*ledger.pageSize>=ledger.itemCount} onClick={()=>setItemPage(p=>p+1)}>Next</Button></div></div>
           <div><h3 className="font-semibold">Book balance change journal</h3><p className="text-xs text-muted-foreground">Opening snapshots reflect existing records at migration; changes are captured with their database transaction. A dash means no record in this location, not a physical stock issue or receipt. Earlier movements are not reconstructed.</p></div>
@@ -918,7 +924,7 @@ export function InventoryLocationsPage() {
                 <TableCell className="hidden sm:table-cell"><Badge variant="outline" className="capitalize">{(l.type || '').replace('_', ' ')}</Badge></TableCell>
                 <TableCell className="hidden md:table-cell text-muted-foreground">{l.address || '-'}</TableCell>
                 <TableCell><Badge variant="outline" className={l.isActive ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200'}>{l.isActive ? 'ACTIVE' : 'INACTIVE'}</Badge></TableCell>
-                <TableCell className="hidden lg:table-cell text-right font-medium">{l._count?.items || 0}</TableCell>
+                <TableCell className="hidden lg:table-cell text-right font-medium">{l.allocationCount ?? l._count?.items ?? 0}</TableCell>
               </TableRow>
             ))}
           </TableBody></Table>
@@ -941,6 +947,9 @@ export function InventoryLocationsPage() {
             <Button onClick={handleCreate} disabled={creating} className="bg-emerald-600 hover:bg-emerald-700 text-white">{creating?'Saving...':assigning?'Confirm ownership':'Create Location'}</Button>
           </div>
         
+      </ResponsiveDialog>
+      <ResponsiveDialog open={!!retiring} onOpenChange={v=>{if(!v&&!retireBusy)setRetiring(null);}}>
+        {retiring&&<div className="space-y-3"><h2 className="text-lg font-semibold">Retire empty secondary allocation</h2><p className="text-sm text-muted-foreground">{retiring.itemCode} — {retiring.name}. This removes only a zero-balance secondary assignment, retains the journal and does not change total stock. Confirm there is no physical stock or outstanding custody here.</p><Label>Reason *</Label><Textarea value={retireReason} onChange={e=>setRetireReason(e.target.value)} placeholder="Physical store review and reason"/><div className="flex justify-end gap-2"><Button variant="outline" disabled={retireBusy} onClick={()=>setRetiring(null)}>Cancel</Button><Button disabled={retireBusy||retireReason.trim().length<5} onClick={retireAllocation}>Confirm empty allocation</Button></div></div>}
       </ResponsiveDialog>
     </div>
   );

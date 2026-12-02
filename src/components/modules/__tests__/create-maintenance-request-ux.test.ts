@@ -20,7 +20,7 @@ describe('Create Maintenance Request UX contract', () => {
   it('provides direct registered and manual asset modes', () => {
     expect(form).toContain('Registered Asset');
     expect(form).toContain('Manual Entry');
-    expect(form).toContain('Asset / Item Name *');
+    expect(form).toContain('Unregistered machine / asset name *');
     expect(form).not.toContain('manualMode');
     expect(form).not.toContain('manualAssetId');
     expect(form).not.toContain('__create_new__');

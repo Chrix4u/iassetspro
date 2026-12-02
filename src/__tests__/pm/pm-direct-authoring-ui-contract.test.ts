@@ -21,7 +21,7 @@ describe('direct PM assignment authoring UI contract', () => {
     expect(plannerSource).toContain('Add Task from Library');
     expect(formSource).not.toContain('Schedule Title');
     expect(targetSource).toContain('MachineVisualExplorer');
-    expect(targetSource).toContain('Whole machine');
+    expect(targetSource).toContain('Choose a registered part');
   });
 
   it('uses the compact per-task planning row from yesterday with meeting vocabulary added', () => {
@@ -125,7 +125,7 @@ describe('direct PM assignment authoring UI contract', () => {
   });
 
   it('puts target selection before full-width Location Path and Technical Path rows', () => {
-    const choose = targetSource.indexOf('Choose PM Target');
+    const choose = targetSource.indexOf('Choose PM Part');
     const location = targetSource.indexOf('Location Path');
     const technical = targetSource.indexOf('Technical Path');
     expect(choose).toBeGreaterThan(-1);

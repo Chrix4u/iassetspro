@@ -107,7 +107,7 @@ describe('component-targeted PM work-order generation', () => {
         id: 'component-guard-switch',
         name: 'Guard Safety Switch',
         componentCode: 'RP01-INS-GUARDSW',
-        componentType: 'instrument',
+        componentType: 'part',
         assetId: 'uat_asset_rotary_printer_01',
         sparePartLinks: [{
           inventoryItemId: 'spare-guard-contact',

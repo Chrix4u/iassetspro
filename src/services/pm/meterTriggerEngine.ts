@@ -1,3 +1,4 @@
+import { isPmPartTarget,PM_PART_REQUIRED } from '@/lib/maintenance-target-policy';
 import { db } from '@/lib/db';
 import { notifyUser } from '@/lib/notifications';
 import { materializePmTemplateTasks } from '@/services/pm/materializePmTemplateTasks.service';
@@ -94,6 +95,7 @@ export async function evaluateMeterPmTriggers(options: { plantIds?: string[]; ac
       }
 
       const schedule = trigger.schedule;
+      if(!isPmPartTarget(schedule.assetId,schedule.component))return {triggerId:trigger.id,scheduleId:schedule.id,skipped:true,reason:PM_PART_REQUIRED};
       if (!schedule.isActive || !schedule.autoGenerateWO) {
         return { triggerId: trigger.id, scheduleId: schedule.id, skipped: true, reason: 'Schedule is no longer active for automatic generation' };
       }

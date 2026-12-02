@@ -1,3 +1,4 @@
+import { assertPmPartTarget,PM_PART_REQUIRED } from '@/lib/maintenance-target-policy';
 import type { PmScheduleTask, Prisma } from '@prisma/client';
 import { getAssetLiveLocationMap } from '@/lib/functional-location/live-location';
 import { buildMaintenanceLocationSnapshot } from '@/lib/functional-location/maintenance-snapshot';
@@ -10,6 +11,7 @@ import { getPmMachineRollup, type PmMachineRollupItem, type PmRollupInspectionTy
 export interface PmBundleGroup {
   key: string;
   assetId: string;
+  componentId?:string|null;
   inspectionType: PmRollupInspectionType;
   assignmentIds: string[];
   planningStart: string | null;
@@ -20,7 +22,7 @@ export interface PmBundleGroup {
 type BundleCompatibleItem = Pick<
   PmMachineRollupItem,
   'id' | 'assetId' | 'inspectionType' | 'dueStatus' | 'planningAt' | 'estimatedMinutes'
-> & { isBundleEligible?: boolean };
+> & { isBundleEligible?: boolean;componentId?:string|null };
 
 function normalizedWindowDays(value: number | undefined): number {
   const numeric = Number(value ?? 7);
@@ -52,6 +54,7 @@ export function buildPmBundleGroups(items: BundleCompatibleItem[], planningWindo
   const eligible = [...items]
     .filter((item) => (item.dueStatus === 'due' || item.dueStatus === 'near_due') && item.isBundleEligible !== false)
     .sort((left, right) => left.assetId.localeCompare(right.assetId)
+      || (left.componentId||'').localeCompare(right.componentId||'')
       || left.inspectionType.localeCompare(right.inspectionType)
       || itemPlanningMs(left) - itemPlanningMs(right)
       || left.id.localeCompare(right.id));
@@ -63,6 +66,7 @@ export function buildPmBundleGroups(items: BundleCompatibleItem[], planningWindo
     const currentStartMs = current?.planningStart ? new Date(current.planningStart).getTime() : 0;
     const compatible = Boolean(current)
       && current.assetId === item.assetId
+      && (current.componentId??null)===(item.componentId??null)
       && current.inspectionType === item.inspectionType
       && (planningMs === 0 || currentStartMs === 0 || planningMs - currentStartMs <= spanMs);
 
@@ -71,6 +75,7 @@ export function buildPmBundleGroups(items: BundleCompatibleItem[], planningWindo
       groups.push({
         key: `${item.assetId}:${item.inspectionType}:${planningMs || 'unscheduled'}:${item.id}`,
         assetId: item.assetId,
+        componentId:item.componentId??null,
         inspectionType: item.inspectionType,
         assignmentIds: [item.id],
         planningStart: iso,
@@ -95,6 +100,7 @@ export function assertCompatiblePmBundle(items: BundleCompatibleItem[], planning
   if (items.length === 0) throw new Error('At least one PM assignment is required');
   const assetId = items[0].assetId;
   if (items.some((item) => item.assetId !== assetId)) throw new Error('PM bundle assignments must belong to the same machine');
+  if(items.some(item=>(item.componentId??null)!==(items[0].componentId??null)))throw new Error('PM bundle assignments must target the same registered part');
   const inspectionType = items[0].inspectionType;
   if (items.some((item) => item.inspectionType !== inspectionType)) {
     throw new Error('Running and Standstill PM assignments cannot be mixed in the same bundle');
@@ -211,6 +217,10 @@ async function materializePmAssignmentBundleInTransaction(
     orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
   });
   if (rows.length !== input.assignmentIds.length) throw new Error('One or more direct PM assignments no longer exist');
+  const targetIds=[...new Set(rows.map(row=>row.componentId))];
+  if(targetIds.length!==1||!targetIds[0])throw new Error(PM_PART_REQUIRED);
+  const target=await tx.componentRegistry.findUnique({where:{id:targetIds[0]},select:{id:true,assetId:true,componentType:true,lifecycleStatus:true}});
+  assertPmPartTarget(input.assetId,target);
 
   const planningHorizonEnd = new Date(input.now.getTime() + input.planningWindowDays * 24 * 60 * 60 * 1000);
   const candidates: MaterializablePmScheduledTask[] = [];

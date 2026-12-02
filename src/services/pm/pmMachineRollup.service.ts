@@ -1,3 +1,4 @@
+import { isPmPartTarget,PM_PART_REQUIRED } from '@/lib/maintenance-target-policy';
 import type { PmScheduleTask, Prisma } from '@prisma/client';
 import { evaluateScheduledTaskDue, type ScheduledTaskDueResult, type ScheduledTaskDueSource } from '@/services/pm/pmScheduledTaskDueEngine';
 import { findBlockingPmScheduledTaskCycles } from '@/services/pm/pmScheduledTaskCycleGuard.service';
@@ -118,7 +119,7 @@ export async function getPmMachineRollup(input: {
   const [componentRows, assignmentRows] = await Promise.all([
     input.client.componentRegistry.findMany({
       where: { assetId },
-      select: { id: true, assetId: true, parentId: true, name: true, componentCode: true, componentType: true },
+      select: { id: true, assetId: true, parentId: true, name: true, componentCode: true, componentType: true,lifecycleStatus:true },
       orderBy: [{ sortOrder: 'asc' }, { componentCode: 'asc' }],
     }),
     input.client.pmScheduleTask.findMany({
@@ -132,7 +133,7 @@ export async function getPmMachineRollup(input: {
     }),
   ]);
 
-  const componentMap = new Map<string, PmTechnicalPathNode & { parentId: string | null; assetId: string | null }>();
+  const componentMap = new Map<string, PmTechnicalPathNode & { parentId: string | null; assetId: string | null; lifecycleStatus?:string }>();
   for (const component of componentRows as any[]) {
     if (component.assetId !== assetId) continue;
     componentMap.set(component.id, component);
@@ -150,6 +151,7 @@ export async function getPmMachineRollup(input: {
       componentId: row.componentId,
       now,
     });
+    const validPart=isPmPartTarget(assetId,row.componentId?componentMap.get(row.componentId):null);
     const technicalPath = buildTechnicalPath(row.componentId, componentMap);
     const status = dueStatus(row as PmScheduleTask, due, windowEnd);
     assignments.push({
@@ -171,12 +173,12 @@ export async function getPmMachineRollup(input: {
       nextDueDate: row.nextDueDate ? new Date(row.nextDueDate) : null,
       nextDueReading: row.nextDueReading == null ? null : Number(row.nextDueReading),
       dueStatus: status,
-      dueReason: due.reason,
+      dueReason: validPart?due.reason:PM_PART_REQUIRED,
       dueCycleKey: due.dueCycleKey,
       currentValue: due.currentValue,
       dueSource: due.source,
       planningAt: planningAt(row as PmScheduleTask, due, now),
-      isBundleEligible: Boolean(due.dueCycleKey) && (
+      isBundleEligible: validPart&&Boolean(due.dueCycleKey) && (
         status === 'due'
         || (status === 'near_due' && row.maintenanceMode === 'tbm')
       ),

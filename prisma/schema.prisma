@@ -5848,6 +5848,8 @@ model InventoryInterplantTransfer {
   remainingValue          Float     @default(0)
   custodyRevision         Int       @default(0)
 
+  transitEvents InventoryTransitEvent[]
+
   @@index([sourcePlantId, createdAt])
   @@index([destinationPlantId, createdAt])
   @@index([sourceItemId, status])
@@ -5873,15 +5875,17 @@ model InventoryAllocationRetirement {
 }
 
 model InventoryTransitEvent {
-  id          String   @id
-  transferId  String
-  sequence    Int
-  action      String
-  quantity    Float
-  condition   String?
-  reason      String
-  actorId     String
-  createdAt   DateTime @default(now())
+  id         String   @id
+  transferId String
+  sequence   Int
+  action     String
+  quantity   Float
+  condition  String?
+  reason     String
+  actorId    String
+  createdAt  DateTime @default(now())
+
+  transfer InventoryInterplantTransfer @relation(fields: [transferId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
   @@unique([transferId, sequence])
   @@index([transferId, createdAt])

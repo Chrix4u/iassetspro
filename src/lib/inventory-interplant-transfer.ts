@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Prisma } from '@prisma/client';
+import type { Prisma, InventoryInterplantTransfer } from '@prisma/client';
 import { db } from '@/lib/db';
 import type { SessionData } from '@/lib/auth';
 import type { PlantScopeResult } from '@/lib/plant-scope';
@@ -100,7 +100,7 @@ export async function actInterplant(scope:PlantScopeResult,session:SessionData,i
   },{isolationLevel:'Serializable'});
 }
 
-type TransitHeader=Prisma.InventoryInterplantTransferGetPayload<Record<string,never>>;
+type TransitHeader=InventoryInterplantTransfer;
 // Full legacy calls are accepted only before any settlement. Explicit partial
 // actions require a stable operation ID and observed revision to stop replays.
 async function settleTransit(tx:Prisma.TransactionClient,scope:PlantScopeResult,session:SessionData,existing:TransitHeader,body:Record<string,unknown>){

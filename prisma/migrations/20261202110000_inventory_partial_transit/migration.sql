@@ -7,16 +7,16 @@ ALTER TABLE "inventory_interplant_transfers" ADD COLUMN "settlementVersion" INTE
  ADD COLUMN "remainingValue" DOUBLE PRECISION NOT NULL DEFAULT 0,
  ADD COLUMN "custodyRevision" INTEGER NOT NULL DEFAULT 0;
 -- Preserve historical terminal rows; open shipments had no partial settlements.
-UPDATE "inventory_interplant_transfers" SET "settlementVersion"=1,"remainingValue"=CASE WHEN status='in_transit' THEN "transferValue" ELSE 0 END WHERE status IN ('pending','approved','in_transit');
+
 ALTER TABLE "inventory_interplant_transfers" ALTER COLUMN "settlementVersion" SET DEFAULT 1;
 ALTER TABLE "inventory_interplant_transfers" ADD CONSTRAINT "inventory_transit_quantity_bounds" CHECK (
  "settlementVersion" IN (0,1) AND "custodyRevision">=0 AND "receivedQuantity">=0 AND "receivedQuantity"<'Infinity'::float8 AND "returnedQuantity">=0 AND "returnedQuantity"<'Infinity'::float8
  AND "exceptionQuantity">=0 AND "exceptionQuantity"<'Infinity'::float8 AND "remainingValue">=0 AND "remainingValue"<'Infinity'::float8
  AND "receivedQuantity"+"returnedQuantity"+"exceptionQuantity"<=quantity
- AND (("exceptionQuantity"=0 AND "exceptionType" IS NULL) OR ("exceptionQuantity">0 AND "exceptionType" IN ('missing','damaged'))));
+ AND (("exceptionQuantity"=0 AND "exceptionType" IS NULL) OR ("exceptionQuantity">0 AND "exceptionType" IS NOT NULL AND "exceptionType" IN ('missing','damaged'))));
 CREATE TABLE "inventory_transit_events" (
  id TEXT PRIMARY KEY,
- "transferId" TEXT NOT NULL REFERENCES "inventory_interplant_transfers"(id) ON DELETE RESTRICT,
+ "transferId" TEXT NOT NULL REFERENCES "inventory_interplant_transfers"(id) ON DELETE RESTRICT ON UPDATE CASCADE,
  sequence INTEGER NOT NULL CHECK(sequence>0),
  action TEXT NOT NULL CHECK(action IN ('receipt','return','report','recover')),
  quantity DOUBLE PRECISION NOT NULL CHECK(quantity>0 AND quantity<'Infinity'::float8),
@@ -24,7 +24,7 @@ CREATE TABLE "inventory_transit_events" (
  reason TEXT NOT NULL CHECK(length(trim(reason))>=5),
  "actorId" TEXT NOT NULL,
  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
- CONSTRAINT "inventory_transit_event_condition" CHECK ((action IN ('receipt','return') AND condition IS NULL) OR (action IN ('report','recover') AND condition IN ('missing','damaged')))
+ CONSTRAINT "inventory_transit_event_condition" CHECK ((action IN ('receipt','return') AND condition IS NULL) OR (action IN ('report','recover') AND condition IS NOT NULL AND condition IN ('missing','damaged')))
 );
 CREATE UNIQUE INDEX "inventory_transit_events_transferId_sequence_key" ON "inventory_transit_events"("transferId",sequence);
 CREATE INDEX "inventory_transit_events_transferId_createdAt_idx" ON "inventory_transit_events"("transferId","createdAt");
@@ -129,4 +129,7 @@ END;
 $$;
 CREATE CONSTRAINT TRIGGER inventory_partial_transit_header_check AFTER INSERT OR UPDATE ON "inventory_interplant_transfers" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION inventory_validate_partial_transit();
 CREATE CONSTRAINT TRIGGER inventory_partial_transit_event_check AFTER INSERT ON "inventory_transit_events" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION inventory_validate_partial_transit();
+-- Upgrade existing open shipments only after all DDL; avoid pending deferred
+-- trigger events interfering with ALTER TABLE when an installation has open rows.
+UPDATE "inventory_interplant_transfers" SET "settlementVersion"=1,"remainingValue"=CASE WHEN status='in_transit' THEN "transferValue" ELSE 0 END WHERE status IN ('pending','approved','in_transit');
 COMMIT;

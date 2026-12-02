@@ -13,11 +13,11 @@ export async function locationAvailable(tx:Prisma.TransactionClient,item:Invento
   const bucket=buckets.find(a=>a.locationId===locationId);
   if(!bucket&&!allowNew)return reject(409,'No allocation exists at this location');
   if(await tx.inventoryTransfer.findFirst({where:{itemId:item.id,status:'in_transit',allocationMode:'allocated'},select:{id:true}}))return reject(409,'Complete or cancel the approved transfer first');
-  if(await tx.inventoryInterplantTransfer.findFirst({where:{status:'approved',...(ignoreInterplantId?{id:{not:ignoreInterplantId}}:{}),OR:[{sourceItemId:item.id},{destinationItemId:item.id}]},select:{id:true}}))return reject(409,'Complete or cancel the approved inter-plant transfer first');
+  if(await tx.inventoryInterplantTransfer.findFirst({where:{status:{in:['approved','in_transit']},...(ignoreInterplantId?{id:{not:ignoreInterplantId}}:{}),OR:[{sourceItemId:item.id},{destinationItemId:item.id}]},select:{id:true}}))return reject(409,'Complete or cancel the approved inter-plant transfer first');
   return bucket?.availableQty??0;
 }
-export async function recordLocationMovement(tx:Prisma.TransactionClient,item:InventoryAvailableSnapshot,input:{locationId:string;before:number;after:number;type:'in'|'out'|'adjustment';actorId:string;reason:string|null;referenceType:string|null;referenceId:string|null;notes:string|null;allowNew?:boolean}){
-  const observed=await locationAvailable(tx,item,input.locationId,input.allowNew);
+export async function recordLocationMovement(tx:Prisma.TransactionClient,item:InventoryAvailableSnapshot,input:{locationId:string;before:number;after:number;type:'in'|'out'|'adjustment';actorId:string;reason:string|null;referenceType:string|null;referenceId:string|null;notes:string|null;allowNew?:boolean;ignoreInterplantId?:string}){
+  const observed=await locationAvailable(tx,item,input.locationId,input.allowNew,input.ignoreInterplantId);
   const delta=input.after-input.before,next=item.currentStock+delta;
   if(observed!==input.before)return reject(409,'Location balance changed; refresh before continuing');
   if(!Number.isFinite(delta)||!Number.isFinite(next)||!Number.isFinite(input.after)||input.after<0||next<0||delta===0||next===item.currentStock||Math.abs((next-item.currentStock)-delta)>1e-9)return reject(409,'Insufficient location stock or unsupported quantity precision');

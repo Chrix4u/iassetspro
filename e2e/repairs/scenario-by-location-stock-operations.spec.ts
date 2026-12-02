@@ -34,3 +34,32 @@ test('Explicit location receipts, issues, counts and requisition custody conserv
   expect((await action({action:'release',expectedVersion:2,notes:'Unused returned to same location'})).status()).toBe(200);await check(10,2,12);
  }finally{await db.$disconnect();}
 });
+
+test('Retire only zero secondary allocations; preserve stock and history',async({request})=>{
+ const isolated=process.env.CI==='true'&&process.env.DATABASE_URL?.includes('/repairs_uat?schema=public')&&process.env.PLAYWRIGHT_BASE_URL==='http://127.0.0.1:3000';
+ if(process.env.CI==='true'&&!isolated)throw Error('Requires isolated Repairs UAT database');
+ test.skip(!isolated,'Never seed production inventory');
+ const token=await getToken('inventory_manager'),a=await lookupPlantId(token,'PLANT-A'),b=await lookupPlantId(token,'PLANT-B'),user=await lookupUserByKey(token,'inventory_manager');
+ const headers={Authorization:'Bearer '+token,'X-Plant-ID':a};
+ const db=new PrismaClient({adapter:createAdapter(process.env.DATABASE_URL!)});
+ const code='CI-RETIRE-'+randomUUID().slice(0,8);
+ try{
+  const primary=await db.inventoryLocation.create({data:{code:code+'A',name:code+'A',plantId:a,createdById:user}});
+  const secondary=await db.inventoryLocation.create({data:{code:code+'B',name:code+'B',plantId:a,createdById:user}});
+  const item=await db.inventoryItem.create({data:{name:code,itemCode:code,plantId:a,locationId:primary.id,currentStock:10,createdById:user,specification:'',imageUrls:'[]'}});
+  const movement='/api/inventory/'+item.id+'/stock-movements';
+  const move=(type:string,quantity:number)=>request.post(movement,{headers,data:{type,quantity,locationId:secondary.id,reason:'CI retirement fixture'}});
+  const retire=(locationId:string,extra:object={},h:Record<string,string>=headers)=>request.post('/api/inventory/locations/'+locationId+'/retire-allocation',{headers:h,data:{itemId:item.id,confirmEmpty:true,reason:'CI physical empty confirmation',...extra}});
+  expect((await move('in',2)).status()).toBe(201);
+  expect((await retire(secondary.id)).status()).toBe(409);
+  expect((await move('out',2)).status()).toBe(201);
+  expect((await retire(primary.id)).status()).toBe(409);
+  expect((await retire(secondary.id,{confirmEmpty:false})).status()).toBe(400);
+  expect((await retire(secondary.id,{}, {...headers,'X-Plant-ID':b})).status()).toBe(404);
+  const response=await retire(secondary.id);expect(response.status(),await response.text()).toBe(201);
+  expect(await db.inventoryStockAllocation.findMany({where:{itemId:item.id}})).toEqual([expect.objectContaining({locationId:primary.id,availableQty:10})]);
+  expect((await db.inventoryItem.findUniqueOrThrow({where:{id:item.id}})).currentStock).toBe(10);
+  expect(await db.inventoryBalanceEvent.count({where:{itemId:item.id,eventType:'empty_allocation_retired'}})).toBe(1);
+  expect((await retire(secondary.id)).status()).toBe(409);
+ }finally{await db.$disconnect();}
+});

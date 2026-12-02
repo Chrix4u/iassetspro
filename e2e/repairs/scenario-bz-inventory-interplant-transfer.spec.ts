@@ -20,11 +20,11 @@ test('Inter-plant transfer: dual scope, conserved value, approved hold and atomi
   const endpoint='/api/inventory/interplant-transfers';
   const data={sourceItemId:source.id,destinationItemId:dest.id,sourceLocationId:from.id,destinationLocationId:to.id,quantity:4,confirmEquivalent:true,equivalenceReason:'CI fixture matching manufacturer identity'};
   const post=(d:object=data,h:Record<string,string>=headers)=>request.post(endpoint,{headers:h,data:d});
-  const check=async(s:number,d:number)=>{
+  const check=async(s:number,d:number,transit=0)=>{
    const stocks=await db.inventoryItem.findMany({where:{id:{in:[source.id,dest.id]}}});
    expect(stocks.find(i=>i.id===source.id)?.currentStock).toBe(s);
    expect(stocks.find(i=>i.id===dest.id)?.currentStock).toBe(d);
-   expect(stocks.reduce((sum,i)=>sum+i.currentStock*(i.unitCost??0),0)).toBe(300);
+   expect(stocks.reduce((sum,i)=>sum+i.currentStock*(i.unitCost??0),0)+transit).toBe(300);
    expect(await db.inventoryStockAllocation.findFirst({where:{itemId:source.id,locationId:from.id}})).toMatchObject({availableQty:s});
    expect(await db.inventoryStockAllocation.findFirst({where:{itemId:dest.id,locationId:to.id}})).toMatchObject({availableQty:d});
   };
@@ -39,6 +39,12 @@ test('Inter-plant transfer: dual scope, conserved value, approved hold and atomi
   expect((await act('approve',{confirmEquivalent:true})).status()).toBe(200);await check(10,2);
   const held=await request.post('/api/inventory/'+source.id+'/stock-movements',{headers:{...headers,'X-Plant-ID':a},data:{type:'out',quantity:1,locationId:from.id,reason:'CI hold rejection'}});
   expect(held.status(),await held.text()).toBe(409);await check(10,2);
+  expect((await act('receive',{confirmReceived:true})).status()).toBe(409);
+  expect((await act('dispatch')).status()).toBe(400);
+  const dispatched=await act('dispatch',{confirmDispatched:true});expect(dispatched.status(),await dispatched.text()).toBe(200);expect((await dispatched.json()).data).toMatchObject({status:'in_transit',transferValue:100});await check(6,2,100);
+  expect((await act('dispatch',{confirmDispatched:true})).status()).toBe(409);
+  expect((await request.get(endpoint,{headers})).status()).toBe(200);
+  const transit=await db.inventoryInterplantTransfer.findUniqueOrThrow({where:{id:record.id}});expect(transit.sourceMovementId).toBeTruthy();expect(transit.destinationMovementId).toBeNull();
   expect((await act('receive')).status()).toBe(400);
   const receipt=await act('receive',{confirmReceived:true});expect(receipt.status(),await receipt.text()).toBe(200);await check(6,6);
   const final=(await receipt.json()).data;expect(final.status).toBe('completed');expect(final.sourceMovementId).toBeTruthy();expect(final.destinationMovementId).toBeTruthy();
@@ -49,7 +55,9 @@ test('Inter-plant transfer: dual scope, conserved value, approved hold and atomi
   const next=await post({...data,quantity:1});expect(next.status()).toBe(201);const nextId=(await next.json()).data.id;
   const update=(action:string,extra:object={})=>request.put(endpoint+'/'+nextId,{headers,data:{action,...extra}});
   expect((await update('approve',{confirmEquivalent:true})).status()).toBe(200);
+  expect((await update('dispatch',{confirmDispatched:true})).status()).toBe(200);await check(5,6,25);
   expect((await update('cancel',{reason:'CI physical stock remains at source'})).status()).toBe(400);
-  expect((await update('cancel',{reason:'CI physical stock remains at source',confirmReturned:true})).status()).toBe(200);await check(6,6);
+  const returned=await update('cancel',{reason:'CI physical shipment returned to source',confirmReturned:true});expect(returned.status(),await returned.text()).toBe(200);expect((await returned.json()).data.returnMovementId).toBeTruthy();await check(6,6);
+  expect((await update('cancel',{reason:'CI physical shipment returned to source',confirmReturned:true})).status()).toBe(409);
  }finally{await db.$disconnect();}
 });

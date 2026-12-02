@@ -35,7 +35,7 @@ export function interplantScope(scope:PlantScopeResult):Prisma.InventoryInterpla
   if(scope.isSystemWide)return {};
   return {sourcePlantId:{in:scope.accessiblePlantIds},destinationPlantId:{in:scope.accessiblePlantIds}};
 }
-async function context(tx:Prisma.TransactionClient,scope:PlantScopeResult,session:SessionData,input:Input,excludeId?:string){
+async function context(tx:Prisma.TransactionClient,scope:PlantScopeResult,session:SessionData,input:Input,excludeId?:string,alreadyDispatched=false){
   if(scope.isScoped)return reject(403,'Switch to All Plants and use an account with write access to both plants');
   const rows=await tx.inventoryItem.findMany({where:{id:{in:[input.sourceItemId,input.destinationItemId]}},orderBy:{id:'asc'},include:{plant:{select:{id:true,name:true,isActive:true}}}});
   const source=rows.find(r=>r.id===input.sourceItemId),dest=rows.find(r=>r.id===input.destinationItemId);
@@ -45,7 +45,7 @@ async function context(tx:Prisma.TransactionClient,scope:PlantScopeResult,sessio
   const valuation=validateInterplantValuation(source,dest,input.quantity);
   for(const item of rows){
     await assertNoOpenReservations(tx,item.id);
-    const other=await tx.inventoryInterplantTransfer.findFirst({where:{...(excludeId?{id:{not:excludeId}}:{}),status:{in:['pending','approved']},OR:[{sourceItemId:item.id},{destinationItemId:item.id}]},select:{id:true}});
+    const other=await tx.inventoryInterplantTransfer.findFirst({where:{...(excludeId?{id:{not:excludeId}}:{}),status:{in:['pending','approved','in_transit']},OR:[{sourceItemId:item.id},{destinationItemId:item.id}]},select:{id:true}});
     if(other)return reject(409,'An open inter-plant transfer already involves this item');
     if(await tx.inventoryTransfer.findFirst({where:{itemId:item.id,status:{in:['pending','in_transit']}},select:{id:true}}))return reject(409,'Resolve the open warehouse transfer first');
     // Same ordered locks for both sides. An approved transfer has a database hold.
@@ -53,7 +53,7 @@ async function context(tx:Prisma.TransactionClient,scope:PlantScopeResult,sessio
     if(locked.count!==1)return reject(409,'Inventory changed concurrently');
   }
   const sourceBefore=await locationAvailable(tx,source,input.sourceLocationId,false,excludeId),destBefore=await locationAvailable(tx,dest,input.destinationLocationId,true,excludeId);
-  if(sourceBefore<input.quantity)return reject(409,'Insufficient available stock at the source location');
+  if(!alreadyDispatched&&sourceBefore<input.quantity)return reject(409,'Insufficient available stock at the source location');
   const from=await tx.inventoryLocation.findUniqueOrThrow({where:{id:input.sourceLocationId},select:{name:true}}),to=await tx.inventoryLocation.findUniqueOrThrow({where:{id:input.destinationLocationId},select:{name:true}});
   return {source,dest,sourceBefore,destBefore,from,to,valuation};
 }
@@ -67,37 +67,44 @@ export async function createInterplant(scope:PlantScopeResult,session:SessionDat
 }
 export async function actInterplant(scope:PlantScopeResult,session:SessionData,id:string,body:Record<string,unknown>){
   const action=body.action;
-  if(!['approve','receive','cancel'].includes(String(action)))return reject(400,'Choose approve, receive or cancel');
+  if(!['approve','dispatch','receive','cancel'].includes(String(action)))return reject(400,'Choose approve, dispatch, receive or cancel');
   if(scope.isScoped)return reject(403,'Switch to All Plants for inter-plant custody');
   return db.$transaction(async tx=>{
     const existing=await tx.inventoryInterplantTransfer.findUnique({where:{id}});
     if(!existing||!canAccessPlantStrict(scope,existing.sourcePlantId)||!canAccessPlantStrict(scope,existing.destinationPlantId))return reject(404,'Transfer not found');
     if(!await canWriteInventoryPlant(scope,session,existing.sourcePlantId)||!await canWriteInventoryPlant(scope,session,existing.destinationPlantId))return reject(403,'Write access to both plants required');
-    const expected=action==='approve'?'pending':action==='receive'?'approved':existing.status;
-    if(existing.status!==expected||!['pending','approved'].includes(existing.status))return reject(409,'Transfer status changed or is terminal');
+    const expected=action==='approve'?'pending':action==='dispatch'?'approved':action==='receive'?'in_transit':existing.status;
+    if(existing.status!==expected||!['pending','approved','in_transit'].includes(existing.status))return reject(409,'Transfer status changed, dispatch is required, or transfer is terminal');
     if(action==='approve'&&body.confirmEquivalent!==true)return reject(400,'Confirm physical item equivalence and valuation');
+    if(action==='dispatch'&&body.confirmDispatched!==true)return reject(400,'Confirm the full quantity has physically left source custody');
     if(action==='receive'&&body.confirmReceived!==true)return reject(400,'Confirm full physical receipt at destination');
-    if(action==='cancel'&&(typeof body.reason!=='string'||body.reason.trim().length<5||body.reason.length>2000||(existing.status==='approved'&&body.confirmReturned!==true)))return reject(400,'Document cancellation and confirm approved stock remains at source');
-    let movements:{sourceMovementId?:string;destinationMovementId?:string}={};
-    const now=new Date(),status=action==='approve'?'approved':action==='receive'?'completed':'cancelled';
-    // Claim transition first in the same transaction: receipt removes its own hold,
-    // but any failure in either movement rolls back status and both balances.
-    const claim=await tx.inventoryInterplantTransfer.updateMany({where:{id,status:expected},data:{status,...(action==='approve'?{approvedById:session.userId,approvedAt:now}:action==='receive'?{receivedById:session.userId,receivedAt:now}:{cancelledById:session.userId,cancelledAt:now,cancellationReason:String(body.reason).trim()})}});
+    if(action==='cancel'&&(typeof body.reason!=='string'||body.reason.trim().length<5||body.reason.length>2000||(existing.status!=='pending'&&body.confirmReturned!==true)))return reject(400,'Document cancellation and confirm the full quantity is physically at the source');
+    const dispatched=existing.status==='in_transit';
+    if(dispatched&&(!existing.dispatchedAt||!existing.sourceMovementId))return reject(409,'Dispatch evidence missing; reconcile custody');
+    const c=action==='cancel'&&!dispatched?null:await context(tx,scope,session,existing,id,dispatched);
+    if(c&&(c.source.plantId!==existing.sourcePlantId||c.dest.plantId!==existing.destinationPlantId||c.source.itemCode!==existing.sourceItemCode||c.dest.itemCode!==existing.destinationItemCode||c.valuation.unit!==existing.unit||c.valuation.unitCost!==existing.unitCost||c.valuation.transferValue!==existing.transferValue))return reject(409,'Item identity or valuation changed; reconcile custody');
+    let movements:{sourceMovementId?:string;destinationMovementId?:string;returnMovementId?:string}={};
+    const now=new Date(),status=action==='approve'?'approved':action==='dispatch'?'in_transit':action==='receive'?'completed':'cancelled';
+    const claim=await tx.inventoryInterplantTransfer.updateMany({where:{id,status:expected},data:{status,...(action==='approve'?{approvedById:session.userId,approvedAt:now}:action==='dispatch'?{dispatchedById:session.userId,dispatchedAt:now}:action==='receive'?{receivedById:session.userId,receivedAt:now}:{cancelledById:session.userId,cancelledAt:now,cancellationReason:String(body.reason).trim()})}});
     if(claim.count!==1)return reject(409,'Transfer changed concurrently');
-    if(action!=='cancel'){
-      const c=await context(tx,scope,session,existing,id);
-      if(c.source.plantId!==existing.sourcePlantId||c.dest.plantId!==existing.destinationPlantId||c.source.itemCode!==existing.sourceItemCode||c.dest.itemCode!==existing.destinationItemCode||c.valuation.unit!==existing.unit||c.valuation.unitCost!==existing.unitCost||c.valuation.transferValue!==existing.transferValue)return reject(409,'Item identity or valuation changed; cancel and re-request');
-      if(action==='receive'){
-        const beforeValue=(c.source.currentStock+c.dest.currentStock)*existing.unitCost;
-        const afterSource=c.source.currentStock-existing.quantity,afterDest=c.dest.currentStock+existing.quantity;
-        if(!Number.isFinite(beforeValue)||!Number.isFinite(afterSource)||!Number.isFinite(afterDest)||Math.abs((afterSource+afterDest)-(c.source.currentStock+c.dest.currentStock))>1e-9||Math.abs((afterSource+afterDest)*existing.unitCost-beforeValue)>1e-7)return reject(409,'Quantity or value precision is unsupported');
-        const out=await recordLocationMovement(tx,c.source,{locationId:existing.sourceLocationId,before:c.sourceBefore,after:c.sourceBefore-existing.quantity,type:'out',actorId:session.userId,reason:'Inter-plant transfer '+existing.transferNumber,referenceType:'interplant_transfer',referenceId:id,notes:existing.equivalenceReason});
-        const into=await recordLocationMovement(tx,c.dest,{locationId:existing.destinationLocationId,before:c.destBefore,after:c.destBefore+existing.quantity,type:'in',actorId:session.userId,reason:'Inter-plant transfer '+existing.transferNumber,referenceType:'interplant_transfer',referenceId:id,notes:existing.equivalenceReason,allowNew:true});
-        movements={sourceMovementId:out.id,destinationMovementId:into.id};
-        await tx.inventoryInterplantTransfer.update({where:{id},data:movements});
-      }
+    if(c&&action==='dispatch'){
+      const after=c.sourceBefore-existing.quantity;
+      if(c.sourceBefore-after!==existing.quantity)return reject(409,'Dispatch quantity precision is unsupported');
+      const out=await recordLocationMovement(tx,c.source,{locationId:existing.sourceLocationId,before:c.sourceBefore,after,type:'out',actorId:session.userId,reason:'Inter-plant dispatch '+existing.transferNumber,referenceType:'interplant_transfer',referenceId:id,notes:existing.equivalenceReason,ignoreInterplantId:id});
+      movements={sourceMovementId:out.id};
+    }else if(c&&action==='receive'){
+      const after=c.destBefore+existing.quantity;
+      if(after-c.destBefore!==existing.quantity)return reject(409,'Receipt quantity precision is unsupported');
+      const into=await recordLocationMovement(tx,c.dest,{locationId:existing.destinationLocationId,before:c.destBefore,after,type:'in',actorId:session.userId,reason:'Inter-plant receipt '+existing.transferNumber,referenceType:'interplant_transfer',referenceId:id,notes:existing.equivalenceReason,allowNew:true});
+      movements={destinationMovementId:into.id};
+    }else if(c&&action==='cancel'&&dispatched){
+      const after=c.sourceBefore+existing.quantity;
+      if(after-c.sourceBefore!==existing.quantity)return reject(409,'Return quantity precision is unsupported');
+      const returned=await recordLocationMovement(tx,c.source,{locationId:existing.sourceLocationId,before:c.sourceBefore,after,type:'in',actorId:session.userId,reason:'Inter-plant shipment physically returned '+existing.transferNumber,referenceType:'interplant_transfer_return',referenceId:id,notes:String(body.reason).trim()});
+      movements={returnMovementId:returned.id};
     }
-    for(const plantId of [existing.sourcePlantId,existing.destinationPlantId])await tx.auditLog.create({data:{plantId,userId:session.userId,action:String(action),entityType:'inventory_interplant_transfer',entityId:id,oldValues:JSON.stringify({status:expected}),newValues:JSON.stringify({status,quantity:existing.quantity,unit:existing.unit,transferValue:existing.transferValue,...movements})}});
+    if(Object.keys(movements).length)await tx.inventoryInterplantTransfer.update({where:{id},data:movements});
+    for(const plantId of [existing.sourcePlantId,existing.destinationPlantId])await tx.auditLog.create({data:{plantId,userId:session.userId,action:String(action),entityType:'inventory_interplant_transfer',entityId:id,oldValues:JSON.stringify({status:expected,inTransitQuantity:dispatched?existing.quantity:0}),newValues:JSON.stringify({status,quantity:existing.quantity,unit:existing.unit,transferValue:existing.transferValue,inTransitQuantity:status==='in_transit'?existing.quantity:0,inTransitValue:status==='in_transit'?existing.transferValue:0,...movements})}});
     return tx.inventoryInterplantTransfer.findUniqueOrThrow({where:{id}});
   },{isolationLevel:'Serializable'});
 }

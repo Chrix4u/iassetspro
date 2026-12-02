@@ -41,7 +41,7 @@ export async function POST(request:NextRequest){
       const item=await tx.inventoryItem.findUnique({where:{id:input.itemId}});
       if(!item)return reject(404,'Inventory item not found');
       if(!(await canWriteInventoryPlant(scope,session,item.plantId)))return reject(403,'Plant write access required');
-      if(await tx.inventoryInterplantTransfer.findFirst({where:{status:'approved',OR:[{sourceItemId:item.id},{destinationItemId:item.id}]},select:{id:true}}))return reject(409,'Complete or cancel the approved inter-plant transfer first');
+      if(await tx.inventoryInterplantTransfer.findFirst({where:{status:{in:['approved','in_transit']},OR:[{sourceItemId:item.id},{destinationItemId:item.id}]},select:{id:true}}))return reject(409,'Complete or cancel the approved inter-plant transfer first');
       if(allocationMode==='allocated')await validateAllocatedTransfer(tx,item,input);else await validateRelocation(tx,item,input);
       if(await tx.inventoryTransfer.findFirst({where:{itemId:item.id,status:{in:['pending','in_transit']}}}))return reject(409,'An open transfer already exists for this item');
       const prefix='IT-'+new Date().toISOString().slice(0,7).replace('-','');

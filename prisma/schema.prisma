@@ -5837,10 +5837,30 @@ model InventoryInterplantTransfer {
   destinationMovementId   String?   @unique
   createdAt               DateTime  @default(now())
   updatedAt               DateTime  @updatedAt
+  dispatchedAt            DateTime?
+  dispatchedById          String?
+  returnMovementId        String?   @unique
 
   @@index([sourcePlantId, createdAt])
   @@index([destinationPlantId, createdAt])
   @@index([sourceItemId, status])
   @@index([destinationItemId, status])
   @@map("inventory_interplant_transfers")
+}
+
+model InventoryAllocationRetirement {
+  id           String   @id @default(cuid())
+  itemId       String
+  itemCode     String
+  locationId   String
+  plantId      String
+  unit         String
+  allocationId Int
+  actorId      String
+  reason       String
+  createdAt    DateTime @default(now())
+
+  @@index([itemId, createdAt])
+  @@index([locationId, createdAt])
+  @@map("inventory_allocation_retirements")
 }

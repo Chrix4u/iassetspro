@@ -31,8 +31,8 @@ export async function GET(request:NextRequest){
         CASE WHEN i."currentStock">=0 AND i."currentStock"<'Infinity'::double precision THEN i."currentStock" ELSE NULL END AS "availableQty",
         i."unitOfMeasure",a.bucket_count::int AS "allocationCount",
         CASE
-          WHEN a.bucket_count<1 OR a.primary_count<>1 OR a.valid_count<>a.bucket_count OR NOT(abs(a.total_qty-i."currentStock")<=1e-9) THEN 'allocation_mismatch'
           WHEN NOT (i."currentStock">=0 AND i."currentStock"<'Infinity'::double precision) THEN 'invalid_quantity'
+          WHEN a.bucket_count<1 OR a.primary_count<>1 OR a.valid_count<>a.bucket_count OR NOT(abs(a.total_qty-i."currentStock")<=1e-9) THEN 'allocation_mismatch'
           WHEN i."locationId" IS NULL THEN 'missing_location'
           WHEN l.id IS NULL OR l."plantId" IS NULL THEN 'unconfirmed_location'
           WHEN l."plantId"<>i."plantId" THEN 'foreign_location'
@@ -44,7 +44,7 @@ export async function GET(request:NextRequest){
       LEFT JOIN "inventory_locations" l ON l.id=i."locationId"
       CROSS JOIN LATERAL (
         SELECT count(*) AS bucket_count,count(*) FILTER (WHERE x."locationId" IS NOT DISTINCT FROM i."locationId") AS primary_count,
-          count(*) FILTER (WHERE x."plantId"=i."plantId" AND x."unitOfMeasure"=i."unitOfMeasure" AND x."isActive"=i."isActive" AND x."availableQty">=0 AND x."availableQty"<'Infinity'::float8 AND (x."locationId" IS NULL OR (al."plantId"=i."plantId" AND al."isActive"))) AS valid_count,
+          count(*) FILTER (WHERE x."plantId"=i."plantId" AND x."unitOfMeasure"=i."unitOfMeasure" AND x."isActive"=i."isActive" AND x."availableQty">=0 AND x."availableQty"<'Infinity'::float8 AND (x."locationId" IS NOT DISTINCT FROM i."locationId" OR (al."plantId"=i."plantId" AND al."isActive"))) AS valid_count,
           sum(x."availableQty") AS total_qty FROM "inventory_stock_allocations" x LEFT JOIN "inventory_locations" al ON al.id=x."locationId" WHERE x."itemId"=i.id
       ) a WHERE TRUE ${scoped} ${searched}
     )`;

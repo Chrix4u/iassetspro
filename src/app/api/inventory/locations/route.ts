@@ -29,7 +29,9 @@ export async function GET(request:NextRequest){
       db.inventoryLocation.count({where:{AND:[scoped,{isActive:true}]}}),
       db.inventoryLocation.count({where:{AND:[scoped,{plantId:null}]}}),
     ]);
-    return NextResponse.json({success:true,data,kpis:{total,active,inactive:total-active,unassigned}});
+    const allocationCounts=data.length?await db.inventoryStockAllocation.groupBy({by:['locationId'],where:{locationId:{in:data.map(l=>l.id)},...(scope.isSystemWide?{}:{plantId:{in:authorizedIds}})},_count:{_all:true}}):[];
+    const counts=new Map(allocationCounts.map(a=>[a.locationId,a._count._all]));
+    return NextResponse.json({success:true,data:data.map(l=>({...l,allocationCount:counts.get(l.id)||0})),kpis:{total,active,inactive:total-active,unassigned}});
   }catch(error){return failure(error);}
 }
 export async function POST(request:NextRequest){

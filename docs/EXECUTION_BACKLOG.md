@@ -316,3 +316,11 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [ ] Combined CI and deploy; integrated browser/storekeeper UAT; finance-approved cost-difference method, general ledger integration (if required), separate dispatch/in-transit stock, cross-plant permission review, and physical reconciliation. Do not claim those are implemented.
 
 - [x] Add isolated integrated API/database acceptance for same-cost cross-plant posting, explicit scope rejection, unequal-cost refusal, approved hold, receipt confirmation, replay, cancellation and both audit records. Full CI still required.
+
+### Empty allocation retirement and readiness accuracy — 2026-12-02
+- [x] Combined #792 live (main CI 46839517129, deploy 46841541183), 37 items, no allocation or quantity mismatches. Correct primary ownership readiness classification; count all storage allocations in location list, not just primary associations. Add explicit empty secondary allocation retirement with immutable command, atomic journal and audit, serializable transaction, and guards against outstanding general/repair/quality/transfer/count custody. Protect location deactivation against open interplant and quality custody; add ledger action and isolated regression. No production stock mutation.
+- [ ] CI and deployment, real physical acceptance, finance policy and OEM evidence remain outstanding.
+
+### Explicit inter-plant dispatch and transit custody — 2026-12-02
+- [x] #794 quality, unit, migration and build gates passed; browser acceptance running at start. Add confirmed physical dispatch (source debit), durable in-transit stock/value, receipt (destination credit), return cancellation (source credit), deferred matching movement validation, conservative custody holds and scoped shipment/value overview. Extend empty allocation retirement/location deactivation/same-plant overlap guards to transit. Previous completed records unchanged, approved records require physical dispatch confirmation. Integrated UAT verifies debit, no premature receipt, replay and returned shipment; CI pending.
+- [ ] Full CI and deployment; actual physical shipment acceptance, partial receipt/discrepancy disposition, approved unequal-cost/cross-currency/general ledger policy remain separate. No inferred production dispatch or stock changes.

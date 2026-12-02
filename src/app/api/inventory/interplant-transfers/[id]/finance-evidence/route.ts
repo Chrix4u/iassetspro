@@ -20,7 +20,7 @@ export async function GET(request:NextRequest,{params}:{params:Promise<{id:strin
    const events=await tx.inventoryTransitEvent.findMany({where:{transferId:id},orderBy:{sequence:'asc'}});
    const movements=await tx.stockMovement.findMany({where:{OR:[{id:t.sourceMovementId??'__NO_DISPATCH__'},{referenceType:'interplant_settlement',referenceId:{in:events.map(e=>e.id)}}]},select:{id:true,itemId:true,type:true,quantity:true,referenceType:true,referenceId:true,allocationPlantId:true,allocationLocationId:true,allocationUnit:true,allocationBefore:true,allocationAfter:true,performedById:true,createdAt:true}});
    const losses=await tx.inventoryTransitLossRequest.findMany({where:{transferId:id,status:'approved'},orderBy:{decidedAt:'asc'}});
-   const rows=[];
+   const rows: Array<{eventId:string;action:string;recordedAt:Date;quantity:number;movementId:string|null;financeReference:string|null} & ReturnType<typeof transferEvidenceLeg>>=[];
    if(t.dispatchedAt){
     const m=movements.find(m=>m.id===t.sourceMovementId);
     if(!m||m.quantity!==t.quantity||m.type!=='out'||m.itemId!==t.sourceItemId)return reject(409,'Dispatch evidence is incomplete');

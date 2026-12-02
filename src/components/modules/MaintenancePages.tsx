@@ -735,11 +735,11 @@ export function CreateMRForm({
         </div>
       ) : (
         <div className="space-y-2">
-          <Label>Asset / Item Name *</Label>
+          <Label>Unregistered machine / asset name *</Label>
           <Input
             value={manualAssetName}
             onChange={e => setManualAssetName(e.target.value)}
-            placeholder="Enter asset, machine, component, facility, or item name"
+            placeholder="Enter the machine or asset name (not a part)"
             required
           />
         </div>
@@ -1634,7 +1634,7 @@ export function MRDetailPage({ id, onUpdate, autoOpenConvert, onDelete }: { id: 
                     <SelectTrigger className="min-h-[44px]"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="breakdown">Breakdown</SelectItem>
-                      <SelectItem value="preventive">Preventive</SelectItem>
+                      
                       <SelectItem value="corrective">Corrective</SelectItem>
                       <SelectItem value="other">Other</SelectItem>
                     </SelectContent>
@@ -1909,7 +1909,7 @@ export function MRDetailPage({ id, onUpdate, autoOpenConvert, onDelete }: { id: 
                 <SelectTrigger className="h-12 rounded-xl"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="breakdown">Breakdown</SelectItem>
-                  <SelectItem value="preventive">Preventive</SelectItem>
+                  
                   <SelectItem value="corrective">Corrective</SelectItem>
                   <SelectItem value="other">Other</SelectItem>
                 </SelectContent>
@@ -2821,7 +2821,7 @@ export function CreateWOForm({
   }, []);
 
   // ── Helpers ──
-  const updateField = (field: string, value: any) => setForm(f => ({ ...f, [field]: value }));
+  const updateField = (field: string, value: any) => setForm(f => ({ ...f, [field]: value,...(field==='type'&&value!==f.type?{componentIds:[]}: {}) }));
 
   const handleEstHoursChange = (val: string) => {
     let displayVal = val;
@@ -2871,6 +2871,8 @@ export function CreateWOForm({
 
   const handleSubmit = async (e?: React.FormEvent) => {
     e?.preventDefault();
+    if(assetsEnabled&&['breakdown','corrective','emergency','preventive'].includes(form.type)&&!form.assetId){toast.error('Select the registered machine / asset');return;}
+    if(form.type==='preventive'&&(form.componentIds.length!==1||!availableComponents.some(c=>c.id===form.componentIds[0]&&c.componentType==='part'))){toast.error('Select one registered part for preventive work');return;}
     if (form.assignType === 'technician' && form.selectedWorkerIds.length > 0 && !form.responsibleSupervisorId) {
       toast.error('Select the responsible supervisor who will verify this work order');
       return;
@@ -2991,19 +2993,19 @@ export function CreateWOForm({
             {/* Mobile: Component selector */}
             {assetsEnabled && form.assetId && (
               <div className="space-y-1">
-                <Label className="text-[10px]">Components / Parts</Label>
+                <Label className="text-[10px]">{form.type==='preventive'?'PM Part *':'Diagnostic component links (optional)'}</Label>
                 {componentsLoading ? (
                   <p className="text-xs text-muted-foreground py-1">Loading...</p>
                 ) : availableComponents.length === 0 ? (
                   <p className="text-xs text-muted-foreground py-1">No components registered</p>
                 ) : (
                   <div className="max-h-28 overflow-y-auto rounded-md border p-1.5 space-y-1">
-                    {availableComponents.map((comp) => (
+                    {availableComponents.filter(comp=>form.type!=='preventive'||comp.componentType==='part').map((comp) => (
                       <label key={comp.id} className="flex items-center gap-1.5 py-0.5 px-1 rounded hover:bg-muted/50 cursor-pointer text-xs">
                         <Checkbox
                           checked={form.componentIds.includes(comp.id)}
                           onCheckedChange={(checked) => {
-                            if (checked) updateField('componentIds', [...form.componentIds, comp.id]);
+                            if (checked) updateField('componentIds', form.type==='preventive'?[comp.id]:[...form.componentIds, comp.id]);
                             else updateField('componentIds', form.componentIds.filter((id: string) => id !== comp.id));
                           }}
                           className="h-3.5 w-3.5"
@@ -3118,7 +3120,8 @@ export function CreateWOForm({
         {/* Component/Part Selection */}
         {assetsEnabled && form.assetId && (
           <div className="space-y-2 mt-2">
-            <Label className="text-xs">Components / Parts (optional)</Label>
+            <Label className="text-xs">{form.type==='preventive'?'PM Part *':'Diagnostic component links (optional)'}</Label>
+            <p className="text-xs text-muted-foreground">{form.type==='preventive'?'Choose exactly one coded part.':'Repair targets the asset. Links only identify affected components for diagnosis and replacement.'}</p>
             {componentsLoading ? (
               <div className="flex items-center gap-2 py-2 text-sm text-muted-foreground">
                 <div className="h-4 w-4 border-2 border-muted-foreground/30 border-t-muted-foreground rounded-full animate-spin" />
@@ -3128,7 +3131,7 @@ export function CreateWOForm({
               <p className="text-xs text-muted-foreground py-1">No components registered for this asset</p>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-36 overflow-y-auto rounded-md border p-2">
-                {availableComponents.map((comp) => (
+                {availableComponents.filter(comp=>form.type!=='preventive'||comp.componentType==='part').map((comp) => (
                   <label
                     key={comp.id}
                     className="flex items-center gap-2 py-1 px-2 rounded-md hover:bg-muted/50 cursor-pointer text-sm"
@@ -3137,7 +3140,7 @@ export function CreateWOForm({
                       checked={form.componentIds.includes(comp.id)}
                       onCheckedChange={(checked) => {
                         if (checked) {
-                          updateField('componentIds', [...form.componentIds, comp.id]);
+                          updateField('componentIds', form.type==='preventive'?[comp.id]:[...form.componentIds, comp.id]);
                         } else {
                           updateField('componentIds', form.componentIds.filter((id: string) => id !== comp.id));
                         }

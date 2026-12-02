@@ -186,6 +186,7 @@ export function PmAssignmentFormDialog({ open, onOpenChange, onSaved, editTarget
       toast.error('Select an asset');
       return;
     }
+    if(!componentId||(editTarget&&editTarget.component?.componentType!=='part')){toast.error('Select a registered part. Legacy non-part schedules must be reviewed, retired and recreated for the correct part.');return;}
     if (!targetConfirmed) {
       toast.error('Select a PM target and confirm it');
       return;
@@ -202,6 +203,7 @@ export function PmAssignmentFormDialog({ open, onOpenChange, onSaved, editTarget
       toast.error('Select an asset');
       return;
     }
+    if(!componentId||(editTarget&&editTarget.component?.componentType!=='part')){toast.error('A registered part is required. Review the legacy target before recreating its tasks.');return;}
     if (!targetConfirmed) {
       toast.error('Select a PM target and confirm it');
       return;
@@ -311,11 +313,11 @@ export function PmAssignmentFormDialog({ open, onOpenChange, onSaved, editTarget
         </div>
 
         <div>
-          <Label className="mb-1.5 block text-xs font-semibold">PM Target</Label>
+          <Label className="mb-1.5 block text-xs font-semibold">PM Part *</Label>
           {editTarget ? (
             <div className="rounded-lg border bg-muted/20 px-3 py-2">
               <p className="text-sm font-semibold">{editTarget.targetName}</p>
-              <p className="text-xs text-muted-foreground">{editTarget.component ? `${editTarget.component.componentCode || ''} · ${editTarget.asset.name}` : `${editTarget.asset.name} · Whole machine`}</p>
+              <p className="text-xs text-muted-foreground">{editTarget.component ? `${editTarget.component.componentCode || ''} · ${editTarget.asset.name}` : `${editTarget.asset.name} · Legacy machine-level target — review required`}</p>
             </div>
           ) : (
             <PmTargetTreePicker

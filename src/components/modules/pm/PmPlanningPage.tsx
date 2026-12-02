@@ -97,7 +97,7 @@ export function PmPlanningPage({ view = 'overview' }: { view?: 'overview' | 'pla
         <div>
           <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Preventive Maintenance</p>
           <h1 className="text-2xl font-bold tracking-tight">PM Schedules</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Manage the maintenance assignments and due cycles for every machine and part. Detailed inspections, Action Lists and planning reports now have their own pages.</p>
+          <p className="mt-1 text-sm text-muted-foreground">Manage part-level preventive maintenance assignments and due cycles. Assets provide machine and location context only. Detailed inspections, Action Lists and planning reports now have their own pages.</p>
           {automationStatus && <div className="mt-2 flex items-center gap-2 text-xs"><span className="text-muted-foreground">PM Automation</span><Badge variant="outline">{automationStatus.health === 'healthy' ? 'Healthy' : automationStatus.health || 'Unknown'}</Badge></div>}
         </div>
         {canCreate && <Button size="sm" onClick={() => { setEditTarget(null); setTriggerTarget(null); setAssignmentOpen(true); }}><Plus className="mr-1.5 h-4 w-4"/>Add PM Schedule</Button>}
@@ -108,7 +108,7 @@ export function PmPlanningPage({ view = 'overview' }: { view?: 'overview' | 'pla
         <Stat label="Due Soon" value={dueSoonTargets} icon={Clock}/>
         <Stat label="Overdue" value={overdueTargets} icon={AlertTriangle}/>
       </div>
-      <p className="text-sm text-muted-foreground">Use the filters below to find schedules by machine, part or task. Open <strong>Inspection Readings</strong> to review measurements, or <strong>Machine Planning</strong> to create grouped work bundles.</p>
+      <p className="text-sm text-muted-foreground">Use the filters below to find schedules by machine, part or task. Open <strong>Inspection Readings</strong> to review measurements, or <strong>Machine Planning</strong> to group tasks for the same part.</p>
       <PmAssignmentTargetList groups={groups} loading={loading} canEdit={canEdit} canDelete={canDelete} onView={setViewTarget} onEdit={(group) => { setTriggerTarget(null); setEditTarget(group); }} onConfigureTriggers={(group) => { setEditTarget(null); setTriggerTarget(group); }} onDelete={setDeleteTarget}/>
     </>}
     {view === 'planning' && <>

@@ -5,6 +5,7 @@
 
 import { createLogger } from '@/lib/logger';
 import { db } from '@/lib/db';
+import type { Prisma } from '@prisma/client';
 
 const logger = createLogger('mobileInspection');
 
@@ -564,7 +565,7 @@ export class InspectionService {
           where: {
             templateId: template.id,
             status: 'completed',
-            findingsJson: { path: '$[*].severity', equals: 'critical' },
+            findingsJson: { array_contains: [{ severity: 'critical' }] },
           },
         });
         criticalFindings += recentFindings;
@@ -610,7 +611,7 @@ export class InspectionService {
     category?: string;
     frequency?: string;
     estimatedMinutes?: number;
-    sections: Array<{ title: string; items: Array<Record<string, unknown>> }>;
+    sections: Array<{ title: string; items: Prisma.InputJsonObject[] }>;
     passThreshold?: number;
     createdById: string;
   }): Promise<unknown> {
@@ -622,7 +623,7 @@ export class InspectionService {
           category: data.category,
           frequency: data.frequency,
           estimatedMinutes: data.estimatedMinutes,
-          sectionsJson: data.sections as unknown as Record<string, unknown>[],
+          sectionsJson: data.sections,
           passThreshold: data.passThreshold ?? 0.8,
           createdById: data.createdById,
         },

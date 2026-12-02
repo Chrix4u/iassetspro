@@ -5799,3 +5799,48 @@ model SiteScanAlignment {
   @@index([assetId, isApproved])
   @@map("site_scan_alignments")
 }
+
+
+// Separate plant-owned item identities; historical source/destination snapshots
+// are retained even when master data names change. No inferred SKU mapping.
+model InventoryInterplantTransfer {
+  id                      String    @id @default(cuid())
+  transferNumber          String    @unique
+  sourceItemId            String
+  destinationItemId       String
+  sourcePlantId           String
+  destinationPlantId      String
+  sourceLocationId        String
+  destinationLocationId   String
+  sourceItemCode          String
+  destinationItemCode     String
+  sourceItemName          String
+  destinationItemName     String
+  sourcePlantName         String
+  destinationPlantName    String
+  sourceLocationName      String
+  destinationLocationName String
+  unit                    String
+  quantity                Float
+  unitCost                Float
+  transferValue           Float
+  equivalenceReason       String
+  status                  String    @default("pending")
+  requestedById           String
+  approvedById            String?
+  receivedById            String?
+  cancelledById           String?
+  approvedAt              DateTime?
+  receivedAt              DateTime?
+  cancelledAt             DateTime?
+  cancellationReason      String?
+  sourceMovementId        String?   @unique
+  destinationMovementId   String?   @unique
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+  @@index([sourcePlantId, createdAt])
+  @@index([destinationPlantId, createdAt])
+  @@index([sourceItemId, status])
+  @@index([destinationItemId, status])
+  @@map("inventory_interplant_transfers")
+}

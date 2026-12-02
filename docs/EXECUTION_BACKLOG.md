@@ -309,3 +309,8 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [ ] CI and physical acceptance; validate alternate UI entry points and interplant quantity/valuation conservation. See docs/inventory-repair-procurement-location.md.
 
 - [x] #788 main CI 46830049799 and deployment 46831674413 passed. #789 CI 46830772982 reached database migration and failed SQL delimiter (42601) in replacement journal function; all builds/unit passed. Correct delimiter on combined #791 branch, add early isolated migration and trigger smoke gate before builds; production unchanged by failed candidate.
+
+### Inter-plant equal-cost transfer workflow — 2026-12-02
+- [x] #791 migration preflight succeeded (46833113068), one outdated gate contract failed while 3827 unit tests passed. Fixed assertion in 08b5a340; retest pending.
+- [x] Add explicit inter-plant transfer request, equivalence evidence, equal-cost/unit/category validation, dual plant write authority, approval hold, physical receipt/cancel confirmation, atomic paired stock movements and two plant audit records; UI panel and unit policy tests. No historical stock mutation or invented part mapping. See docs/inventory-interplant-transfer.md.
+- [ ] Combined CI and deploy; integrated browser/storekeeper UAT; finance-approved cost-difference method, general ledger integration (if required), separate dispatch/in-transit stock, cross-plant permission review, and physical reconciliation. Do not claim those are implemented.

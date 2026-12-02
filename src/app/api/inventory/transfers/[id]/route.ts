@@ -22,6 +22,7 @@ export async function PUT(request:NextRequest,{params}:{params:Promise<{id:strin
       if(!(await canWriteInventoryPlant(scope,session,item.plantId)))return reject(403,'Plant write access required');
       const allowed=action==='approve'?existing.status==='pending':action==='complete'?existing.status==='in_transit':['pending','in_transit'].includes(existing.status);
       if(!allowed)return reject(409,'Transfer is not in the required status');
+      if(action==='approve'&&await tx.inventoryInterplantTransfer.findFirst({where:{status:'approved',OR:[{sourceItemId:item.id},{destinationItemId:item.id}]},select:{id:true}}))return reject(409,'Complete or cancel the approved inter-plant transfer first');
       const status=action==='approve'?'in_transit':action==='complete'?'completed':'cancelled';
       if(existing.allocationMode==='allocated'&&action==='cancel'&&existing.status==='in_transit'&&body.confirmReturned!==true)return reject(400,'Confirm that all stock remains at or has returned to the source');
       if(action!=='cancel'){

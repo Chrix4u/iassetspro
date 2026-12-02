@@ -1324,6 +1324,52 @@ export function InventoryRequestsPage() {
     </div>
   );
 }
+function InterplantTransfersPanel({items,locations}:{items:any[];locations:any[]}){
+  const {hasPermission,isAdmin}=useAuthStore();
+  const [rows,setRows]=useState<any[]>([]),[error,setError]=useState(''),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false);
+  const [page,setPage]=useState(1),[total,setTotal]=useState(0);
+  const [open,setOpen]=useState(false);
+  const blank={sourceItemId:'',destinationItemId:'',sourceLocationId:'',destinationLocationId:'',quantity:'',equivalenceReason:''};
+  const [form,setForm]=useState(blank),[equivalent,setEquivalent]=useState(false);
+  const [cancel,setCancel]=useState<any>(null),[reason,setReason]=useState('');
+  const load=useCallback(async()=>{
+    setLoading(true);setError('');
+    try{const r=await api.get<any>('/api/inventory/interplant-transfers?page='+page);if(r.success){setRows(r.data||[]);setTotal(r.total||0);}else{setRows([]);setTotal(0);setError(r.error||'Could not load inter-plant transfers');}}
+    catch{setRows([]);setError('Could not load inter-plant transfers');}finally{setLoading(false);}
+  },[page]);
+  useEffect(()=>{load();},[load]);
+  const source=items.find(i=>i.id===form.sourceItemId),dest=items.find(i=>i.id===form.destinationItemId);
+  const submit=async()=>{
+    if(!source||!dest||!form.sourceLocationId||!form.destinationLocationId||!equivalent||form.equivalenceReason.trim().length<10||!Number.isFinite(Number(form.quantity))||Number(form.quantity)<=0){toast.error('Complete all fields and confirm equivalent material');return;}
+    setBusy(true);
+    try{const r=await api.post('/api/inventory/interplant-transfers',{...form,quantity:Number(form.quantity),confirmEquivalent:true});if(r.success){toast.success('Inter-plant transfer requested');setOpen(false);setForm(blank);setEquivalent(false);await load();}else toast.error(r.error||'Could not request transfer');}catch{toast.error('Could not request transfer');}finally{setBusy(false);}
+  };
+  const act=async(row:any,action:'approve'|'receive'|'cancel')=>{
+    if(action==='approve'&&!await showConfirm({title:'Approve inter-plant transfer',description:'Confirm both item records represent the same physical material at the same unit cost. Both items are held against competing stock changes until receipt or cancellation.',confirmLabel:'Approve transfer'}))return;
+    if(action==='receive'&&!await showConfirm({title:'Confirm full physical receipt',description:'Confirm the entire requested quantity arrived at the destination warehouse. Source debit and destination credit are posted together.',confirmLabel:'Confirm receipt'}))return;
+    if(action==='cancel'&&reason.trim().length<5){toast.error('Enter cancellation reason');return;}
+    if(action==='cancel'&&row.status==='approved'&&!await showConfirm({title:'Confirm source custody',description:'Confirm the stock remains at or has returned to the source warehouse.',confirmLabel:'Confirm cancellation'}))return;
+    setBusy(true);
+    try{const r=await api.put('/api/inventory/interplant-transfers/'+row.id,{action,...(action==='approve'?{confirmEquivalent:true}:action==='receive'?{confirmReceived:true}:{reason,confirmReturned:true})});if(r.success){toast.success('Transfer updated');setCancel(null);await load();}else toast.error(r.error||'Could not update transfer');}catch{toast.error('Could not update transfer');}finally{setBusy(false);}
+  };
+  const option=(i:any)=>({value:i.id,label:(i.plant?.name||i.plantId)+' — '+i.itemCode+' · '+i.name});
+  return <Card className="border-border shadow-sm"><CardContent className="space-y-4 p-4 sm:p-6">
+    <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-lg font-semibold">Inter-plant transfers</h2><p className="text-sm text-muted-foreground">Move equivalent stock between separate plant-owned records. Select All Plants; write authority at both plants is required.</p></div>{!error&&(hasPermission('inventory_transfers.create')||isAdmin())&&<Button onClick={()=>{setForm(blank);setEquivalent(false);setOpen(true);}}>New inter-plant transfer</Button>}</div>
+    {error?<p role="alert" className="text-sm text-destructive">{error} <Button variant="link" onClick={load}>Retry</Button></p>:loading?<p className="text-sm text-muted-foreground">Loading transfers…</p>:<><div className="overflow-auto"><Table><TableHeader><TableRow><TableHead>Transfer</TableHead><TableHead>Source</TableHead><TableHead>Destination</TableHead><TableHead>Quantity</TableHead><TableHead>Book value</TableHead><TableHead>Status</TableHead><TableHead>Actions</TableHead></TableRow></TableHeader><TableBody>{rows.length===0?<TableRow><TableCell colSpan={7}>No inter-plant transfers.</TableCell></TableRow>:rows.map(r=><TableRow key={r.id}><TableCell className="font-mono text-xs">{r.transferNumber}</TableCell><TableCell>{r.sourcePlantName}<div className="text-xs text-muted-foreground">{r.sourceItemCode} · {r.sourceLocationName}</div></TableCell><TableCell>{r.destinationPlantName}<div className="text-xs text-muted-foreground">{r.destinationItemCode} · {r.destinationLocationName}</div></TableCell><TableCell>{r.quantity} {r.unit}</TableCell><TableCell>{formatCurrency(r.transferValue)}</TableCell><TableCell><Badge variant="outline">{r.status}</Badge></TableCell><TableCell className="whitespace-nowrap">{r.status==='pending'&&(hasPermission('inventory_transfers.approve')||isAdmin())&&<Button disabled={busy} size="sm" variant="outline" onClick={()=>act(r,'approve')}>Approve</Button>}{r.status==='approved'&&(hasPermission('inventory_transfers.update')||isAdmin())&&<Button disabled={busy} size="sm" variant="outline" onClick={()=>act(r,'receive')}>Confirm receipt</Button>}{['pending','approved'].includes(r.status)&&(hasPermission('inventory_transfers.update')||isAdmin())&&<Button disabled={busy} variant="ghost" size="sm" onClick={()=>{setReason('');setCancel(r);}}>Cancel</Button>}</TableCell></TableRow>)}</TableBody></Table></div><div className="flex items-center justify-end gap-2"><Button variant="outline" size="sm" disabled={page<=1} onClick={()=>setPage(p=>p-1)}>Previous</Button><span className="text-sm">{page} / {Math.max(1,Math.ceil(total/25))}</span><Button variant="outline" size="sm" disabled={page*25>=total} onClick={()=>setPage(p=>p+1)}>Next</Button></div></>}
+    <ResponsiveDialog open={open} onOpenChange={setOpen}><div className="space-y-3"><h2 className="text-lg font-semibold">Request inter-plant transfer</h2><p className="text-sm text-muted-foreground">Choose existing matching item records. Equal unit costs and units are required; no automatic SKU mapping.</p>
+      <Label>Source item</Label><SearchableSelect value={form.sourceItemId} onValueChange={v=>setForm({...blank,sourceItemId:v})} options={items.filter(i=>i.isActive!==false&&i.locationId&&i.currentStock>0).map(option)} placeholder="Select source item"/>
+      <Label>Source warehouse</Label><SearchableSelect value={form.sourceLocationId} onValueChange={v=>setForm(p=>({...p,sourceLocationId:v}))} options={(source?.stockAllocations||[]).filter((b:any)=>b.locationId&&b.availableQty>0&&locations.some(l=>l.id===b.locationId&&l.isActive)).map((b:any)=>({value:b.locationId,label:(locations.find(l=>l.id===b.locationId)?.name||b.locationId)+' — '+b.availableQty+' available'}))} placeholder="Select source warehouse"/>
+      <Label>Destination item</Label><SearchableSelect value={form.destinationItemId} onValueChange={v=>setForm(p=>({...p,destinationItemId:v,destinationLocationId:''}))} options={items.filter(i=>source&&i.plantId!==source.plantId&&i.isActive!==false&&i.locationId&&i.unitOfMeasure===source.unitOfMeasure&&i.category===source.category&&i.unitCost!==null&&i.unitCost===source.unitCost).map(option)} placeholder="Select equivalent destination item"/>
+      <Label>Destination warehouse</Label><SearchableSelect value={form.destinationLocationId} onValueChange={v=>setForm(p=>({...p,destinationLocationId:v}))} options={locations.filter(l=>dest&&l.plantId===dest.plantId&&l.isActive).map(l=>({value:l.id,label:l.name}))} placeholder="Select destination warehouse"/>
+      <Label>Transfer quantity</Label><Input type="number" min="0" step="any" value={form.quantity} onChange={e=>setForm(p=>({...p,quantity:e.target.value}))}/>
+      <Label>Evidence of physical item equivalence</Label><Textarea value={form.equivalenceReason} onChange={e=>setForm(p=>({...p,equivalenceReason:e.target.value}))} placeholder="Manufacturer part number, specification, engineer verification…"/>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={equivalent} onChange={e=>setEquivalent(e.target.checked)}/> I confirm the item records represent equivalent physical stock.</label>
+      <div className="flex justify-end gap-2"><Button variant="outline" onClick={()=>setOpen(false)}>Cancel</Button><Button disabled={busy} onClick={submit}>Submit request</Button></div>
+    </div></ResponsiveDialog>
+    <ResponsiveDialog open={!!cancel} onOpenChange={v=>{if(!v)setCancel(null);}}><div className="space-y-3"><h2 className="text-lg font-semibold">Cancel transfer</h2><Label>Reason</Label><Textarea value={reason} onChange={e=>setReason(e.target.value)}/><Button disabled={busy||reason.trim().length<5} onClick={()=>cancel&&act(cancel,'cancel')}>Confirm cancellation</Button></div></ResponsiveDialog>
+  </CardContent></Card>;
+}
+
 export function InventoryTransfersPage() {
   const { hasPermission, isAdmin } = useAuthStore();
   const [search, setSearch] = useState('');
@@ -1405,7 +1451,7 @@ export function InventoryTransfersPage() {
         <div><h1 className="text-2xl font-bold tracking-tight">Inventory Transfers</h1><p className="text-muted-foreground mt-1">Transfer part or all of available stock between verified same-plant locations</p></div>
         {(hasPermission('inventory_transfers.create') || isAdmin()) && <Button onClick={() => setCreateOpen(true)} className="bg-emerald-600 hover:bg-emerald-700 text-white"><Plus className="h-4 w-4 mr-2" />New Transfer</Button>}
       </div>
-      <div className="rounded-lg border bg-muted/30 p-3 text-sm">Choose the actual source and quantity. Approval holds stock changes for this item until confirmed receipt or cancellation. Repairs and purchasing continue using the designated primary location. Cross-plant transfers remain disabled.</div>
+      <div className="rounded-lg border bg-muted/30 p-3 text-sm">Choose the actual source and quantity. Approval holds stock changes for this item until confirmed receipt or cancellation. Use the inter-plant panel below for transfers between separate plant-owned records.</div>
       {loadError && <div role="alert" className="text-sm text-destructive">{loadError} <Button variant="link" onClick={fetchTransfers}>Retry</Button></div>}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {kpiCards.map(k => { const I = k.icon; return (
@@ -1483,6 +1529,7 @@ export function InventoryTransfersPage() {
           </div>
         
       </ResponsiveDialog>
+      <InterplantTransfersPanel items={inventoryItems} locations={locations}/>
     </div>
   );
 }

@@ -74,6 +74,18 @@ test('Inter-plant transfer: dual scope, conserved value, approved hold and atomi
   const last=await step('cancel',{quantity:1,operationId:randomUUID(),expectedRevision:4,confirmReturned:true,reason:'CI recovered bearing returned to source'});expect(last.status(),await last.text()).toBe(200);await check(3,9,0);
   expect((await last.json()).data).toMatchObject({status:'completed',receivedQuantity:3,returnedQuantity:1,exceptionQuantity:0,remainingValue:0,custodyRevision:5});
   expect(await db.inventoryTransitEvent.count({where:{transferId:pid}})).toBe(5);
+  const lossShipment=await post({...data,quantity:1});expect(lossShipment.status()).toBe(201);const lid=(await lossShipment.json()).data.id;
+  const lossStep=(action:string,extra:object={})=>request.put(endpoint+'/'+lid,{headers,data:{action,...extra}});
+  expect((await lossStep('approve',{confirmEquivalent:true})).status()).toBe(200);
+  expect((await lossStep('dispatch',{confirmDispatched:true})).status()).toBe(200);
+  expect((await lossStep('report',{quantity:1,operationId:randomUUID(),expectedRevision:0,condition:'missing',reason:'CI verified missing shipment'})).status()).toBe(200);
+  const lossUrl=endpoint+'/'+lid+'/loss-disposition';
+  const proposal=await request.post(lossUrl,{headers,data:{action:'request',quantity:1,expectedRevision:1,evidence:'CI investigated missing shipment'}});
+  expect(proposal.status(),await proposal.text()).toBe(201);
+  const lossRecord=(await proposal.json()).data;expect(lossRecord).toMatchObject({status:'pending',bookValue:25,quantity:1});
+  expect((await request.post(lossUrl,{headers,data:{action:'approve',requestId:lossRecord.id,decisionNotes:'CI invalid own approval',financeReference:'CI-FIN-REF',confirmFinanceApproval:true}})).status()).toBe(403);
+  expect((await db.inventoryInterplantTransfer.findUniqueOrThrow({where:{id:lid}}))).toMatchObject({status:'in_transit',remainingValue:25,writtenOffQuantity:0});
+  await check(2,9,25);
   const history=await request.get(endpoint+'/'+pid,{headers});expect(history.status(),await history.text()).toBe(200);expect((await history.json()).data.events).toHaveLength(5);
  }finally{await db.$disconnect();}
 });

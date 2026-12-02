@@ -5847,8 +5847,10 @@ model InventoryInterplantTransfer {
   exceptionType           String?
   remainingValue          Float     @default(0)
   custodyRevision         Int       @default(0)
+  writtenOffQuantity      Float     @default(0)
 
   transitEvents InventoryTransitEvent[]
+  lossRequests  InventoryTransitLossRequest[]
 
   @@index([sourcePlantId, createdAt])
   @@index([destinationPlantId, createdAt])
@@ -5890,4 +5892,26 @@ model InventoryTransitEvent {
   @@unique([transferId, sequence])
   @@index([transferId, createdAt])
   @@map("inventory_transit_events")
+}
+
+model InventoryTransitLossRequest {
+  id               String   @id @default(cuid())
+  transferId       String
+  expectedRevision Int
+  quantity         Float
+  condition        String
+  bookValue        Float
+  evidence         String
+  requestedById    String
+  requestedAt      DateTime @default(now())
+  status           String   @default("pending")
+  decidedById      String?
+  decidedAt        DateTime?
+  decisionNotes    String?
+  financeReference String?  @unique
+
+  transfer InventoryInterplantTransfer @relation(fields: [transferId], references: [id], onDelete: Restrict)
+
+  @@index([transferId, status])
+  @@map("inventory_transit_loss_requests")
 }

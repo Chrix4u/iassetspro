@@ -1,3 +1,6 @@
+import { locationAvailable,recordLocationMovement } from '@/lib/inventory-location-movement';
+import { RelocationError } from '@/lib/inventory-relocation';
+import { canWriteInventoryPlant } from '@/lib/inventory-plant-ownership';
 import { inventoryAvailableClaim, inventoryMovementLocation } from '@/lib/inventory-available-claim';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
@@ -45,6 +48,7 @@ export async function POST(
     const { id } = await params;
     const body = await request.json();
     const action = typeof body.action === 'string' ? body.action.trim() : '';
+    if(body.locationId!==undefined&&(typeof body.locationId!=='string'||!body.locationId.trim()))return NextResponse.json({success:false,error:'Invalid release location'},{status:400});
     const notes = typeof body.notes === 'string' && body.notes.trim() ? body.notes.trim() : null;
     if (!VALID_ACTIONS.has(action)) {
       return NextResponse.json({ success: false, error: `Invalid disposition action: ${action || '(empty)'}` }, { status: 400 });
@@ -71,6 +75,11 @@ export async function POST(
         throw new Error('VALIDATION:Cannot release stock into an inactive inventory item');
       }
 
+      const locationId=transition.creditStock?(body.locationId||record.stockLocationId||null):null;
+      if(body.locationId!==undefined&&!transition.creditStock)throw new Error('VALIDATION:Select a usable storage location only when crediting inventory');
+      if(locationId&&record.stockLocationUnit&&record.stockLocationUnit!==record.item.unitOfMeasure)throw new Error('CONFLICT:Receiving unit changed; reconcile before crediting inventory');
+      if(locationId&&!(await canWriteInventoryPlant(plantScope,session,record.item.plantId)))throw new Error('FORBIDDEN:Plant write access required');
+      const selectedBefore=locationId?await locationAvailable(tx,record.item,locationId,true):null;
       const dispositionedAt = new Date();
       const custodyClaim = await tx.receivingRecord.updateMany({
         where: { id, custodyStatus: record.custodyStatus },
@@ -80,6 +89,7 @@ export async function POST(
           dispositionedById: session.userId,
           dispositionNotes: notes,
           dispositionedAt,
+          ...(locationId?{stockLocationId:locationId,stockLocationUnit:record.item.unitOfMeasure}:{}),
         },
       });
       if (custodyClaim.count !== 1) throw new Error('CONFLICT:Receiving custody changed concurrently; refresh and retry');
@@ -123,6 +133,9 @@ export async function POST(
       let newStock = previousStock;
       if (transition.creditStock) {
         newStock = previousStock + record.quantityReceived;
+        if(locationId&&selectedBefore!==null){
+          await recordLocationMovement(tx,record.item,{locationId,before:selectedBefore,after:selectedBefore+record.quantityReceived,type:'in',actorId:session.userId,reason:action==='return_from_repair'?`Refurbished receipt released to stock (${record.po.poNumber})`:`Quarantined receipt released to stock (${record.po.poNumber})`,referenceType:'receiving_record',referenceId:id,notes,allowNew:true});
+        }else{
         const stockClaim = await tx.inventoryItem.updateMany(inventoryAvailableClaim(record.item,newStock));
         if (stockClaim.count !== 1) throw new Error('CONFLICT:Inventory stock changed concurrently; refresh and retry');
 
@@ -143,6 +156,7 @@ export async function POST(
             notes,
           },
         });
+        }
       }
 
       await tx.auditLog.create({
@@ -152,7 +166,7 @@ export async function POST(
           entityType: 'receiving_record',
           entityId: id,
           oldValues: JSON.stringify({ custodyStatus: record.custodyStatus, currentStock: previousStock, poStatus: record.po.status }),
-          newValues: JSON.stringify({ custodyStatus: transition.status, resolution: action, stockCredited: transition.creditStock, currentStock: newStock, poStatus, notes }),
+          newValues: JSON.stringify({ custodyStatus: transition.status, resolution: action, stockCredited: transition.creditStock, currentStock: newStock, poStatus, notes,stockLocationId:locationId }),
         },
       });
 
@@ -178,6 +192,7 @@ export async function POST(
       poStatus: result.poStatus,
     });
   } catch (error: unknown) {
+    if(error instanceof RelocationError)return NextResponse.json({success:false,error:error.message},{status:error.status});
     const raw = error instanceof Error ? error.message : 'Failed to disposition receiving record';
     if (raw.startsWith('NOT_FOUND:')) return NextResponse.json({ success: false, error: raw.slice(10) }, { status: 404 });
     if (raw.startsWith('FORBIDDEN:')) return NextResponse.json({ success: false, error: raw.slice(10) }, { status: 403 });

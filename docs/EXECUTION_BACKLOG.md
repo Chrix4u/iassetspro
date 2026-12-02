@@ -303,3 +303,7 @@ This is the public-safe engineering execution ledger. Do not include customer id
 ### Explicit location receipts, issues, counts and general custody — 2026-12-02
 - [x] Add location movement trigger and exact before/after bucket evidence; item aggregate updated atomically with journal. Explicit source/destination for manual receipt/issue; location-specific count submission and stale-safe approval; general requisition reserve/release uses selected original location, issuance no double debit. UI selectors and scoped per-location reservation display. Legacy primary operations retained.
 - [ ] CI/deploy, verify split workflow and physical acceptance. Explicit repair material reservation/return and procurement receiving location selection, interplant item identity/cost accounting, zero bucket cleanup remain separate requirements.
+
+### Repair and procurement location custody — 2026-12-02
+- [x] Explicit storekeeper source on repair reservation; preserve unit and source through issuance/serviceable return/reconciliation, damaged return holds inherit location, accepted spare returns can select actual destination. Purchase receipt and quality release choose same-plant usable storage; quarantine remains outside available stock. Scoped storage-option endpoint and UI dialogs; legacy unassigned workflows retained. No historical inferred custody.
+- [ ] CI and physical acceptance; validate alternate UI entry points and interplant quantity/valuation conservation. See docs/inventory-repair-procurement-location.md.

@@ -1,3 +1,5 @@
+import { locationAvailable,recordLocationMovement } from '@/lib/inventory-location-movement';
+import { RelocationError } from '@/lib/inventory-relocation';
 import { inventoryAvailableClaim, inventoryMovementLocation } from '@/lib/inventory-available-claim';
 import { db } from '@/lib/db';
 import type { Prisma } from '@prisma/client';
@@ -71,6 +73,7 @@ async function createMaterialReturnQualityHold(
       conditionOnReturn: condition,
       damageDescription: notes?.trim() || null,
       refurbishmentNeeded: true,
+      ...(request.stockLocationId?{stockLocationId:request.stockLocationId,stockLocationUnit:request.stockLocationUnit}:{}),
       plantId: request.workOrder.plantId || request.plantId || null,
       requestedById: request.requestedById || actorId,
       status: 'pending',
@@ -111,11 +114,23 @@ async function mutateInventory(
     referenceId: string;
     actorId: string;
     notes?: string | null;
+    locationId?: string | null;
+    locationUnit?: string | null;
   },
 ) {
   const item = await tx.inventoryItem.findUnique({ where: { id: input.itemId } });
   if (!item) throw new MaterialCustodyNotFoundError('Linked inventory item not found');
 
+  if(input.locationId){
+    if(input.locationUnit&&input.locationUnit!==item.unitOfMeasure)throw new MaterialCustodyConflictError('Material custody unit changed; reconcile before continuing');
+    try{
+      const before=await locationAvailable(tx,item,input.locationId,input.delta>0);
+      const after=before+input.delta;
+      if(after<0)throw new MaterialCustodyValidationError('Insufficient available stock at the selected store');
+      const movement=await recordLocationMovement(tx,item,{locationId:input.locationId,before,after,type:input.movementType==='in'?'in':input.movementType==='out'?'out':'adjustment',actorId:input.actorId,reason:input.reason,referenceType:input.referenceType,referenceId:input.referenceId,notes:input.notes||null,allowNew:input.delta>0});
+      return {previousStock:movement.previousStock,newStock:movement.newStock};
+    }catch(error){if(error instanceof RelocationError)throw new MaterialCustodyConflictError(error.message);throw error;}
+  }
   const newStock = item.currentStock + input.delta;
   if (!item.isActive) throw new MaterialCustodyValidationError('Cannot change stock for an inactive item');
   if (!Number.isFinite(item.currentStock) || item.currentStock < 0 || !Number.isFinite(newStock)) throw new MaterialCustodyValidationError('Invalid inventory balance; reconcile before continuing');
@@ -151,6 +166,7 @@ export async function reserveMaterialRequest(
   requestId: string,
   actorId: string,
   approvedQuantity: number,
+  locationId?: string | null,
 ) {
   const qty = positiveQuantity(approvedQuantity, 'Approved quantity');
   const now = new Date();
@@ -166,6 +182,14 @@ export async function reserveMaterialRequest(
       throw new MaterialCustodyValidationError(`Store approval quantity (${qty}) exceeds supervisor-approved quantity (${request.quantityApproved})`);
     }
 
+    let selectedUnit:string|null=null;
+    if(locationId){
+      if(!request.itemId)throw new MaterialCustodyValidationError('Only inventory-linked materials can select a storage location');
+      const item=await tx.inventoryItem.findUnique({where:{id:request.itemId}});
+      if(!item)throw new MaterialCustodyNotFoundError('Inventory item not found');
+      if(item.unitOfMeasure!==request.unit)throw new MaterialCustodyConflictError('Request unit no longer matches inventory');
+      selectedUnit=item.unitOfMeasure;
+    }
     const claim = await tx.repairMaterialRequest.updateMany({
       where: {
         id: requestId,
@@ -180,6 +204,7 @@ export async function reserveMaterialRequest(
         storekeeperApprovedQuantity: qty !== request.quantityApproved ? qty : null,
         quantityApproved: qty,
         stockReserved: Boolean(request.itemId),
+        ...(locationId?{stockLocationId:locationId,stockLocationUnit:selectedUnit}:{}),
       },
     });
     if (claim.count !== 1) throw new MaterialCustodyConflictError('Material reservation was claimed concurrently');
@@ -188,6 +213,7 @@ export async function reserveMaterialRequest(
       await mutateInventory(tx, {
         itemId: request.itemId,
         delta: -qty,
+        locationId,locationUnit:selectedUnit,
         movementType: 'adjustment',
         reason: `Stock reserved for WO ${request.workOrder.woNumber} — ${request.itemName}`,
         referenceType: 'work_order',
@@ -219,6 +245,12 @@ export async function issueMaterialRequest(
     }
     if (qty > request.quantityApproved + EPSILON) {
       throw new MaterialCustodyValidationError(`Issue quantity (${qty}) exceeds approved quantity (${request.quantityApproved})`);
+    }
+    if(request.stockReserved&&request.stockLocationId){
+      if(!request.itemId)throw new MaterialCustodyConflictError('Reserved material identity is missing');
+      const item=await tx.inventoryItem.findUnique({where:{id:request.itemId}});
+      if(!item||item.unitOfMeasure!==request.stockLocationUnit)throw new MaterialCustodyConflictError('Reserved material unit or item changed');
+      try{await locationAvailable(tx,item,request.stockLocationId);}catch(error){if(error instanceof RelocationError)throw new MaterialCustodyConflictError(error.message);throw error;}
     }
     if (request.stockReserved && Math.abs(qty - request.quantityApproved) > EPSILON) {
       throw new MaterialCustodyValidationError('Reserved material must be issued at the full reserved quantity; adjust the reservation before issuing');
@@ -307,6 +339,7 @@ export async function recordMaterialReturn(
       await mutateInventory(tx, {
         itemId: request.itemId,
         delta: qty,
+        locationId:request.stockLocationId,locationUnit:request.stockLocationUnit,
         movementType: 'in',
         reason: `Returned from WO ${request.workOrder.woNumber}`,
         referenceType: options.referenceType || 'work_order',
@@ -479,6 +512,7 @@ export async function reconcileMaterialRequest(
       await mutateInventory(tx, {
         itemId: request.itemId,
         delta: additionalReturn,
+        locationId:request.stockLocationId,locationUnit:request.stockLocationUnit,
         movementType: 'in',
         reason: `Reconciliation return from WO ${request.workOrder.woNumber} — ${request.itemName}`,
         referenceType: 'work_order',
@@ -514,7 +548,7 @@ export async function reconcileMaterialRequest(
   });
 }
 
-export async function returnSparePartToStore(sparePartReturnId: string, actorId: string, expected?: {updatedAt:Date;workOrderId:string;plantId:string|null;quantity:number;itemId:string|null}) {
+export async function returnSparePartToStore(sparePartReturnId: string, actorId: string, expected?: {updatedAt:Date;workOrderId:string;plantId:string|null;quantity:number;itemId:string|null},destinationLocationId?:string|null) {
   const now = new Date();
   return db.$transaction(async (tx) => {
     const record = await tx.sparePartReturn.findUnique({
@@ -539,6 +573,10 @@ export async function returnSparePartToStore(sparePartReturnId: string, actorId:
       );
     }
 
+    const returnLocation=destinationLocationId||record.stockLocationId||null;
+    if(returnLocation&&!record.itemId)throw new MaterialCustodyValidationError('Link inventory before selecting a storage location');
+    if(returnLocation&&!record.item)throw new MaterialCustodyNotFoundError('Inventory item not found');
+    if(record.stockLocationUnit&&record.item?.unitOfMeasure!==record.stockLocationUnit)throw new MaterialCustodyConflictError('Returned spare unit changed; reconcile before continuing');
     const claim = await tx.sparePartReturn.updateMany({
       where: {
         id: sparePartReturnId,
@@ -552,7 +590,7 @@ export async function returnSparePartToStore(sparePartReturnId: string, actorId:
         installedSparePartId: record.installedSparePartId,
         returnedToStoreAt: null,
       },
-      data: { status: 'returned_to_store', returnedToStoreById: actorId, returnedToStoreAt: now },
+      data: { status: 'returned_to_store', returnedToStoreById: actorId, returnedToStoreAt: now,...(returnLocation?{stockLocationId:returnLocation,stockLocationUnit:record.item?.unitOfMeasure}: {}) },
     });
     if (claim.count !== 1) throw new MaterialCustodyConflictError('Spare part return was claimed concurrently');
 
@@ -568,6 +606,7 @@ export async function returnSparePartToStore(sparePartReturnId: string, actorId:
       await mutateInventory(tx, {
         itemId: record.itemId,
         delta: returnQuantity,
+        locationId:returnLocation,locationUnit:record.stockLocationUnit,
         movementType: 'in',
         reason: `Spare part return ${record.returnNumber} - returned to store`,
         referenceType: 'return',
@@ -578,7 +617,7 @@ export async function returnSparePartToStore(sparePartReturnId: string, actorId:
     }
 
     // Stock, linked installed-spare custody and authoritative audit commit together.
-    await tx.auditLog.create({data:{userId:actorId,entityType:'SparePartReturn',action:'return_to_store',entityId:sparePartReturnId,plantId:operationalPlantId||null,oldValues:JSON.stringify({status:record.status,quantity:returnQuantity,itemId:record.itemId}),newValues:JSON.stringify({status:'returned_to_store',itemId:record.itemId,quantity:returnQuantity,stockCredited:record.itemId?returnQuantity:0})}});
+    await tx.auditLog.create({data:{userId:actorId,entityType:'SparePartReturn',action:'return_to_store',entityId:sparePartReturnId,plantId:operationalPlantId||null,oldValues:JSON.stringify({status:record.status,quantity:returnQuantity,itemId:record.itemId}),newValues:JSON.stringify({status:'returned_to_store',itemId:record.itemId,quantity:returnQuantity,stockCredited:record.itemId?returnQuantity:0,stockLocationId:returnLocation})}});
     return tx.sparePartReturn.findUniqueOrThrow({
       where: { id: sparePartReturnId },
       include: {

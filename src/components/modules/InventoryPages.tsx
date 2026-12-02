@@ -1854,11 +1854,15 @@ export function InventoryReceivingPage() {
   const [purchaseOrders, setPurchaseOrders] = useState<any[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [receiveLocation,setReceiveLocation]=useState('');const [receiveOptions,setReceiveOptions]=useState<any>(null);const [receiveOptionsError,setReceiveOptionsError]=useState(false);
+  const [releaseLocation,setReleaseLocation]=useState('');const [releaseOptions,setReleaseOptions]=useState<any>(null);const [releaseOptionsError,setReleaseOptionsError]=useState(false);
   const [form, setForm] = useState({ purchaseOrder: '', itemId: '', quantity: '', condition: 'good', notes: '' });
   const [dispositionRecord, setDispositionRecord] = useState<any | null>(null);
   const [dispositionAction, setDispositionAction] = useState('');
   const [dispositionNotes, setDispositionNotes] = useState('');
   const [disposing, setDisposing] = useState(false);
+  useEffect(()=>{if(!createOpen||!form.itemId)return;let cancelled=false;setReceiveOptions(null);setReceiveOptionsError(false);setReceiveLocation('');api.get<any>('/api/inventory/'+form.itemId+'/storage-options').then(res=>{if(cancelled)return;if(res.success)setReceiveOptions(res.data);else setReceiveOptionsError(true);}).catch(()=>{if(!cancelled)setReceiveOptionsError(true);});return()=>{cancelled=true;};},[createOpen,form.itemId]);
+  useEffect(()=>{if(!dispositionRecord?.item?.id)return;let cancelled=false;setReleaseOptions(null);setReleaseOptionsError(false);setReleaseLocation(dispositionRecord.stockLocationId||'');api.get<any>('/api/inventory/'+dispositionRecord.item.id+'/storage-options').then(res=>{if(cancelled)return;if(res.success)setReleaseOptions(res.data);else setReleaseOptionsError(true);}).catch(()=>{if(!cancelled)setReleaseOptionsError(true);});return()=>{cancelled=true;};},[dispositionRecord]);
   const canReceiveInventory = isAdmin()
     || hasPermission('inventory.update')
     || hasPermission('inventory.stock_in')
@@ -1924,11 +1928,14 @@ export function InventoryReceivingPage() {
 
   const handleCreate = async () => {
     if (!form.purchaseOrder || !form.itemId || !form.quantity) { toast.error('PO, item, and quantity are required'); return; }
+    if(!receiveOptions||receiveOptionsError){toast.error('Storage choices must load before receiving');return;}
+    if(receiveOptions.primaryLocationId&&!receiveLocation){toast.error('Choose intended usable storage location');return;}
     setCreating(true);
     try {
       const res = await api.post(`/api/purchase-orders/${form.purchaseOrder}/receive`, {
         itemId: form.itemId,
         quantityReceived: parseFloat(form.quantity),
+        ...(receiveLocation?{locationId:receiveLocation}:{}),
         condition: form.condition,
         notes: form.notes || null,
       });
@@ -1946,10 +1953,14 @@ export function InventoryReceivingPage() {
 
   const handleDisposition = async () => {
     if (!dispositionRecord || !dispositionAction) { toast.error('Select a disposition action'); return; }
+    const credit=['stock_as_is','return_from_repair'].includes(dispositionAction);
+    if(credit&&(!releaseOptions||releaseOptionsError)){toast.error('Storage choices must load before release');return;}
+    if(credit&&releaseOptions.primaryLocationId&&!releaseLocation){toast.error('Choose actual release location');return;}
     setDisposing(true);
     try {
       const res = await api.post(`/api/receiving-records/${dispositionRecord.id}/disposition`, {
         action: dispositionAction,
+        ...(credit&&releaseLocation?{locationId:releaseLocation}:{}),
         notes: dispositionNotes || null,
       });
       if (res.success) {
@@ -2045,6 +2056,7 @@ export function InventoryReceivingPage() {
               <div className="space-y-2"><Label>Quantity *</Label><Input type="number" min="0.001" step="0.001" max={availablePOItems.find((pi: any) => pi.itemId === form.itemId && pi.poId === form.purchaseOrder)?.remaining || undefined} placeholder="10" value={form.quantity} onChange={e => setForm({ ...form, quantity: e.target.value })} /></div>
               <div className="space-y-2"><Label>Condition</Label><Select value={form.condition} onValueChange={v => setForm({ ...form, condition: v })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="good">Good</SelectItem><SelectItem value="damaged">Damaged</SelectItem><SelectItem value="defective">Defective</SelectItem></SelectContent></Select></div>
             </div>
+            {form.itemId&&(receiveOptionsError?<p role="alert" className="text-sm text-destructive">Could not load storage locations. Reopen the receipt and retry.</p>:!receiveOptions?<p className="text-sm text-muted-foreground">Loading storage locations…</p>:receiveOptions.primaryLocationId?<div className="space-y-2"><Label>Intended usable storage *</Label><SearchableSelect value={receiveLocation} onValueChange={setReceiveLocation} options={receiveOptions.locations.map((l:any)=>({value:l.id,label:l.name+' — '+l.availableQty+' available'}))} placeholder="Select warehouse"/><p className="text-xs text-muted-foreground">Damaged or defective receipts remain quarantined until a separate stock release.</p></div>:<p className="text-xs text-muted-foreground">Legacy item has no registered primary location; receipt remains unassigned.</p>)}
             <div className="space-y-2"><Label>Notes</Label><Textarea placeholder="Any observations, discrepancies, or special instructions..." value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} rows={2} /></div>
           </div>
           <div className="flex flex-col-reverse gap-2 mt-4 sm:flex-row sm:justify-end">
@@ -2075,6 +2087,7 @@ export function InventoryReceivingPage() {
             <Label>Inspection / Disposition Notes</Label>
             <Textarea value={dispositionNotes} onChange={e => setDispositionNotes(e.target.value)} rows={3} placeholder="Inspection result, supplier return reference, repair vendor, scrap reason, or release justification..." />
           </div>
+          {['stock_as_is','return_from_repair'].includes(dispositionAction)&&(releaseOptionsError?<p role="alert" className="text-sm text-destructive">Storage choices unavailable.</p>:!releaseOptions?<p>Loading locations…</p>:releaseOptions.primaryLocationId?<div className="space-y-2"><Label>Actual release location *</Label><SearchableSelect value={releaseLocation} onValueChange={setReleaseLocation} options={releaseOptions.locations.map((l:any)=>({value:l.id,label:l.name}))} placeholder="Choose storage location"/></div>:null)}
           {['stock_as_is', 'return_from_repair'].includes(dispositionAction) && <div className="rounded-md border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">This action will add the full received quantity to usable inventory and write a stock ledger movement.</div>}
           {dispositionAction === 'send_for_repair' && <div className="rounded-md border border-sky-200 bg-sky-50 p-3 text-xs text-sky-800">Stock stays outside usable inventory until the repaired receipt is explicitly returned to stock.</div>}
         </div>}

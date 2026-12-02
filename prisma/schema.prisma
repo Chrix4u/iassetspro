@@ -1914,6 +1914,8 @@ model ReceivingRecord {
   dispositionNotes  String?
   dispositionedAt   DateTime?
   createdAt         DateTime  @default(now())
+  stockLocationId   String?
+  stockLocationUnit String?
 
   po              PurchaseOrder @relation(fields: [poId], references: [id])
   item            InventoryItem @relation(fields: [itemId], references: [id])
@@ -2910,6 +2912,8 @@ model RepairMaterialRequest {
   pickedBy                    String? // who picked the items
   createdAt                   DateTime  @default(now())
   updatedAt                   DateTime  @updatedAt
+  stockLocationId             String?
+  stockLocationUnit           String?
 
   // WorkOrder relation
   workOrder WorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
@@ -3190,6 +3194,8 @@ model SparePartReturn {
   requestedById        String // → User (technician who returned the part)
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
+  stockLocationId      String?
+  stockLocationUnit    String?
 
   workOrder          WorkOrder?             @relation(fields: [workOrderId], references: [id])
   component          ComponentRegistry?     @relation("SparePartReturnComponent", fields: [componentId], references: [id])

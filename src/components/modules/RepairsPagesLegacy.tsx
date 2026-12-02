@@ -514,6 +514,7 @@ export function RepairMaterialRequestsPage() {
   const [detailItem, setDetailItem] = useState<any>(null);
   const [detailOpen, setDetailOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [reserveTarget,setReserveTarget]=useState<any>(null);const [reserveOptions,setReserveOptions]=useState<any[]>([]);const [reserveLocation,setReserveLocation]=useState('');
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectTarget, setRejectTarget] = useState<{ id: string; action: string } | null>(null);
   const [qtyOpen, setQtyOpen] = useState(false);
@@ -597,9 +598,22 @@ export function RepairMaterialRequestsPage() {
   };
 
   const handleAction = async (id: string, action: string, extra?: Record<string, any>) => {
+    if(action==='storekeeper_approve'&&!extra?.locationId){
+      const target=requests.find(r=>r.id===id)||detailItem;
+      if(target?.itemId){
+        setSubmitting(true);
+        try{
+          const res=await api.get<any>('/api/inventory/'+target.itemId+'/storage-options');
+          if(!res.success){toast.error(res.error||'Could not load storage choices');return;}
+          if(res.data.primaryLocationId){
+            setReserveOptions(res.data.locations.filter((l:any)=>l.allocated&&l.availableQty>=target.quantityApproved));setReserveLocation('');setReserveTarget(target);return;
+          }
+        }catch{toast.error('Could not load storage choices');return;}finally{setSubmitting(false);}
+      }
+    }
     setSubmitting(true);
     const res = await api.post(`/api/repairs/material-requests/${id}`, { action, ...extra });
-    if (res.success) { toast.success('Action completed'); fetchRequests(); if (detailOpen && detailItem?.id === id) setDetailOpen(false); }
+    if (res.success) { toast.success('Action completed');setReserveTarget(null); fetchRequests(); if (detailOpen && detailItem?.id === id) setDetailOpen(false); }
     else toast.error(res.error || 'Failed');
     setSubmitting(false);
   };
@@ -1189,6 +1203,12 @@ export function RepairMaterialRequestsPage() {
             </Button>
           </div>
         
+      </ResponsiveDialog>
+      <ResponsiveDialog open={!!reserveTarget} onOpenChange={open=>{if(!open)setReserveTarget(null);}}>
+        {reserveTarget&&<div className="space-y-3"><div><h2 className="text-lg font-semibold">Reserve material for repair</h2><p className="text-sm text-muted-foreground">{reserveTarget.itemName} — {reserveTarget.quantityApproved} {reserveTarget.unit}. Choose the physical source. Unused serviceable material is returned to this recorded location.</p></div>
+          <Label>Source warehouse *</Label><AsyncSearchableSelect value={reserveLocation} onValueChange={setReserveLocation} fetchOptions={async()=>reserveOptions.map(l=>({value:l.id,label:l.name+' — '+l.availableQty+' available'}))} placeholder="Select available location"/>
+          {!reserveOptions.length&&<p className="text-sm text-destructive">No single location has the approved available quantity. Transfer stock to one location or adjust the approved quantity.</p>}
+          <div className="flex justify-end gap-2"><Button variant="outline" onClick={()=>setReserveTarget(null)}>Cancel</Button><Button disabled={!reserveLocation||submitting} onClick={()=>handleAction(reserveTarget.id,'storekeeper_approve',{locationId:reserveLocation})}>Confirm reservation</Button></div></div>}
       </ResponsiveDialog>
     </div>
   );
@@ -4666,6 +4686,7 @@ export function SparePartReturnsPage() {
   const [detailOpen, setDetailOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [storeTarget,setStoreTarget]=useState<any>(null);const [storeOptions,setStoreOptions]=useState<any[]>([]);const [storeLocation,setStoreLocation]=useState('');
   const [createForm, setCreateForm] = useState({
     workOrderId: '', componentId: '', installedSparePartId: '', installedSparePartStatus: '', itemId: '', itemName: '', partSerialNumber: '', quantity: '1', removalReason: '',
     conditionOnReturn: 'used', damageDescription: '', refurbishmentNeeded: false, isConsumed: false,
@@ -4730,9 +4751,20 @@ export function SparePartReturnsPage() {
   };
 
   const handleAction = async (id: string, action: string, extra?: Record<string, any>) => {
+    if(action==='return_to_store'&&!extra?.locationId){
+      const target=returns.find(r=>r.id===id)||detailItem;
+      if(target?.itemId){
+        setSubmitting(true);
+        try{
+          const res=await api.get<any>('/api/inventory/'+target.itemId+'/storage-options');
+          if(!res.success){toast.error(res.error||'Could not load storage choices');return;}
+          if(res.data.primaryLocationId){setStoreOptions(res.data.locations);setStoreLocation(target.stockLocationId||'');setStoreTarget(target);return;}
+        }catch{toast.error('Could not load storage choices');return;}finally{setSubmitting(false);}
+      }
+    }
     setSubmitting(true);
     const res = await api.post(`/api/repairs/spare-part-returns/${id}`, { action, ...extra });
-    if (res.success) { toast.success('Action completed'); fetchReturns(); if (detailOpen && detailItem?.id === id) { setDetailOpen(false); } setActionOpen(false); }
+    if (res.success) { toast.success('Action completed');setStoreTarget(null); fetchReturns(); if (detailOpen && detailItem?.id === id) { setDetailOpen(false); } setActionOpen(false); }
     else toast.error(res.error || 'Failed');
     setSubmitting(false);
   };
@@ -5077,6 +5109,9 @@ export function SparePartReturnsPage() {
           )}
         </SheetContent>
       </Sheet>
+      <ResponsiveDialog open={!!storeTarget} onOpenChange={open=>{if(!open)setStoreTarget(null);}}>
+        {storeTarget&&<div className="space-y-3"><h2 className="text-lg font-semibold">Confirm physical return to storage</h2><p className="text-sm text-muted-foreground">{storeTarget.itemName} — {storeTarget.quantity}. Select the actual receiving warehouse.</p><Label>Receiving location *</Label><AsyncSearchableSelect value={storeLocation} onValueChange={setStoreLocation} fetchOptions={async()=>storeOptions.map(l=>({value:l.id,label:l.name}))} placeholder="Choose location"/><div className="flex justify-end gap-2"><Button variant="outline" onClick={()=>setStoreTarget(null)}>Cancel</Button><Button disabled={!storeLocation||submitting} onClick={()=>handleAction(storeTarget.id,'return_to_store',{locationId:storeLocation})}>Confirm returned to store</Button></div></div>}
+      </ResponsiveDialog>
     </div>
   );
 }

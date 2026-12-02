@@ -384,7 +384,8 @@ export async function POST(
         return NextResponse.json({ success: false, error: 'Only admin, store keeper, inventory manager, or tools shop attendant can return parts to store' }, { status: 403 });
       }
 
-      const updated = await returnSparePartToStore(id, session.userId,{updatedAt:existing.updatedAt,workOrderId:existing.workOrderId,plantId:existing.workOrder?.plantId??null,quantity:existing.quantity,itemId:existing.itemId});
+      if(body.locationId!==undefined&&(typeof body.locationId!=='string'||!body.locationId.trim()))return NextResponse.json({success:false,error:'Choose a valid return location'},{status:400});
+      const updated = await returnSparePartToStore(id, session.userId,{updatedAt:existing.updatedAt,workOrderId:existing.workOrderId,plantId:existing.workOrder?.plantId??null,quantity:existing.quantity,itemId:existing.itemId},body.locationId);
 
       await notifyUser(
         existing.requestedById,

@@ -294,3 +294,25 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [ ] CI and release verification. Explicit bucket selection, multi-location persistence/custody migration, partial/interplant transfers and physical acceptance remain open.
 
 - [x] #787 main CI 46769011527 and deploy 46771379989 passed; production f5f79f84 verified healthy. #788 initial CI 46769432866 reported 11 failed unit tests: old fixture lacks active and location/unit/revision fields and static assertions expect replaced inline claims. Update fixtures and assertions to validate the stronger exact snapshot contract without relaxing stock guards. Correct error wording for inactive/invalid balances; retest all gates.
+
+### Same-plant allocated partial transfers — 2026-12-02
+- [x] #788 corrected exact-head 190dfd38 passed all 13 checks (46773269153/46773269212); merged 95152d06, main CI 46830049799 pending. #787 live; read-only audit 37 items and journal entries, 22 unassigned, zero projection mismatches.
+- [x] Add explicit allocated transfer mode, source-specific quantity, atomic source/destination bucket accounting and journal without changing aggregate, approved transfer write hold, scoped balance/ready views, source selection and mobile actions. Legacy whole-stock clients preserved. Existing operations remain bound to primary; aggregate count adjustments require consolidation. New isolated acceptance added. See docs/inventory-allocated-transfers.md.
+- [ ] Exact-head CI and deployment, independently witnessed physical reconciliation. Location-specific direct receipt/issue/return/repair reservation and count selection beyond primary, interplant accounting remain separate gates.
+
+### Explicit location receipts, issues, counts and general custody — 2026-12-02
+- [x] Add location movement trigger and exact before/after bucket evidence; item aggregate updated atomically with journal. Explicit source/destination for manual receipt/issue; location-specific count submission and stale-safe approval; general requisition reserve/release uses selected original location, issuance no double debit. UI selectors and scoped per-location reservation display. Legacy primary operations retained.
+- [ ] CI/deploy, verify split workflow and physical acceptance. Explicit repair material reservation/return and procurement receiving location selection, interplant item identity/cost accounting, zero bucket cleanup remain separate requirements.
+
+### Repair and procurement location custody — 2026-12-02
+- [x] Explicit storekeeper source on repair reservation; preserve unit and source through issuance/serviceable return/reconciliation, damaged return holds inherit location, accepted spare returns can select actual destination. Purchase receipt and quality release choose same-plant usable storage; quarantine remains outside available stock. Scoped storage-option endpoint and UI dialogs; legacy unassigned workflows retained. No historical inferred custody.
+- [ ] CI and physical acceptance; validate alternate UI entry points and interplant quantity/valuation conservation. See docs/inventory-repair-procurement-location.md.
+
+- [x] #788 main CI 46830049799 and deployment 46831674413 passed. #789 CI 46830772982 reached database migration and failed SQL delimiter (42601) in replacement journal function; all builds/unit passed. Correct delimiter on combined #791 branch, add early isolated migration and trigger smoke gate before builds; production unchanged by failed candidate.
+
+### Inter-plant equal-cost transfer workflow — 2026-12-02
+- [x] #791 migration preflight succeeded (46833113068), one outdated gate contract failed while 3827 unit tests passed. Fixed assertion in 08b5a340; retest pending.
+- [x] Add explicit inter-plant transfer request, equivalence evidence, equal-cost/unit/category validation, dual plant write authority, approval hold, physical receipt/cancel confirmation, atomic paired stock movements and two plant audit records; UI panel and unit policy tests. No historical stock mutation or invented part mapping. See docs/inventory-interplant-transfer.md.
+- [ ] Combined CI and deploy; integrated browser/storekeeper UAT; finance-approved cost-difference method, general ledger integration (if required), separate dispatch/in-transit stock, cross-plant permission review, and physical reconciliation. Do not claim those are implemented.
+
+- [x] Add isolated integrated API/database acceptance for same-cost cross-plant posting, explicit scope rejection, unequal-cost refusal, approved hold, receipt confirmation, replay, cancellation and both audit records. Full CI still required.

@@ -31,7 +31,7 @@ export async function GET(request:NextRequest){
         CASE WHEN i."currentStock">=0 AND i."currentStock"<'Infinity'::double precision THEN i."currentStock" ELSE NULL END AS "availableQty",
         i."unitOfMeasure",a.bucket_count::int AS "allocationCount",
         CASE
-          WHEN a.bucket_count<>1 OR a.match_count<>1 THEN 'allocation_mismatch'
+          WHEN a.bucket_count<1 OR a.primary_count<>1 OR a.valid_count<>a.bucket_count OR NOT(abs(a.total_qty-i."currentStock")<=1e-9) THEN 'allocation_mismatch'
           WHEN NOT (i."currentStock">=0 AND i."currentStock"<'Infinity'::double precision) THEN 'invalid_quantity'
           WHEN i."locationId" IS NULL THEN 'missing_location'
           WHEN l.id IS NULL OR l."plantId" IS NULL THEN 'unconfirmed_location'
@@ -43,10 +43,9 @@ export async function GET(request:NextRequest){
       FROM "inventory_items" i JOIN "plants" p ON p.id=i."plantId"
       LEFT JOIN "inventory_locations" l ON l.id=i."locationId"
       CROSS JOIN LATERAL (
-        SELECT count(*) AS bucket_count,count(*) FILTER (WHERE
-          ROW(x."plantId",x."locationId",x."availableQty",x."unitOfMeasure",x."isActive")
-          IS NOT DISTINCT FROM ROW(i."plantId",i."locationId",i."currentStock",i."unitOfMeasure",i."isActive")
-        ) AS match_count FROM "inventory_stock_allocations" x WHERE x."itemId"=i.id
+        SELECT count(*) AS bucket_count,count(*) FILTER (WHERE x."locationId" IS NOT DISTINCT FROM i."locationId") AS primary_count,
+          count(*) FILTER (WHERE x."plantId"=i."plantId" AND x."unitOfMeasure"=i."unitOfMeasure" AND x."isActive"=i."isActive" AND x."availableQty">=0 AND x."availableQty"<'Infinity'::float8 AND (x."locationId" IS NULL OR (al."plantId"=i."plantId" AND al."isActive"))) AS valid_count,
+          sum(x."availableQty") AS total_qty FROM "inventory_stock_allocations" x LEFT JOIN "inventory_locations" al ON al.id=x."locationId" WHERE x."itemId"=i.id
       ) a WHERE TRUE ${scoped} ${searched}
     )`;
     const selected=filter==='all'?Prisma.empty:filter==='needs_review'?Prisma.sql`WHERE status<>'book_ready'`:Prisma.sql`WHERE status=${filter}`;
@@ -57,7 +56,7 @@ export async function GET(request:NextRequest){
       const total=counts.reduce((sum,row)=>sum+row.count,0);
       const ready=counts.find(row=>row.status==='book_ready')?.count??0;
       const matching=filter==='all'?total:filter==='needs_review'?total-ready:counts.find(row=>row.status===filter)?.count??0;
-      return {items,counts,total,ready,needsReview:total-ready,matching,page,pageSize,mode:'single_location_projection',physicalCountVerified:false,splitTransfersEnabled:false};
+      return {items,counts,total,ready,needsReview:total-ready,matching,page,pageSize,mode:'multi_location_allocations',physicalCountVerified:false,splitTransfersEnabled:true};
     },{isolationLevel:'RepeatableRead'});
     return NextResponse.json({success:true,data});
   }catch(error){const {status,message}=relocationError(error);return NextResponse.json({success:false,error:status===500?'Could not load allocation readiness':message},{status});}

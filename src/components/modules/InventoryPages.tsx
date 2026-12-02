@@ -58,6 +58,9 @@ export function InventoryPage() {
   const [movementOpen, setMovementOpen] = useState(false);
   const [movType, setMovType] = useState('in');
   const [movItemId, setMovItemId] = useState('');
+  const [movLocation,setMovLocation]=useState('');
+  const [movementLocations,setMovementLocations]=useState<any[]>([]);
+  useEffect(()=>{if(movementOpen)api.get<any>('/api/inventory/locations').then(res=>setMovementLocations(res.success?res.data||[]:[])).catch(()=>setMovementLocations([]));},[movementOpen]);
   const [movQty, setMovQty] = useState('');
   const [movReason, setMovReason] = useState('');
   const [movLoading, setMovLoading] = useState(false);
@@ -145,9 +148,10 @@ export function InventoryPage() {
   };
 
   const handleStockMovement = async () => {
+    if(movType!=='adjustment'&&items.find(i=>i.id===movItemId)?.locationId&&!movLocation){toast.error('Select the actual storage location');return;}
     if (!movItemId || !movQty) { toast.error('Item and quantity required'); return; }
     setMovLoading(true);
-    const res = await api.post(`/api/inventory/${movItemId}/stock-movements`, { type: movType, quantity: parseFloat(movQty), reason: movReason || undefined });
+    const res = await api.post(`/api/inventory/${movItemId}/stock-movements`, { type: movType, quantity: Number(movQty), reason: movReason || undefined,...(movLocation&&movType!=='adjustment'?{locationId:movLocation}:{}) });
     if (res.success) { toast.success('Stock movement recorded'); setMovementOpen(false); setMovQty(''); setMovReason(''); loadData(); }
     else { toast.error(res.error || 'Failed'); }
     setMovLoading(false);
@@ -193,7 +197,7 @@ export function InventoryPage() {
           <p className="text-muted-foreground text-sm mt-1">Manage spare parts, consumables, and supplies</p>
         </div>
         <div className="flex gap-2">
-          {(hasPermission('inventory.manage') || hasPermission('inventory.stock_in') || hasPermission('inventory.stock_out') || isAdmin()) && <Button variant="outline" onClick={() => { setMovItemId(''); setMovQty(''); setMovReason(''); setMovType('in'); setMovementOpen(true); }} className="gap-1.5"><ArrowUpDown className="h-4 w-4" />Stock Movement</Button>}
+          {(hasPermission('inventory.manage') || hasPermission('inventory.stock_in') || hasPermission('inventory.stock_out') || isAdmin()) && <Button variant="outline" onClick={() => { setMovItemId(''); setMovLocation(''); setMovQty(''); setMovReason(''); setMovType('in'); setMovementOpen(true); }} className="gap-1.5"><ArrowUpDown className="h-4 w-4" />Stock Movement</Button>}
           {(hasPermission('inventory.create') || isAdmin()) && <Button onClick={openCreate} className="bg-emerald-600 hover:bg-emerald-700 text-white"><Plus className="h-4 w-4 mr-1.5" />Add Item</Button>}
         </div>
       </div>
@@ -471,7 +475,7 @@ export function InventoryPage() {
           <div className="space-y-1.5 mb-4"><h2 className="text-lg font-semibold leading-none tracking-tight">Stock Movement</h2><p className="text-sm text-muted-foreground">Record a stock movement.</p></div>
           <div className="space-y-4">
             <div className="space-y-1.5"><Label>Movement Type</Label>
-              <Select value={movType} onValueChange={setMovType}>
+              <Select value={movType} onValueChange={v=>{setMovType(v);setMovLocation('');}}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent><SelectItem value="in">Stock In</SelectItem><SelectItem value="out">Stock Out</SelectItem><SelectItem value="adjustment">Adjustment</SelectItem></SelectContent>
               </Select>
@@ -479,7 +483,7 @@ export function InventoryPage() {
             <div className="space-y-1.5"><Label>Item *</Label>
               <AsyncSearchableSelect
                 value={movItemId}
-                onValueChange={setMovItemId}
+                onValueChange={v=>{setMovItemId(v);setMovLocation('');}}
                 fetchOptions={async () => {
                   const res = await api.get('/api/inventory?limit=999');
                   if (res.success && res.data) {
@@ -494,6 +498,7 @@ export function InventoryPage() {
                 searchPlaceholder="Search items..."
               />
             </div>
+            {movType!=='adjustment'&&items.find(i=>i.id===movItemId)?.locationId&&<div className="space-y-1.5"><Label>Storage location *</Label><SearchableSelect value={movLocation} onValueChange={setMovLocation} options={movementLocations.filter(l=>l.isActive&&l.plantId===items.find(i=>i.id===movItemId)?.plantId&&(movType==='in'||items.find(i=>i.id===movItemId)?.stockAllocations?.some((b:any)=>b.locationId===l.id&&b.availableQty>0))).map(l=>({value:l.id,label:l.name+' — '+(items.find(i=>i.id===movItemId)?.stockAllocations?.find((b:any)=>b.locationId===l.id)?.availableQty??0)+' available'}))} placeholder="Choose actual location"/><p className="text-xs text-muted-foreground">A reason is required for location-specific receipts and issues.</p></div>}
             <div className="space-y-1.5"><Label>Quantity *</Label><Input type="number" value={movQty} onChange={e => setMovQty(e.target.value)} placeholder="Enter quantity" /></div>
             <div className="space-y-1.5"><Label>Reason</Label><Textarea value={movReason} onChange={e => setMovReason(e.target.value)} placeholder="Optional reason..." rows={2} /></div>
             <Button className="w-full bg-emerald-600 hover:bg-emerald-700 text-white" disabled={movLoading} onClick={handleStockMovement}>
@@ -882,15 +887,15 @@ export function InventoryLocationsPage() {
           <div className="overflow-auto rounded border"><Table><TableHeader><TableRow><TableHead>Item</TableHead><TableHead>Plant</TableHead><TableHead>Location</TableHead><TableHead className="text-right">Available</TableHead><TableHead>Review status</TableHead></TableRow></TableHeader><TableBody>
           {readiness.items.length===0?<TableRow><TableCell colSpan={5}>No items match this filter.</TableCell></TableRow>:readiness.items.map((item:any)=><TableRow key={item.id}><TableCell><div className="font-medium">{item.name}</div><div className="text-xs text-muted-foreground font-mono">{item.itemCode}</div></TableCell><TableCell>{item.plantName}</TableCell><TableCell>{item.locationName||(item.locationId?'Needs ownership review':'Unassigned')}</TableCell><TableCell className="text-right tabular-nums">{item.availableQty===null?'Review required':item.availableQty+' '+item.unitOfMeasure}</TableCell><TableCell><Badge variant="outline" className="whitespace-normal">{readinessLabels[item.status]||'Review required'}</Badge></TableCell></TableRow>)}
           </TableBody></Table></div><div className="flex flex-wrap items-center justify-between gap-2 text-sm"><span>{readiness.matching} matching items</span><div className="flex items-center gap-2"><Button variant="outline" size="sm" disabled={readinessPage<=1} onClick={()=>setReadinessPage(p=>p-1)}>Previous</Button><span>{readinessPage} / {Math.max(1,Math.ceil(readiness.matching/readiness.pageSize))}</span><Button variant="outline" size="sm" disabled={readinessPage*readiness.pageSize>=readiness.matching} onClick={()=>setReadinessPage(p=>p+1)}>Next</Button></div></div>
-          <p className="text-xs text-muted-foreground">Confirm unowned locations here and missing item assignments on the Inventory page after physical review. Do not use stock adjustments to conceal allocation discrepancies. Split transfers remain disabled.</p>
+          <p className="text-xs text-muted-foreground">Confirm unowned locations here and missing item assignments on the Inventory page after physical review. Do not use stock adjustments to conceal allocation discrepancies. Use Inventory Transfers to distribute or consolidate stock within the same plant.</p>
         </>}
       </CardContent></Card>}
       {ledgerLocation&&<Card className="border-border shadow-sm"><CardContent className="space-y-4 p-4 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-lg font-semibold">{ledgerLocation.name} — Stock balances</h2><p className="text-sm text-muted-foreground">Recorded available quantities and outstanding reservations, not witnessed physical counts. Each item currently belongs to one storage location.</p></div><div className="flex gap-2"><Button variant="outline" size="sm" onClick={()=>setLedgerReload(n=>n+1)}>Refresh</Button><Button variant="outline" size="sm" onClick={()=>{setLedgerLocation(null);setLedger(null);}}>Close balances</Button></div></div>
+        <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-lg font-semibold">{ledgerLocation.name} — Stock balances</h2><p className="text-sm text-muted-foreground">Recorded available quantities and outstanding reservations, not witnessed physical counts. The primary location supplies existing repairs, purchases and direct stock operations.</p></div><div className="flex gap-2"><Button variant="outline" size="sm" onClick={()=>setLedgerReload(n=>n+1)}>Refresh</Button><Button variant="outline" size="sm" onClick={()=>{setLedgerLocation(null);setLedger(null);}}>Close balances</Button></div></div>
         {ledgerError?<div role="alert" className="text-sm text-destructive">{ledgerError}</div>:!ledger?<div className="flex items-center gap-2 text-sm"><Loader2 className="h-4 w-4 animate-spin"/>Loading balance journal…</div>:<>
           {ledger.reconciliationRequired&&<div role="alert" className="rounded border border-amber-300 p-3 text-sm">Location or assignments require reconciliation. Do not treat these quantities as verified physical stock.</div>}
           <div className="overflow-auto rounded border"><Table><TableHeader><TableRow><TableHead>Item code</TableHead><TableHead>Item</TableHead><TableHead className="text-right">Available</TableHead><TableHead className="text-right">Reserved</TableHead><TableHead>Unit</TableHead><TableHead>Status</TableHead></TableRow></TableHeader><TableBody>
-          {ledger.items.length===0?<TableRow><TableCell colSpan={6}>No registered items in this location.</TableCell></TableRow>:ledger.items.map((item:any)=><TableRow key={item.id}><TableCell className="font-mono">{item.itemCode}</TableCell><TableCell>{item.name}</TableCell><TableCell className="text-right tabular-nums">{item.quantityValid?item.currentStock:'Review required'}</TableCell><TableCell className="text-right tabular-nums">{item.quantityValid?item.reservedQuantity:'Review required'}</TableCell><TableCell>{item.unitOfMeasure}</TableCell><TableCell>{item.isActive?'Active':'Inactive'}</TableCell></TableRow>)}
+          {ledger.items.length===0?<TableRow><TableCell colSpan={6}>No registered items in this location.</TableCell></TableRow>:ledger.items.map((item:any)=><TableRow key={item.id}><TableCell className="font-mono">{item.itemCode}</TableCell><TableCell>{item.name}{item.primary&&<div className="text-xs text-muted-foreground">Primary</div>}{item.transferHeldQuantity>0&&<div className="text-xs text-muted-foreground">Transfer hold: {item.transferHeldQuantity}</div>}</TableCell><TableCell className="text-right tabular-nums">{item.quantityValid?item.currentStock:'Review required'}</TableCell><TableCell className="text-right tabular-nums">{item.quantityValid?item.reservedQuantity:'Review required'}</TableCell><TableCell>{item.unitOfMeasure}</TableCell><TableCell>{item.isActive?'Active':'Inactive'}</TableCell></TableRow>)}
           </TableBody></Table></div>
           <div className="flex items-center justify-between gap-2 text-sm"><span>{ledger.itemCount} registered items</span><div className="flex items-center gap-2"><Button size="sm" variant="outline" disabled={itemPage<=1} onClick={()=>setItemPage(p=>p-1)}>Previous</Button><span>{itemPage} / {Math.max(1,Math.ceil(ledger.itemCount/ledger.pageSize))}</span><Button size="sm" variant="outline" disabled={itemPage*ledger.pageSize>=ledger.itemCount} onClick={()=>setItemPage(p=>p+1)}>Next</Button></div></div>
           <div><h3 className="font-semibold">Book balance change journal</h3><p className="text-xs text-muted-foreground">Opening snapshots reflect existing records at migration; changes are captured with their database transaction. A dash means no record in this location, not a physical stock issue or receipt. Earlier movements are not reconstructed.</p></div>
@@ -1017,6 +1022,8 @@ export function InventoryAdjustmentsPage() {
   const [kpis, setKpis] = useState<any>({});
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState({ item: '', type: '', quantityBefore: '', quantityAfter: '', reason: '' });
+  const [countLocation,setCountLocation]=useState('');const [countItems,setCountItems]=useState<any[]>([]);const [countLocations,setCountLocations]=useState<any[]>([]);
+  useEffect(()=>{if(createOpen)Promise.all([api.get<any>('/api/inventory'),api.get<any>('/api/inventory/locations')]).then(([i,l])=>{setCountItems(i.success?i.data||[]:[]);setCountLocations(l.success?l.data||[]:[]);}).catch(()=>{setCountItems([]);setCountLocations([]);});},[createOpen]);
 
   const adjTypes = ['gain', 'loss', 'correction', 'write_off', 'damage', 'return'];
 
@@ -1053,14 +1060,15 @@ export function InventoryAdjustmentsPage() {
 
   const handleCreate = async () => {
     if (!form.item || !form.type || !form.reason.trim() || !form.quantityBefore.trim() || !form.quantityAfter.trim()) { toast.error('Please fill in all required fields'); return; }
+    if(countItems.find(i=>i.id===form.item)?.locationId&&!countLocation){toast.error('Select the counted location');return;}
     const expectedStock = Number(form.quantityBefore), countedStock = Number(form.quantityAfter);
     if (!Number.isFinite(expectedStock) || !Number.isFinite(countedStock) || expectedStock < 0 || countedStock < 0 || expectedStock === countedStock) { toast.error('Enter two different non-negative quantities'); return; }
     setCreating(true);
     try {
       const res = await api.post('/api/inventory/adjustments', {
-        itemId: form.item, type: form.type, expectedStock, countedStock, reason: form.reason,
+        itemId: form.item, type: form.type, expectedStock, countedStock, reason: form.reason,...(countLocation?{locationId:countLocation}:{}),
       });
-      if (res.success) { toast.success('Adjustment created successfully'); setCreateOpen(false); setForm({ item: '', type: '', quantityBefore: '', quantityAfter: '', reason: '' }); fetchAdjustments(); }
+      if (res.success) { toast.success('Adjustment created successfully'); setCreateOpen(false);setCountLocation(''); setForm({ item: '', type: '', quantityBefore: '', quantityAfter: '', reason: '' }); fetchAdjustments(); }
       else toast.error(res.error || 'Failed to create adjustment');
     } catch { toast.error('Failed to create adjustment'); } finally { setCreating(false); }
   };
@@ -1096,7 +1104,7 @@ export function InventoryAdjustmentsPage() {
             ) : filtered.map(a => (
               <TableRow key={a.id} className="hover:bg-muted/30">
                 <TableCell className="font-mono text-sm font-medium">{a.adjustmentNumber}</TableCell>
-                <TableCell className="font-medium">{a.item?.name || '-'}</TableCell>
+                <TableCell className="font-medium">{a.item?.name || '-'}{a.countLocationName&&<div className="text-xs text-muted-foreground">{a.countLocationName}</div>}</TableCell>
                 <TableCell className="hidden sm:table-cell"><Badge variant="outline" className="capitalize">{a.type?.replace('_', ' ')}</Badge></TableCell>
                 <TableCell className="hidden sm:table-cell font-medium">{a.expectedStock == null || a.countedStock == null ? 'Legacy — review' : (a.countedStock > a.expectedStock ? '+' : '-') + a.quantity}</TableCell>
                 <TableCell className="hidden md:table-cell text-xs text-muted-foreground max-w-[200px] truncate">{a.reason}</TableCell>
@@ -1119,8 +1127,8 @@ export function InventoryAdjustmentsPage() {
           <div className="space-y-1.5 mb-4"><h2 className="text-lg font-semibold leading-none tracking-tight">New Inventory Adjustment</h2><p className="text-sm text-muted-foreground">Record a stock adjustment for an inventory item.</p></div>
           <div className="grid gap-4 py-2">
             <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2"><Label>Item *</Label><AsyncSearchableSelect value={form.item} onValueChange={v => setForm({ ...form, item: v })} fetchOptions={fetchItemOptions} placeholder="Search item..." /></div>
-              <p className="self-end text-sm text-muted-foreground">The item’s current registered storage location is used. This does not move stock.</p>
+              <div className="space-y-2"><Label>Item *</Label><AsyncSearchableSelect value={form.item} onValueChange={v => {setCountLocation('');setForm({ ...form, item: v,quantityBefore:'',quantityAfter:'' });}} fetchOptions={fetchItemOptions} placeholder="Search item..." /></div>
+              <div className="space-y-2"><Label>Counted location</Label><SearchableSelect value={countLocation} onValueChange={v=>{setCountLocation(v);setForm(prev=>({...prev,quantityBefore:String(countItems.find(i=>i.id===prev.item)?.stockAllocations?.find((b:any)=>b.locationId===v)?.availableQty??''),quantityAfter:''}));}} options={(countItems.find(i=>i.id===form.item)?.stockAllocations||[]).filter((b:any)=>b.locationId&&countLocations.some(l=>l.id===b.locationId&&l.isActive)).map((b:any)=>({value:b.locationId,label:(countLocations.find(l=>l.id===b.locationId)?.name||b.locationId)+' — '+b.availableQty+' available'}))} placeholder="Select storage location"/><p className="text-xs text-muted-foreground">Unassigned legacy items require aggregate review. Existing location counts affect only the chosen bucket.</p></div>
             </div>
             <div className="space-y-2"><Label>Adjustment Type *</Label><Select value={form.type} onValueChange={v => setForm({ ...form, type: v })}><SelectTrigger><SelectValue placeholder="Select type" /></SelectTrigger><SelectContent>{adjTypes.map(t => <SelectItem key={t} value={t}>{t.replace('_', ' ').replace(/\b\w/g, c => c.toUpperCase())}</SelectItem>)}</SelectContent></Select></div>
             <div className="grid grid-cols-2 gap-4">
@@ -1146,6 +1154,7 @@ export function InventoryRequestsPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
+  const [reservationLocations,setReservationLocations]=useState<Record<string,string>>({});const [storeLocations,setStoreLocations]=useState<any[]>([]);
   const [custody,setCustody]=useState<{request:any;action:'reserve'|'issue'|'release'}|null>(null);
   const [lineId,setLineId]=useState('');const [issueQty,setIssueQty]=useState('');const [custodyNote,setCustodyNote]=useState('');const [custodyBusy,setCustodyBusy]=useState(false);
   const [requests, setRequests] = useState<any[]>([]);
@@ -1211,15 +1220,16 @@ export function InventoryRequestsPage() {
     } catch { toast.error(`Failed to ${action} request`); }
   };
 
-  const openCustody=(request:any,action:'reserve'|'issue'|'release')=>{setLineId('');setIssueQty('');setCustodyNote('');setCustody({request,action});};
+  const openCustody=(request:any,action:'reserve'|'issue'|'release')=>{setLineId('');setIssueQty('');setCustodyNote('');setReservationLocations({});setStoreLocations([]);setCustody({request,action});api.get<any>('/api/inventory/locations').then(res=>setStoreLocations(res.success?res.data||[]:[])).catch(()=>setStoreLocations([]));};
   const commitCustody=async()=>{
     if(!custody||custodyBusy)return;
+    if(custody.action==='reserve'&&custody.request.items.some((line:any)=>!reservationLocations[line.id])){toast.error('Choose a reservation location for every line');return;}
     const quantity=Number(issueQty);
     if(custody.action==='issue'&&(!lineId||!Number.isFinite(quantity)||quantity<=0)){toast.error('Select a line and enter a positive quantity');return;}
     if(custody.action==='release'&&!custodyNote.trim()){toast.error('Enter the release reason');return;}
     setCustodyBusy(true);
     try{
-      const res=await api.post('/api/inventory/requests/'+custody.request.id+'/custody',{action:custody.action,expectedVersion:custody.request.custodyVersion,confirmed:true,lineId,quantity,notes:custodyNote});
+      const res=await api.post('/api/inventory/requests/'+custody.request.id+'/custody',{action:custody.action,expectedVersion:custody.request.custodyVersion,confirmed:true,lineId,quantity,notes:custodyNote,...(custody.action==='reserve'?{locations:reservationLocations}:{})});
       if(res.success){toast.success('Store custody recorded');setCustody(null);await fetchRequests();}
       else{toast.error(res.error||'Could not record custody');setCustody(null);await fetchRequests();}
     }catch{toast.error('Could not record custody; refresh before retrying');setCustody(null);await fetchRequests();}finally{setCustodyBusy(false);}
@@ -1269,7 +1279,8 @@ export function InventoryRequestsPage() {
       <ResponsiveDialog open={!!custody} onOpenChange={open=>{if(!open&&!custodyBusy)setCustody(null);}}>
         {custody&&<div className="space-y-4">
           <div><h2 className="text-lg font-semibold capitalize">{custody.action} — {custody.request.requestNumber}</h2><p className="text-sm text-muted-foreground">{custody.action==='reserve'?'Confirm the full requested quantities are set aside at their registered locations. Available stock decreases.':custody.action==='issue'?'Confirm actual handover. Available stock was already debited when reserved.':'Confirm the outstanding quantities are back in available stock. Issued quantities remain issued; this closes the request.'}</p></div>
-          <div className="max-h-[40vh] overflow-auto rounded border"><Table><TableHeader><TableRow><TableHead>Item</TableHead><TableHead>Requested</TableHead><TableHead>Reserved</TableHead><TableHead>Issued</TableHead></TableRow></TableHeader><TableBody>{custody.request.items?.map((line:any)=><TableRow key={line.id}><TableCell>{line.item?.name||line.itemId}</TableCell><TableCell>{line.quantityRequested} {line.item?.unitOfMeasure}</TableCell><TableCell>{line.quantityReserved}</TableCell><TableCell>{line.quantityFulfilled}</TableCell></TableRow>)}</TableBody></Table></div>
+          <div className="max-h-[40vh] overflow-auto rounded border"><Table><TableHeader><TableRow><TableHead>Item</TableHead><TableHead>Requested</TableHead><TableHead>Reserved</TableHead><TableHead>Issued</TableHead></TableRow></TableHeader><TableBody>{custody.request.items?.map((line:any)=><TableRow key={line.id}><TableCell>{line.item?.name||line.itemId}{line.reservationLocationId&&<div className="text-xs text-muted-foreground">{storeLocations.find(l=>l.id===line.reservationLocationId)?.name||'Recorded reservation location'}</div>}</TableCell><TableCell>{line.quantityRequested} {line.item?.unitOfMeasure}</TableCell><TableCell>{line.quantityReserved}</TableCell><TableCell>{line.quantityFulfilled}</TableCell></TableRow>)}</TableBody></Table></div>
+          {custody.action==='reserve'&&<div className="space-y-3">{custody.request.items.map((line:any)=><div key={line.id} className="space-y-1"><Label>{line.item?.name} — reserve {line.quantityRequested}</Label><SearchableSelect value={reservationLocations[line.id]||''} onValueChange={v=>setReservationLocations(prev=>({...prev,[line.id]:v}))} options={(inventoryItems.find(i=>i.id===line.itemId)?.stockAllocations||[]).filter((b:any)=>b.locationId&&b.availableQty>=line.quantityRequested&&storeLocations.some(l=>l.id===b.locationId&&l.isActive)).map((b:any)=>({value:b.locationId,label:(storeLocations.find(l=>l.id===b.locationId)?.name||b.locationId)+' — '+b.availableQty+' available'}))} placeholder="Select source location"/></div>)}</div>}
           {custody.action==='issue'&&<div className="space-y-2"><Label>Reserved item</Label><Select value={lineId} onValueChange={v=>{setLineId(v);setIssueQty('');}}><SelectTrigger><SelectValue placeholder="Choose item"/></SelectTrigger><SelectContent>{custody.request.items.filter((line:any)=>line.quantityReserved>0).map((line:any)=><SelectItem key={line.id} value={line.id}>{line.item?.name} — {line.quantityReserved} remaining</SelectItem>)}</SelectContent></Select><Label>Physical issue quantity</Label><Input type="number" min="0" step="any" value={issueQty} onChange={e=>setIssueQty(e.target.value)}/></div>}
           <div className="space-y-2"><Label>{custody.action==='release'?'Release reason *':'Notes'}</Label><Textarea value={custodyNote} onChange={e=>setCustodyNote(e.target.value)}/></div>
           <div className="flex justify-end gap-2"><Button variant="outline" disabled={custodyBusy} onClick={()=>setCustody(null)}>Cancel</Button><Button disabled={custodyBusy} onClick={commitCustody}>{custodyBusy?'Recording…':'Confirm '+custody.action}</Button></div>
@@ -1313,6 +1324,52 @@ export function InventoryRequestsPage() {
     </div>
   );
 }
+function InterplantTransfersPanel({items,locations}:{items:any[];locations:any[]}){
+  const {hasPermission,isAdmin}=useAuthStore();
+  const [rows,setRows]=useState<any[]>([]),[error,setError]=useState(''),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false);
+  const [page,setPage]=useState(1),[total,setTotal]=useState(0);
+  const [open,setOpen]=useState(false);
+  const blank={sourceItemId:'',destinationItemId:'',sourceLocationId:'',destinationLocationId:'',quantity:'',equivalenceReason:''};
+  const [form,setForm]=useState(blank),[equivalent,setEquivalent]=useState(false);
+  const [cancel,setCancel]=useState<any>(null),[reason,setReason]=useState('');
+  const load=useCallback(async()=>{
+    setLoading(true);setError('');
+    try{const r=await api.get<any>('/api/inventory/interplant-transfers?page='+page);if(r.success){setRows(r.data||[]);setTotal(r.total||0);}else{setRows([]);setTotal(0);setError(r.error||'Could not load inter-plant transfers');}}
+    catch{setRows([]);setError('Could not load inter-plant transfers');}finally{setLoading(false);}
+  },[page]);
+  useEffect(()=>{load();},[load]);
+  const source=items.find(i=>i.id===form.sourceItemId),dest=items.find(i=>i.id===form.destinationItemId);
+  const submit=async()=>{
+    if(!source||!dest||!form.sourceLocationId||!form.destinationLocationId||!equivalent||form.equivalenceReason.trim().length<10||!Number.isFinite(Number(form.quantity))||Number(form.quantity)<=0){toast.error('Complete all fields and confirm equivalent material');return;}
+    setBusy(true);
+    try{const r=await api.post('/api/inventory/interplant-transfers',{...form,quantity:Number(form.quantity),confirmEquivalent:true});if(r.success){toast.success('Inter-plant transfer requested');setOpen(false);setForm(blank);setEquivalent(false);await load();}else toast.error(r.error||'Could not request transfer');}catch{toast.error('Could not request transfer');}finally{setBusy(false);}
+  };
+  const act=async(row:any,action:'approve'|'receive'|'cancel')=>{
+    if(action==='approve'&&!await showConfirm({title:'Approve inter-plant transfer',description:'Confirm both item records represent the same physical material at the same unit cost. Both items are held against competing stock changes until receipt or cancellation.',confirmLabel:'Approve transfer'}))return;
+    if(action==='receive'&&!await showConfirm({title:'Confirm full physical receipt',description:'Confirm the entire requested quantity arrived at the destination warehouse. Source debit and destination credit are posted together.',confirmLabel:'Confirm receipt'}))return;
+    if(action==='cancel'&&reason.trim().length<5){toast.error('Enter cancellation reason');return;}
+    if(action==='cancel'&&row.status==='approved'&&!await showConfirm({title:'Confirm source custody',description:'Confirm the stock remains at or has returned to the source warehouse.',confirmLabel:'Confirm cancellation'}))return;
+    setBusy(true);
+    try{const r=await api.put('/api/inventory/interplant-transfers/'+row.id,{action,...(action==='approve'?{confirmEquivalent:true}:action==='receive'?{confirmReceived:true}:{reason,confirmReturned:true})});if(r.success){toast.success('Transfer updated');setCancel(null);await load();}else toast.error(r.error||'Could not update transfer');}catch{toast.error('Could not update transfer');}finally{setBusy(false);}
+  };
+  const option=(i:any)=>({value:i.id,label:(i.plant?.name||i.plantId)+' — '+i.itemCode+' · '+i.name});
+  return <Card className="border-border shadow-sm"><CardContent className="space-y-4 p-4 sm:p-6">
+    <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-lg font-semibold">Inter-plant transfers</h2><p className="text-sm text-muted-foreground">Move equivalent stock between separate plant-owned records. Select All Plants; write authority at both plants is required.</p></div>{!error&&(hasPermission('inventory_transfers.create')||isAdmin())&&<Button onClick={()=>{setForm(blank);setEquivalent(false);setOpen(true);}}>New inter-plant transfer</Button>}</div>
+    {error?<p role="alert" className="text-sm text-destructive">{error} <Button variant="link" onClick={load}>Retry</Button></p>:loading?<p className="text-sm text-muted-foreground">Loading transfers…</p>:<><div className="overflow-auto"><Table><TableHeader><TableRow><TableHead>Transfer</TableHead><TableHead>Source</TableHead><TableHead>Destination</TableHead><TableHead>Quantity</TableHead><TableHead>Book value</TableHead><TableHead>Status</TableHead><TableHead>Actions</TableHead></TableRow></TableHeader><TableBody>{rows.length===0?<TableRow><TableCell colSpan={7}>No inter-plant transfers.</TableCell></TableRow>:rows.map(r=><TableRow key={r.id}><TableCell className="font-mono text-xs">{r.transferNumber}</TableCell><TableCell>{r.sourcePlantName}<div className="text-xs text-muted-foreground">{r.sourceItemCode} · {r.sourceLocationName}</div></TableCell><TableCell>{r.destinationPlantName}<div className="text-xs text-muted-foreground">{r.destinationItemCode} · {r.destinationLocationName}</div></TableCell><TableCell>{r.quantity} {r.unit}</TableCell><TableCell>{formatCurrency(r.transferValue)}</TableCell><TableCell><Badge variant="outline">{r.status}</Badge></TableCell><TableCell className="whitespace-nowrap">{r.status==='pending'&&(hasPermission('inventory_transfers.approve')||isAdmin())&&<Button disabled={busy} size="sm" variant="outline" onClick={()=>act(r,'approve')}>Approve</Button>}{r.status==='approved'&&(hasPermission('inventory_transfers.update')||isAdmin())&&<Button disabled={busy} size="sm" variant="outline" onClick={()=>act(r,'receive')}>Confirm receipt</Button>}{['pending','approved'].includes(r.status)&&(hasPermission('inventory_transfers.update')||isAdmin())&&<Button disabled={busy} variant="ghost" size="sm" onClick={()=>{setReason('');setCancel(r);}}>Cancel</Button>}</TableCell></TableRow>)}</TableBody></Table></div><div className="flex items-center justify-end gap-2"><Button variant="outline" size="sm" disabled={page<=1} onClick={()=>setPage(p=>p-1)}>Previous</Button><span className="text-sm">{page} / {Math.max(1,Math.ceil(total/25))}</span><Button variant="outline" size="sm" disabled={page*25>=total} onClick={()=>setPage(p=>p+1)}>Next</Button></div></>}
+    <ResponsiveDialog open={open} onOpenChange={setOpen}><div className="space-y-3"><h2 className="text-lg font-semibold">Request inter-plant transfer</h2><p className="text-sm text-muted-foreground">Choose existing matching item records. Equal unit costs and units are required; no automatic SKU mapping.</p>
+      <Label>Source item</Label><SearchableSelect value={form.sourceItemId} onValueChange={v=>setForm({...blank,sourceItemId:v})} options={items.filter(i=>i.isActive!==false&&i.locationId&&i.currentStock>0).map(option)} placeholder="Select source item"/>
+      <Label>Source warehouse</Label><SearchableSelect value={form.sourceLocationId} onValueChange={v=>setForm(p=>({...p,sourceLocationId:v}))} options={(source?.stockAllocations||[]).filter((b:any)=>b.locationId&&b.availableQty>0&&locations.some(l=>l.id===b.locationId&&l.isActive)).map((b:any)=>({value:b.locationId,label:(locations.find(l=>l.id===b.locationId)?.name||b.locationId)+' — '+b.availableQty+' available'}))} placeholder="Select source warehouse"/>
+      <Label>Destination item</Label><SearchableSelect value={form.destinationItemId} onValueChange={v=>setForm(p=>({...p,destinationItemId:v,destinationLocationId:''}))} options={items.filter(i=>source&&i.plantId!==source.plantId&&i.isActive!==false&&i.locationId&&i.unitOfMeasure===source.unitOfMeasure&&i.category===source.category&&i.unitCost!==null&&i.unitCost===source.unitCost).map(option)} placeholder="Select equivalent destination item"/>
+      <Label>Destination warehouse</Label><SearchableSelect value={form.destinationLocationId} onValueChange={v=>setForm(p=>({...p,destinationLocationId:v}))} options={locations.filter(l=>dest&&l.plantId===dest.plantId&&l.isActive).map(l=>({value:l.id,label:l.name}))} placeholder="Select destination warehouse"/>
+      <Label>Transfer quantity</Label><Input type="number" min="0" step="any" value={form.quantity} onChange={e=>setForm(p=>({...p,quantity:e.target.value}))}/>
+      <Label>Evidence of physical item equivalence</Label><Textarea value={form.equivalenceReason} onChange={e=>setForm(p=>({...p,equivalenceReason:e.target.value}))} placeholder="Manufacturer part number, specification, engineer verification…"/>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={equivalent} onChange={e=>setEquivalent(e.target.checked)}/> I confirm the item records represent equivalent physical stock.</label>
+      <div className="flex justify-end gap-2"><Button variant="outline" onClick={()=>setOpen(false)}>Cancel</Button><Button disabled={busy} onClick={submit}>Submit request</Button></div>
+    </div></ResponsiveDialog>
+    <ResponsiveDialog open={!!cancel} onOpenChange={v=>{if(!v)setCancel(null);}}><div className="space-y-3"><h2 className="text-lg font-semibold">Cancel transfer</h2><Label>Reason</Label><Textarea value={reason} onChange={e=>setReason(e.target.value)}/><Button disabled={busy||reason.trim().length<5} onClick={()=>cancel&&act(cancel,'cancel')}>Confirm cancellation</Button></div></ResponsiveDialog>
+  </CardContent></Card>;
+}
+
 export function InventoryTransfersPage() {
   const { hasPermission, isAdmin } = useAuthStore();
   const [search, setSearch] = useState('');
@@ -1361,11 +1418,14 @@ export function InventoryTransfersPage() {
   const handleCreate = async () => {
     if (!form.item || !form.quantity || !form.fromLocation || !form.toLocation) { toast.error('Please fill in all required fields'); return; }
     if (form.fromLocation === form.toLocation) { toast.error('From and To locations cannot be the same'); return; }
+    const source=inventoryItems.find(i=>i.id===form.item)?.stockAllocations?.find((b:any)=>b.locationId===form.fromLocation);
+    if(!source||!Number.isFinite(Number(form.quantity))||Number(form.quantity)<=0||Number(form.quantity)>source.availableQty){toast.error('Enter a positive quantity within the source balance');return;}
     setCreating(true);
     try {
       const res = await api.post('/api/inventory/transfers', {
         itemId: form.item,
-        quantity: parseFloat(form.quantity),
+        allocationMode:'allocated',
+        quantity: Number(form.quantity),
         fromLocationId: form.fromLocation,
         toLocationId: form.toLocation,
         notes: form.notes || null,
@@ -1377,8 +1437,9 @@ export function InventoryTransfersPage() {
 
   const handleAction = async (id: string, action: 'approve' | 'complete' | 'cancel') => {
     try {
-      if (action === 'complete' && !await showConfirm({title:'Confirm physical relocation',description:'Confirm that the entire recorded stock has arrived at the destination. Its location changes, not its total balance.',confirmLabel:'Confirm receipt'})) return;
-      const res = await api.put(`/api/inventory/transfers/${id}`, { action, ...(action === 'complete' ? { confirmReceived: true } : {}) });
+      if (action === 'complete' && !await showConfirm({title:'Confirm physical relocation',description:'Confirm the requested quantity has physically arrived at the destination. Total item stock stays unchanged.',confirmLabel:'Confirm receipt'})) return;
+      if(action==='cancel'&&transfers.find(t=>t.id===id)?.status==='in_transit'&&!await showConfirm({title:'Confirm stock at source',description:'Confirm the full transfer quantity remains at or has returned to its source location.',confirmLabel:'Confirm cancellation'}))return;
+      const res = await api.put(`/api/inventory/transfers/${id}`, { action, ...(action === 'complete' ? { confirmReceived: true } : {}),...(action==='cancel'?{confirmReturned:true}:{}) });
       if (res.success) { toast.success(`Transfer ${action}d`); fetchTransfers(); }
       else toast.error(res.error || `Failed to ${action}`);
     } catch { toast.error(`Failed to ${action}`); }
@@ -1387,10 +1448,10 @@ export function InventoryTransfersPage() {
   return (
     <div className="page-content">
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <div><h1 className="text-2xl font-bold tracking-tight">Inventory Transfers</h1><p className="text-muted-foreground mt-1">Relocate the entire stock of an item between verified locations</p></div>
+        <div><h1 className="text-2xl font-bold tracking-tight">Inventory Transfers</h1><p className="text-muted-foreground mt-1">Transfer part or all of available stock between verified same-plant locations</p></div>
         {(hasPermission('inventory_transfers.create') || isAdmin()) && <Button onClick={() => setCreateOpen(true)} className="bg-emerald-600 hover:bg-emerald-700 text-white"><Plus className="h-4 w-4 mr-2" />New Transfer</Button>}
       </div>
-      <div className="rounded-lg border bg-muted/30 p-3 text-sm">Only whole-stock relocation is supported. Both locations must have confirmed ownership by the same plant. Partial or cross-plant transfers require a location balance ledger.</div>
+      <div className="rounded-lg border bg-muted/30 p-3 text-sm">Choose the actual source and quantity. Approval holds stock changes for this item until confirmed receipt or cancellation. Use the inter-plant panel below for transfers between separate plant-owned records.</div>
       {loadError && <div role="alert" className="text-sm text-destructive">{loadError} <Button variant="link" onClick={fetchTransfers}>Retry</Button></div>}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {kpiCards.map(k => { const I = k.icon; return (
@@ -1403,7 +1464,7 @@ export function InventoryTransfersPage() {
       </div>
       <Card className="border-0 shadow-sm">
         <div className="overflow-x-auto rounded border">
-          <Table><TableHeader><TableRow><TableHead>Transfer #</TableHead><TableHead>Item</TableHead><TableHead>Qty</TableHead><TableHead className="hidden sm:table-cell">From</TableHead><TableHead className="hidden sm:table-cell">To</TableHead><TableHead>Status</TableHead><TableHead className="hidden md:table-cell">Date</TableHead><TableHead className="hidden lg:table-cell">Actions</TableHead></TableRow></TableHeader><TableBody>
+          <Table><TableHeader><TableRow><TableHead>Transfer #</TableHead><TableHead>Item</TableHead><TableHead>Qty</TableHead><TableHead className="hidden sm:table-cell">From</TableHead><TableHead className="hidden sm:table-cell">To</TableHead><TableHead>Status</TableHead><TableHead className="hidden md:table-cell">Date</TableHead><TableHead>Actions</TableHead></TableRow></TableHeader><TableBody>
             {loading ? (<TableRow><TableCell colSpan={8} className="h-48 text-center"><Loader2 className="h-6 w-6 animate-spin mx-auto" /></TableCell></TableRow>) : filtered.length === 0 ? (
               <TableRow><TableCell colSpan={8} className="h-48"><EmptyState icon={Truck} title="No transfers found" description="Try adjusting your search or filters." /></TableCell></TableRow>
             ) : filtered.map((t: any) => (
@@ -1415,7 +1476,7 @@ export function InventoryTransfersPage() {
                 <TableCell className="hidden sm:table-cell"><Badge variant="outline" className="bg-sky-50 text-sky-700 border-sky-200">{t.toLocation?.code || '-'}</Badge></TableCell>
                 <TableCell><Badge variant="outline" className={transferStatusColors[t.status]}>{t.status?.replace('_', ' ').toUpperCase()}</Badge></TableCell>
                 <TableCell className="hidden md:table-cell text-xs text-muted-foreground">{formatDate(t.createdAt)}</TableCell>
-                <TableCell className="hidden lg:table-cell">
+                <TableCell className="whitespace-nowrap">
                   {(hasPermission('inventory_transfers.approve') || isAdmin()) && t.status === 'pending' && <Button size="sm" variant="outline" className="h-7 text-xs mr-1" onClick={() => handleAction(t.id, 'approve')}>Approve</Button>}
                   {(hasPermission('inventory_transfers.update') || isAdmin()) && t.status === 'in_transit' && <Button size="sm" variant="outline" className="h-7 text-xs mr-1" onClick={() => handleAction(t.id, 'complete')}>Complete</Button>}
                   {(hasPermission('inventory_transfers.update') || isAdmin()) && (t.status === 'pending' || t.status === 'in_transit') && <Button size="sm" variant="ghost" className="h-7 text-xs text-red-600" onClick={() => handleAction(t.id, 'cancel')}>Cancel</Button>}
@@ -1427,19 +1488,19 @@ export function InventoryTransfersPage() {
       </Card>
       <ResponsiveDialog open={createOpen} onOpenChange={setCreateOpen}>
         
-          <div className="space-y-1.5 mb-4"><h2 className="text-lg font-semibold leading-none tracking-tight">New Inventory Transfer</h2><p className="text-sm text-muted-foreground">Request relocation of the entire current stock without changing the total balance.</p></div>
+          <div className="space-y-1.5 mb-4"><h2 className="text-lg font-semibold leading-none tracking-tight">New Inventory Transfer</h2><p className="text-sm text-muted-foreground">Choose an allocated source and destination. Total item stock does not change.</p></div>
           <div className="grid gap-4 py-2">
             <div className="space-y-2"><Label>Item *</Label>
               <SearchableSelect
                 value={form.item}
-                onValueChange={v=>{const item=inventoryItems.find(i=>i.id===v);setForm(prev=>({...prev,item:v,quantity:item?String(item.currentStock):'',fromLocation:item?.locationId||'',toLocation:''}));}}
-                options={inventoryItems.filter(i=>i.isActive!==false&&i.locationId&&i.currentStock>0&&locations.some(l=>l.id===i.locationId&&l.isActive&&l.plantId===i.plantId)).map(i=>({value:i.id,label:`${i.name} (${i.itemCode})`}))}
+                onValueChange={v=>{const item=inventoryItems.find(i=>i.id===v);const bucket=item?.stockAllocations?.find((b:any)=>b.availableQty>0&&locations.some(l=>l.id===b.locationId&&l.isActive&&l.plantId===item.plantId));setForm(prev=>({...prev,item:v,quantity:'',fromLocation:bucket?.locationId||'',toLocation:''}));}}
+                options={inventoryItems.filter(i=>i.isActive!==false&&i.locationId&&i.stockAllocations?.some((b:any)=>b.availableQty>0&&locations.some(l=>l.id===b.locationId&&l.isActive&&l.plantId===i.plantId))).map(i=>({value:i.id,label:`${i.name} (${i.itemCode})`}))}
                 placeholder="Select item with registered location..."
               />
             </div>
             <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2"><Label>Whole-stock quantity</Label><Input value={form.quantity} readOnly placeholder="Select item" /></div>
-              <div className="space-y-2"><Label>Registered source</Label><Input value={locations.find(l=>l.id===form.fromLocation)?.name||''} readOnly placeholder="Select item" /></div>
+              <div className="space-y-2"><Label>Source location *</Label><SearchableSelect value={form.fromLocation} onValueChange={v=>setForm(prev=>({...prev,fromLocation:v,toLocation:'',quantity:''}))} options={(inventoryItems.find(i=>i.id===form.item)?.stockAllocations||[]).filter((b:any)=>b.availableQty>0&&locations.some(l=>l.id===b.locationId&&l.isActive)).map((b:any)=>({value:b.locationId,label:(locations.find(l=>l.id===b.locationId)?.name||b.locationId)+' — '+b.availableQty+' available'}))} placeholder="Select source"/></div>
+              <div className="space-y-2"><Label>Transfer quantity *</Label><Input type="number" min="0" step="any" value={form.quantity} onChange={e=>setForm(prev=>({...prev,quantity:e.target.value}))} placeholder="Enter quantity"/></div>
             </div>
             <div className="space-y-2"><Label>To Location *</Label>
               <AsyncSearchableSelect
@@ -1468,6 +1529,7 @@ export function InventoryTransfersPage() {
           </div>
         
       </ResponsiveDialog>
+      <InterplantTransfersPanel items={inventoryItems} locations={locations}/>
     </div>
   );
 }
@@ -1839,11 +1901,15 @@ export function InventoryReceivingPage() {
   const [purchaseOrders, setPurchaseOrders] = useState<any[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [receiveLocation,setReceiveLocation]=useState('');const [receiveOptions,setReceiveOptions]=useState<any>(null);const [receiveOptionsError,setReceiveOptionsError]=useState(false);
+  const [releaseLocation,setReleaseLocation]=useState('');const [releaseOptions,setReleaseOptions]=useState<any>(null);const [releaseOptionsError,setReleaseOptionsError]=useState(false);
   const [form, setForm] = useState({ purchaseOrder: '', itemId: '', quantity: '', condition: 'good', notes: '' });
   const [dispositionRecord, setDispositionRecord] = useState<any | null>(null);
   const [dispositionAction, setDispositionAction] = useState('');
   const [dispositionNotes, setDispositionNotes] = useState('');
   const [disposing, setDisposing] = useState(false);
+  useEffect(()=>{if(!createOpen||!form.itemId)return;let cancelled=false;setReceiveOptions(null);setReceiveOptionsError(false);setReceiveLocation('');api.get<any>('/api/inventory/'+form.itemId+'/storage-options').then(res=>{if(cancelled)return;if(res.success)setReceiveOptions(res.data);else setReceiveOptionsError(true);}).catch(()=>{if(!cancelled)setReceiveOptionsError(true);});return()=>{cancelled=true;};},[createOpen,form.itemId]);
+  useEffect(()=>{if(!dispositionRecord?.item?.id)return;let cancelled=false;setReleaseOptions(null);setReleaseOptionsError(false);setReleaseLocation(dispositionRecord.stockLocationId||'');api.get<any>('/api/inventory/'+dispositionRecord.item.id+'/storage-options').then(res=>{if(cancelled)return;if(res.success)setReleaseOptions(res.data);else setReleaseOptionsError(true);}).catch(()=>{if(!cancelled)setReleaseOptionsError(true);});return()=>{cancelled=true;};},[dispositionRecord]);
   const canReceiveInventory = isAdmin()
     || hasPermission('inventory.update')
     || hasPermission('inventory.stock_in')
@@ -1909,11 +1975,14 @@ export function InventoryReceivingPage() {
 
   const handleCreate = async () => {
     if (!form.purchaseOrder || !form.itemId || !form.quantity) { toast.error('PO, item, and quantity are required'); return; }
+    if(!receiveOptions||receiveOptionsError){toast.error('Storage choices must load before receiving');return;}
+    if(receiveOptions.primaryLocationId&&!receiveLocation){toast.error('Choose intended usable storage location');return;}
     setCreating(true);
     try {
       const res = await api.post(`/api/purchase-orders/${form.purchaseOrder}/receive`, {
         itemId: form.itemId,
         quantityReceived: parseFloat(form.quantity),
+        ...(receiveLocation?{locationId:receiveLocation}:{}),
         condition: form.condition,
         notes: form.notes || null,
       });
@@ -1931,10 +2000,14 @@ export function InventoryReceivingPage() {
 
   const handleDisposition = async () => {
     if (!dispositionRecord || !dispositionAction) { toast.error('Select a disposition action'); return; }
+    const credit=['stock_as_is','return_from_repair'].includes(dispositionAction);
+    if(credit&&(!releaseOptions||releaseOptionsError)){toast.error('Storage choices must load before release');return;}
+    if(credit&&releaseOptions.primaryLocationId&&!releaseLocation){toast.error('Choose actual release location');return;}
     setDisposing(true);
     try {
       const res = await api.post(`/api/receiving-records/${dispositionRecord.id}/disposition`, {
         action: dispositionAction,
+        ...(credit&&releaseLocation?{locationId:releaseLocation}:{}),
         notes: dispositionNotes || null,
       });
       if (res.success) {
@@ -2030,11 +2103,12 @@ export function InventoryReceivingPage() {
               <div className="space-y-2"><Label>Quantity *</Label><Input type="number" min="0.001" step="0.001" max={availablePOItems.find((pi: any) => pi.itemId === form.itemId && pi.poId === form.purchaseOrder)?.remaining || undefined} placeholder="10" value={form.quantity} onChange={e => setForm({ ...form, quantity: e.target.value })} /></div>
               <div className="space-y-2"><Label>Condition</Label><Select value={form.condition} onValueChange={v => setForm({ ...form, condition: v })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="good">Good</SelectItem><SelectItem value="damaged">Damaged</SelectItem><SelectItem value="defective">Defective</SelectItem></SelectContent></Select></div>
             </div>
+            {form.itemId&&(receiveOptionsError?<p role="alert" className="text-sm text-destructive">Could not load storage locations. Reopen the receipt and retry.</p>:!receiveOptions?<p className="text-sm text-muted-foreground">Loading storage locations…</p>:receiveOptions.primaryLocationId?<div className="space-y-2"><Label>Intended usable storage *</Label><SearchableSelect value={receiveLocation} onValueChange={setReceiveLocation} options={receiveOptions.locations.map((l:any)=>({value:l.id,label:l.name+' — '+l.availableQty+' available'}))} placeholder="Select warehouse"/><p className="text-xs text-muted-foreground">Damaged or defective receipts remain quarantined until a separate stock release.</p></div>:<p className="text-xs text-muted-foreground">Legacy item has no registered primary location; receipt remains unassigned.</p>)}
             <div className="space-y-2"><Label>Notes</Label><Textarea placeholder="Any observations, discrepancies, or special instructions..." value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} rows={2} /></div>
           </div>
           <div className="flex flex-col-reverse gap-2 mt-4 sm:flex-row sm:justify-end">
             <Button variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>
-            <Button onClick={handleCreate} disabled={creating} className="bg-emerald-600 hover:bg-emerald-700 text-white">{creating ? 'Receiving...' : 'Receive Items'}</Button>
+            <Button onClick={handleCreate} disabled={creating||!receiveOptions||receiveOptionsError||(!!receiveOptions.primaryLocationId&&!receiveLocation)} className="bg-emerald-600 hover:bg-emerald-700 text-white">{creating ? 'Receiving...' : 'Receive Items'}</Button>
           </div>
         
       </ResponsiveDialog>
@@ -2060,12 +2134,13 @@ export function InventoryReceivingPage() {
             <Label>Inspection / Disposition Notes</Label>
             <Textarea value={dispositionNotes} onChange={e => setDispositionNotes(e.target.value)} rows={3} placeholder="Inspection result, supplier return reference, repair vendor, scrap reason, or release justification..." />
           </div>
+          {['stock_as_is','return_from_repair'].includes(dispositionAction)&&(releaseOptionsError?<p role="alert" className="text-sm text-destructive">Storage choices unavailable.</p>:!releaseOptions?<p>Loading locations…</p>:releaseOptions.primaryLocationId?<div className="space-y-2"><Label>Actual release location *</Label><SearchableSelect value={releaseLocation} onValueChange={setReleaseLocation} options={releaseOptions.locations.map((l:any)=>({value:l.id,label:l.name}))} placeholder="Choose storage location"/></div>:null)}
           {['stock_as_is', 'return_from_repair'].includes(dispositionAction) && <div className="rounded-md border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">This action will add the full received quantity to usable inventory and write a stock ledger movement.</div>}
           {dispositionAction === 'send_for_repair' && <div className="rounded-md border border-sky-200 bg-sky-50 p-3 text-xs text-sky-800">Stock stays outside usable inventory until the repaired receipt is explicitly returned to stock.</div>}
         </div>}
         <div className="flex flex-col-reverse gap-2 mt-4 sm:flex-row sm:justify-end">
           <Button variant="outline" onClick={() => setDispositionRecord(null)}>Cancel</Button>
-          <Button onClick={handleDisposition} disabled={disposing || !dispositionAction}>{disposing ? 'Updating...' : 'Confirm Disposition'}</Button>
+          <Button onClick={handleDisposition} disabled={disposing || !dispositionAction || (['stock_as_is','return_from_repair'].includes(dispositionAction)&&(!releaseOptions||releaseOptionsError||(!!releaseOptions.primaryLocationId&&!releaseLocation)))}>{disposing ? 'Updating...' : 'Confirm Disposition'}</Button>
         </div>
       </ResponsiveDialog>
     </div>

@@ -1,0 +1,7 @@
+# Inter-plant inventory transfers — equal-cost controlled workflow
+
+Separate plant-owned inventory item records are required. The operator explicitly identifies equivalent physical stock and documents evidence; approval reconfirms equivalence. Units, category and recorded unit cost must match; conflicting supplier part numbers are rejected. Missing cost or unequal cost is blocked instead of silently changing valuation. Both plants must be active, both locations registered, source quantity sufficient, and the actor must have write authority in both plants in All Plants scope. Requests are visible only to actors able to read both plants.
+
+Approval places a conservative hold on both item records. Physical receipt confirmation completes a matched source debit and destination credit in a serializable transaction with two scoped audit records. Source/destination location journal events and durable movement IDs preserve evidence. A failed leg rolls back the entire transaction. Cancellation of approved transfer requires confirmation that stock is at source. No separate dispatch/in-transit asset account is claimed; approved status is a hold, not shipment accounting.
+
+This is inventory subledger quantity and equal-unit-cost book-value preservation, not general-ledger posting or cross-currency transfer. Unequal valuation and intercompany/cross-currency accounting require approved finance policy before implementation. The physical equivalence assertion is operator evidence, not independent OEM verification. No historical data changes.

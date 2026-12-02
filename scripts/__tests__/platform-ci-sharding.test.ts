@@ -25,7 +25,9 @@ describe('isolated parallel platform browser validation', () => {
   });
 
   it('requires aggregate matrix success before release', () => {
-    expect(gate).toContain('needs: [lint, typecheck, unit-tests, build, container-build, repairs-uat, e2e-tests]');
+    expect(gate).toContain('needs: [lint, typecheck, unit-tests, inventory-migration-preflight, build, container-build, repairs-uat, e2e-tests]');
+    expect(gate).toContain('MIGRATIONS: ${{ needs.inventory-migration-preflight.result }}');
+    expect(gate).toContain('"$MIGRATIONS"');
     expect(gate).toContain('E2E: ${{ needs.e2e-tests.result }}');
     expect(gate).toContain('[[ "$result" == "success" ]]');
   });

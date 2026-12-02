@@ -18,7 +18,7 @@ test('Allocation projection follows stock writes and exposes scoped readiness',a
   expect(await allocation()).toEqual([expect.objectContaining({plantId:a,locationId:null,availableQty:9})]);
   const endpoint='/api/inventory/locations/allocation-readiness?search='+code;
   const missing=await request.get(endpoint,{headers:headers(a)});expect(missing.status(),await missing.text()).toBe(200);
-  expect((await missing.json()).data).toMatchObject({needsReview:1,ready:0,items:[expect.objectContaining({id:item.id,status:'missing_location'})],physicalCountVerified:false,splitTransfersEnabled:false});
+  expect((await missing.json()).data).toMatchObject({needsReview:1,ready:0,items:[expect.objectContaining({id:item.id,status:'missing_location'})],physicalCountVerified:false,splitTransfersEnabled:true});
   const foreign=await request.get(endpoint,{headers:headers(b)});expect(foreign.status()).toBe(200);expect((await foreign.json()).data.items).toEqual([]);
   const row=(await allocation())[0];
   await expect(db.inventoryStockAllocation.update({where:{id:row.id},data:{availableQty:99}})).rejects.toThrow();

@@ -398,8 +398,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
       case 'storekeeper_approve': {
         const qty = approvedQuantity ?? quantityApproved ?? matReq.quantityApproved;
-        updated = await reserveMaterialRequest(id, session.userId, qty);
-        await db.auditLog.create({ data: { userId: session.userId, action: 'material_request_storekeeper_approve', entityType: 'repair_material_request', entityId: id, newValues: JSON.stringify({ action: 'storekeeper_approve', status: 'storekeeper_approved', approvedQuantity: qty, previousApprovedQuantity: matReq.quantityApproved, quantityChanged: qty !== matReq.quantityApproved, stockReserved: updated.stockReserved, itemId: matReq.itemId || null }) } });
+        if(body.locationId!==undefined&&(typeof body.locationId!=='string'||!body.locationId.trim()))return NextResponse.json({success:false,error:'Choose a valid stock location'},{status:400});
+        updated = await reserveMaterialRequest(id, session.userId, qty,body.locationId);
+        await db.auditLog.create({ data: { userId: session.userId, action: 'material_request_storekeeper_approve', entityType: 'repair_material_request', entityId: id, newValues: JSON.stringify({ action: 'storekeeper_approve', status: 'storekeeper_approved', approvedQuantity: qty, previousApprovedQuantity: matReq.quantityApproved, quantityChanged: qty !== matReq.quantityApproved, stockReserved: updated.stockReserved, stockLocationId:updated.stockLocationId||null,itemId: matReq.itemId || null }) } });
         await notifyUser(matReq.requestedById, 'repair_material_request', 'Material Request Ready for Issuance', `${qty} ${matReq.unit} of ${matReq.itemName} approved by store keeper. Ready for pickup.`, 'repair_material_request', id, `material-requests?id=${id}`);
         break;
       }

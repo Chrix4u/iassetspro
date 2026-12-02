@@ -41,7 +41,7 @@ async function update(request:NextRequest,params:Promise<{id:string}>,deactivate
       }else if(body.plantId!==undefined&&body.plantId!==plantId)return reject(409,'Location plant ownership cannot be reassigned');
       const fields=parseLocationFields(body);
       if(fields.isActive===false){
-        if(await tx.inventoryItem.findFirst({where:{locationId:id},select:{id:true}}))return reject(409,'Relocate assigned inventory before deactivating this location');
+        if(await tx.inventoryStockAllocation.findFirst({where:{locationId:id},select:{id:true}}))return reject(409,'Relocate assigned inventory before deactivating this location');
         if(await tx.inventoryTransfer.findFirst({where:{OR:[{fromLocationId:id},{toLocationId:id}],status:{in:['pending','in_transit']}},select:{id:true}}))return reject(409,'Resolve open transfers before deactivation');
       }
       const updated=await tx.inventoryLocation.updateMany({where:{id,plantId:existing.plantId},data:{...fields,plantId}});

@@ -1,3 +1,6 @@
+import { locationAvailable,recordLocationMovement } from '@/lib/inventory-location-movement';
+import { RelocationError } from '@/lib/inventory-relocation';
+import { canWriteInventoryPlant } from '@/lib/inventory-plant-ownership';
 import { inventoryAvailableClaim, inventoryMovementLocation } from '@/lib/inventory-available-claim';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
@@ -26,6 +29,8 @@ export async function POST(
     const body = await request.json();
     const itemId = typeof body.itemId === 'string' ? body.itemId : '';
     const qty = Number(body.quantityReceived);
+    const locationId=body.locationId??null;
+    if(locationId!==null&&(typeof locationId!=='string'||!locationId.trim()))return NextResponse.json({success:false,error:'Invalid receiving location'},{status:400});
     const condition = body.condition == null ? 'good' : String(body.condition);
     if (!VALID_CONDITIONS.includes(condition as (typeof VALID_CONDITIONS)[number])) {
       return NextResponse.json({ success: false, error: `Invalid receiving condition: ${condition}` }, { status: 400 });
@@ -57,6 +62,10 @@ export async function POST(
       if (!poItem.item.isActive) throw new Error('VALIDATION:Cannot receive stock into an inactive inventory item');
       if (!canAccessPlantStrict(plantScope, poItem.item.plantId)) throw new Error('FORBIDDEN:Inventory item is outside your plant scope');
 
+      const selectedBefore=locationId!==null?await (async()=>{
+        if(!(await canWriteInventoryPlant(plantScope,session,poItem.item.plantId)))throw new Error('FORBIDDEN:Plant write access required');
+        return locationAvailable(tx,poItem.item,locationId,true);
+      })():null;
       const remaining = Math.max(0, poItem.quantity - poItem.quantityReceived);
       if (qty > remaining + EPSILON) {
         throw new Error(`VALIDATION:Receipt quantity (${qty}) exceeds remaining PO quantity (${remaining})`);
@@ -73,6 +82,9 @@ export async function POST(
       let newStock = previousStock;
       if (stockCredited) {
         newStock = previousStock + qty;
+        if(locationId!==null&&selectedBefore!==null){
+          await recordLocationMovement(tx,poItem.item,{locationId,before:selectedBefore,after:selectedBefore+qty,type:'in',actorId:session.userId,reason:`PO Receipt ${po.poNumber}`,referenceType:'purchase_order',referenceId:id,notes,allowNew:true});
+        }else{
         const stockClaim = await tx.inventoryItem.updateMany(inventoryAvailableClaim(poItem.item,newStock));
         if (stockClaim.count !== 1) throw new Error('CONFLICT:Inventory stock changed concurrently; refresh and retry');
 
@@ -91,6 +103,7 @@ export async function POST(
             notes,
           },
         });
+        }
       }
 
       await tx.receivingRecord.create({
@@ -101,6 +114,7 @@ export async function POST(
           condition,
           custodyStatus: stockCredited ? 'stocked' : 'quarantined',
           receivedById: session.userId,
+          ...(locationId!==null?{stockLocationId:locationId,stockLocationUnit:poItem.item.unitOfMeasure}:{}),
           notes,
         },
       });
@@ -123,7 +137,7 @@ export async function POST(
           entityType: 'purchase_order',
           entityId: id,
           oldValues: JSON.stringify({ status: po.status, quantityReceived: poItem.quantityReceived, currentStock: previousStock }),
-          newValues: JSON.stringify({ status: newStatus, quantityReceived: poItem.quantityReceived + qty, condition, stockCredited, currentStock: newStock }),
+          newValues: JSON.stringify({ status: newStatus, quantityReceived: poItem.quantityReceived + qty, condition, stockCredited, currentStock: newStock,stockLocationId:locationId }),
         },
       });
 
@@ -149,6 +163,7 @@ export async function POST(
 
     return NextResponse.json({ success: true, data: finalPO, receipt: result });
   } catch (error: unknown) {
+    if(error instanceof RelocationError)return NextResponse.json({success:false,error:error.message},{status:error.status});
     const raw = error instanceof Error ? error.message : 'Failed to receive items';
     if (raw.startsWith('NOT_FOUND:')) return NextResponse.json({ success: false, error: raw.slice(10) }, { status: 404 });
     if (raw.startsWith('FORBIDDEN:')) return NextResponse.json({ success: false, error: raw.slice(10) }, { status: 403 });

@@ -1273,6 +1273,8 @@ model StockMovement {
   allocationPlantId    String?
   allocationLocationId String?
   allocationUnit       String?
+  allocationBefore     Float?
+  allocationAfter      Float?
 
   item        InventoryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
   performedBy User          @relation(fields: [performedById], references: [id])
@@ -1754,6 +1756,8 @@ model InventoryAdjustment {
   createdById           String
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
+  allocationMode        String    @default("aggregate")
+  countLocationName     String?
 
   item       InventoryItem @relation(fields: [itemId], references: [id])
   approvedBy User?         @relation("InvAdjApprovedBy", fields: [approvedById], references: [id])
@@ -1821,6 +1825,7 @@ model InventoryTransfer {
   notes          String?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
+  allocationMode String    @default("whole")
 
   item         InventoryItem      @relation(fields: [itemId], references: [id])
   fromLocation InventoryLocation? @relation("InvTransferFrom", fields: [fromLocationId], references: [id])
@@ -1909,6 +1914,8 @@ model ReceivingRecord {
   dispositionNotes  String?
   dispositionedAt   DateTime?
   createdAt         DateTime  @default(now())
+  stockLocationId   String?
+  stockLocationUnit String?
 
   po              PurchaseOrder @relation(fields: [poId], references: [id])
   item            InventoryItem @relation(fields: [itemId], references: [id])
@@ -2905,6 +2912,8 @@ model RepairMaterialRequest {
   pickedBy                    String? // who picked the items
   createdAt                   DateTime  @default(now())
   updatedAt                   DateTime  @updatedAt
+  stockLocationId             String?
+  stockLocationUnit           String?
 
   // WorkOrder relation
   workOrder WorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
@@ -3185,6 +3194,8 @@ model SparePartReturn {
   requestedById        String // → User (technician who returned the part)
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
+  stockLocationId      String?
+  stockLocationUnit    String?
 
   workOrder          WorkOrder?             @relation(fields: [workOrderId], references: [id])
   component          ComponentRegistry?     @relation("SparePartReturnComponent", fields: [componentId], references: [id])
@@ -5787,4 +5798,49 @@ model SiteScanAlignment {
   @@index([cadModelId])
   @@index([assetId, isApproved])
   @@map("site_scan_alignments")
+}
+
+// Separate plant-owned item identities; historical source/destination snapshots
+// are retained even when master data names change. No inferred SKU mapping.
+model InventoryInterplantTransfer {
+  id                      String    @id @default(cuid())
+  transferNumber          String    @unique
+  sourceItemId            String
+  destinationItemId       String
+  sourcePlantId           String
+  destinationPlantId      String
+  sourceLocationId        String
+  destinationLocationId   String
+  sourceItemCode          String
+  destinationItemCode     String
+  sourceItemName          String
+  destinationItemName     String
+  sourcePlantName         String
+  destinationPlantName    String
+  sourceLocationName      String
+  destinationLocationName String
+  unit                    String
+  quantity                Float
+  unitCost                Float
+  transferValue           Float
+  equivalenceReason       String
+  status                  String    @default("pending")
+  requestedById           String
+  approvedById            String?
+  receivedById            String?
+  cancelledById           String?
+  approvedAt              DateTime?
+  receivedAt              DateTime?
+  cancelledAt             DateTime?
+  cancellationReason      String?
+  sourceMovementId        String?   @unique
+  destinationMovementId   String?   @unique
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  @@index([sourcePlantId, createdAt])
+  @@index([destinationPlantId, createdAt])
+  @@index([sourceItemId, status])
+  @@index([destinationItemId, status])
+  @@map("inventory_interplant_transfers")
 }

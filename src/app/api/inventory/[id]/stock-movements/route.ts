@@ -1,3 +1,4 @@
+import { locationAvailable,recordLocationMovement } from '@/lib/inventory-location-movement';
 import { inventoryAvailableClaim, inventoryMovementLocation } from '@/lib/inventory-available-claim';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
@@ -49,6 +50,8 @@ export async function POST(
 
     const { id } = await params;
     const body = await request.json();
+    const locationId=body.locationId===undefined?null:body.locationId;
+    if(locationId!==null&&(typeof locationId!=='string'||!locationId.trim()))return NextResponse.json({success:false,error:'Invalid location'}, {status:400});
     const type = typeof body.type === 'string' ? body.type : '';
     const quantity = Number(body.quantity);
     const reason = typeof body.reason === 'string' && body.reason.trim() ? body.reason.trim() : null;
@@ -82,7 +85,24 @@ export async function POST(
       if (!item.isActive) throw new Error('VALIDATION:Cannot move stock for inactive item');
       if (!(await canWriteInventoryPlant(plantScope, session, item.plantId))) throw new Error('FORBIDDEN:Plant write access required');
 
-      if(type==='adjustment')await assertNoOpenReservations(tx,item.id);
+      if(locationId!==null){
+        if(type==='adjustment')throw new RelocationError(400,'Submit a location-specific physical count for approval instead');
+        if(!reason)throw new RelocationError(400,'A reason is required for a location movement');
+        const before=await locationAvailable(tx,item,locationId,type==='in');
+        const after=type==='in'?before+quantity:before-quantity;
+        if(after<0)throw new RelocationError(400,'Insufficient stock at the selected location');
+        const movement=await recordLocationMovement(tx,item,{locationId,before,after,type:type==='in'?'in':'out',actorId:session.userId,reason,referenceType,referenceId,notes,allowNew:type==='in'});
+        await tx.auditLog.create({data:{userId:session.userId,plantId:item.plantId,action:'create',entityType:'stock_movement',entityId:movement.id,newValues:JSON.stringify({itemId:id,type,quantity,locationId,allocationBefore:before,allocationAfter:after,previousStock:movement.previousStock,newStock:movement.newStock})}});
+        return movement;
+      }
+      if(type==='adjustment'){
+        await assertNoOpenReservations(tx,item.id);
+        if(await tx.inventoryStockAllocation.count({where:{itemId:id}})>1)throw new Error('CONFLICT:Consolidate allocations into the primary location before an aggregate adjustment');
+      }
+      const buckets=await tx.inventoryStockAllocation.findMany({where:{itemId:id},select:{locationId:true,availableQty:true}});
+      const primary=buckets.find(b=>b.locationId===item.locationId);
+      if(type==='out'&&buckets.length>1&&(!primary||primary.availableQty<quantity))throw new Error('VALIDATION:Insufficient primary-location stock. Transfer the required quantity to primary first');
+      if(await tx.inventoryTransfer.findFirst({where:{itemId:id,status:'in_transit',allocationMode:'allocated'},select:{id:true}}))throw new Error('CONFLICT:Complete or cancel the approved transfer before changing stock');
       const previousStock = item.currentStock;
       const newStock = type === 'in'
         ? previousStock + quantity

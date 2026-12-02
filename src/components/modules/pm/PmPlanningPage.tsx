@@ -45,6 +45,8 @@ export function PmPlanningPage({ view = 'overview' }: { view?: 'overview' | 'pla
   const [deleteTarget, setDeleteTarget] = useState<PmAssignmentTargetGroup | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [automationStatus, setAutomationStatus] = useState<any>(null);
+  const [targetReview,setTargetReview]=useState<any>(null),[reviewPage,setReviewPage]=useState(1),[reviewError,setReviewError]=useState(''),[reviewRefresh,setReviewRefresh]=useState(0),[reviewOpen,setReviewOpen]=useState(false);
+  useEffect(()=>{let stopped=false;setReviewError('');setTargetReview(null);api.get<any>('/api/pm-schedules/target-readiness?page='+reviewPage).then(r=>{if(stopped)return;if(r.success)setTargetReview(r.data);else setReviewError(r.error||'Could not load target review');}).catch(()=>{if(!stopped)setReviewError('Could not load target review');});return()=>{stopped=true;};},[reviewPage,reviewRefresh]);
   const { hasPermission, isAdmin } = useAuthStore();
   const canCreate = hasPermission('pm_schedules.create') || hasPermission('work_orders.create') || isAdmin();
   const canEdit = hasPermission('pm_schedules.update') || hasPermission('work_orders.update') || isAdmin();
@@ -80,7 +82,7 @@ export function PmPlanningPage({ view = 'overview' }: { view?: 'overview' | 'pla
       if (!response.success) throw new Error(response.error || 'Failed to delete PM schedule');
       toast.success(`PM schedule for ${deleteTarget.targetName} deleted`);
       setDeleteTarget(null);
-      await fetchAssignments();
+      await fetchAssignments();setReviewRefresh(n=>n+1);
     } catch (error) { toast.error(error instanceof Error ? error.message : 'Failed to delete PM schedule'); }
     finally { setDeleting(false); }
   };
@@ -109,6 +111,7 @@ export function PmPlanningPage({ view = 'overview' }: { view?: 'overview' | 'pla
         <Stat label="Overdue" value={overdueTargets} icon={AlertTriangle}/>
       </div>
       <p className="text-sm text-muted-foreground">Use the filters below to find schedules by machine, part or task. Open <strong>Inspection Readings</strong> to review measurements, or <strong>Machine Planning</strong> to group tasks for the same part.</p>
+      {reviewError?<div role="alert" className="rounded border p-3 text-sm">{reviewError} <Button variant="link" size="sm" onClick={()=>setReviewRefresh(n=>n+1)}>Retry</Button></div>:targetReview?.total>0?<div className="rounded-xl border border-amber-300 bg-amber-50/30 dark:bg-amber-950/10 p-3 space-y-2"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-semibold text-sm">Part-target review required</p><p className="text-xs text-muted-foreground">{targetReview.schedules} legacy schedules and {targetReview.assignments} direct PM assignments cannot generate new work orders until reviewed.</p></div><Button size="sm" variant="outline" onClick={()=>setReviewOpen(v=>!v)}>{reviewOpen?'Hide review':'Review targets'}</Button></div>{reviewOpen&&<><p className="text-xs text-muted-foreground">Confirm the actual part with the engineer, recreate the necessary PM tasks with their original validated recurrence, then retire the obsolete target through the authorized workflow. Historical work orders are not retargeted. No existing records have been changed automatically.</p><div className="overflow-auto max-h-80"><table className="w-full text-sm"><thead><tr className="text-left border-b"><th className="p-2">Machine / asset</th><th className="p-2">Existing target</th><th className="p-2">Schedule / task</th><th className="p-2">Review reason</th></tr></thead><tbody>{targetReview.rows.map((r:any)=><tr key={r.kind+':'+r.id} className="border-b align-top"><td className="p-2">{r.assetName}<div className="text-xs text-muted-foreground">{r.assetTag}</div></td><td className="p-2">{r.targetName||'Whole machine'}<div className="text-xs text-muted-foreground">{r.targetCode||''} {r.targetType||''}</div></td><td className="p-2">{r.title}<div className="text-xs capitalize text-muted-foreground">{r.kind}</div></td><td className="p-2">{r.reason}</td></tr>)}</tbody></table></div><div className="flex justify-end items-center gap-2"><Button size="sm" variant="outline" disabled={reviewPage<=1} onClick={()=>setReviewPage(n=>n-1)}>Previous</Button><span className="text-xs">Page {reviewPage}</span><Button size="sm" variant="outline" disabled={reviewPage*25>=targetReview.total} onClick={()=>setReviewPage(n=>n+1)}>Next</Button></div></>}</div>:targetReview&&<p className="text-xs text-muted-foreground">All active PM targets in this scope are registered parts.</p>}
       <PmAssignmentTargetList groups={groups} loading={loading} canEdit={canEdit} canDelete={canDelete} onView={setViewTarget} onEdit={(group) => { setTriggerTarget(null); setEditTarget(group); }} onConfigureTriggers={(group) => { setEditTarget(null); setTriggerTarget(group); }} onDelete={setDeleteTarget}/>
     </>}
     {view === 'planning' && <>
@@ -126,7 +129,7 @@ export function PmPlanningPage({ view = 'overview' }: { view?: 'overview' | 'pla
       editTarget={triggerTarget || editTarget}
       initialStep={triggerTarget ? 'triggers' : 'tasks'}
       onOpenChange={(open) => { if (!open) closeAssignmentDialog(); }}
-      onSaved={() => { closeAssignmentDialog(); void fetchAssignments(); }}
+      onSaved={() => { closeAssignmentDialog(); void fetchAssignments();setReviewRefresh(n=>n+1); }}
     />
     <PmAssignmentTargetDetailDialog open={Boolean(viewTarget)} group={viewTarget} onOpenChange={(open) => { if (!open) setViewTarget(null); }}/>
     <ResponsiveDialog open={Boolean(deleteTarget)} onOpenChange={(open) => { if (!open && !deleting) setDeleteTarget(null); }} title="Delete PM Schedule" description="This deactivates every active PM task on the selected part. Historical records remain available for audit." footer={<div className="flex w-full justify-end gap-2"><Button variant="outline" onClick={() => setDeleteTarget(null)} disabled={deleting}>Cancel</Button><Button variant="destructive" onClick={() => void deleteSchedule()} disabled={deleting}>{deleting ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin"/> : <Trash2 className="mr-1.5 h-4 w-4"/>}Delete</Button></div>}>

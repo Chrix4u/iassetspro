@@ -5895,7 +5895,7 @@ model InventoryTransitEvent {
 }
 
 model InventoryTransitLossRequest {
-  id               String   @id @default(cuid())
+  id               String    @id @default(cuid())
   transferId       String
   expectedRevision Int
   quantity         Float
@@ -5903,12 +5903,12 @@ model InventoryTransitLossRequest {
   bookValue        Float
   evidence         String
   requestedById    String
-  requestedAt      DateTime @default(now())
-  status           String   @default("pending")
+  requestedAt      DateTime  @default(now())
+  status           String    @default("pending")
   decidedById      String?
   decidedAt        DateTime?
   decisionNotes    String?
-  financeReference String?  @unique
+  financeReference String?   @unique
 
   transfer InventoryInterplantTransfer @relation(fields: [transferId], references: [id], onDelete: Restrict)
 

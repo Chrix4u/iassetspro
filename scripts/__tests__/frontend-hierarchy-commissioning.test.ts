@@ -23,14 +23,14 @@ describe('frontend hierarchy commissioning and PM targeting', () => {
     expect(commissioning).toContain('committed atomically on the server')
   })
 
-  it('allows PM schedules to target any component-registry hierarchy node', () => {
-    expect(pmApi).toContain('componentId: componentId || null')
+  it('requires a registered part for PM schedules', () => {
+    expect(pmApi).toContain('isPmPartTarget(assetId,component)')
     expect(pmApi).toContain('Selected component does not belong to the selected asset')
     expect(pmApi).toContain("const legacyComponentUsageRequested = ['meter_based'].includes(effectiveFrequencyType)")
     expect(pmApi).toContain("source: 'component_operating_hours'")
     expect(pmAssignment).toContain("api.post('/api/pm-assignments', { assetId, componentId, assignments })")
-    expect(pmTarget).toContain('Choose PM Target')
-    expect(pmTarget).toContain('Use Selected Target')
+    expect(pmTarget).toContain('Choose PM Part')
+    expect(pmTarget).toContain('Use Selected Part')
     expect(pmTarget).toContain('<MachineVisualExplorer')
     expect(pmTarget).toContain('onSelectionChange={setDraft}')
   })

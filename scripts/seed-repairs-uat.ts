@@ -365,7 +365,7 @@ async function main() {
     update: {
       name: 'UAT Pump Drive-End Bearing',
       assetId: asset.id,
-      componentType: 'component',
+      componentType: 'part',
       criticality: 'high',
       lifecycleStatus: 'operational',
       healthScore: 95,
@@ -375,7 +375,7 @@ async function main() {
       name: 'UAT Pump Drive-End Bearing',
       description: 'Drive-end bearing used for Repairs UAT condition measurements',
       assetId: asset.id,
-      componentType: 'component',
+      componentType: 'part',
       criticality: 'high',
       lifecycleStatus: 'operational',
       healthScore: 95,

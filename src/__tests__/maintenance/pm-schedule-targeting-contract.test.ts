@@ -24,13 +24,14 @@ describe('PM schedule exact hierarchy targeting contract', () => {
 
   it('keeps the main PM form bounded and moves hierarchy selection into the visual explorer', () => {
     expect(assignmentSource).toContain('size="extra-wide"');
-    expect(targetSource).toContain('Choose PM Target');
+    expect(targetSource).toContain('Choose PM Part');
     expect(targetSource).toContain('size="explorer"');
     expect(targetSource).toContain('<MachineVisualExplorer');
     expect(targetSource).toContain('selectionMode');
     expect(targetSource).toContain('onSelectionChange={setDraft}');
-    expect(targetSource).toContain('draft.component?.id || null');
-    expect(targetSource).toContain('Use Selected Target');
+    expect(targetSource).toContain("draft.component?.componentType==='part'");
+    expect(targetSource).toContain('disabled={!eligible}');
+    expect(targetSource).toContain('Use Selected Part');
   });
 
   it('keeps View universally available and opens the target-level read-only detail dialog', () => {
@@ -56,7 +57,7 @@ describe('PM schedule exact hierarchy targeting contract', () => {
     expect(scenario).toContain("page.getByPlaceholder('Search PM templates...')");
     expect(scenario).toContain('expandParentCode?: string');
     expect(scenario).toContain("filter({ hasText: expandParentCode }).first()");
-    expect(scenario).toContain("getByRole('button', { name: 'Use Selected Target', exact: true })");
+    expect(scenario).toContain("getByRole('button', { name: 'Use Selected Part', exact: true })");
     expect(scenario).toContain('/api/pm-assignments?assetId=${encodeURIComponent(assetId)}');
     expect(scenario).toContain("apiCall(plannerToken, 'POST', '/api/pm-schedules'");
     expect(scenario).not.toContain("getByText('Legacy PM Schedules', { exact: true })");

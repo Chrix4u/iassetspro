@@ -65,7 +65,7 @@ const schedule = (overrides: Record<string, unknown> = {}) => ({
 const taskPayload = () => [
   { pmTaskId: 'task-1', sortOrder: 0, maintenanceMode: 'tbm', equipmentState: 'stopped', estimatedMinutes: 30, leadDays: 2, frequencyInterval: 30, frequencyUnit: 'days', nextDueDate: '2026-11-24T00:00:00.000Z' },
   { pmTaskId: 'task-2', sortOrder: 1, maintenanceMode: 'ubm', equipmentState: 'running', estimatedMinutes: 20, leadDays: 1, frequencyInterval: 500, frequencyUnit: 'hours', meterName: 'Operating Hours' },
-  { pmTaskId: 'task-3', sortOrder: 2, maintenanceMode: 'cbm', equipmentState: 'running', estimatedMinutes: 10, leadDays: 0, conditionSourceType: 'iot_device', conditionSourceId: 'iot-1', conditionMetric: 'Temperature', conditionOperator: '>', conditionThreshold: 80, evaluationCadenceMinutes: 15 },
+  { pmTaskId: 'task-3', sortOrder: 2, maintenanceMode: 'cbm', equipmentState: 'running', estimatedMinutes: 10, leadDays: 0, conditionSourceType: 'component_condition', conditionSourceId: 'component-1', conditionMetric: 'Temperature', conditionOperator: '>', conditionThreshold: 80, evaluationCadenceMinutes: 15 },
 ];
 function request(url: string, method: string, body?: unknown) {
   return new Request(url, { method, headers: { 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
@@ -101,6 +101,7 @@ describe('PM scheduled-task API contract', () => {
     mocks.tx.pmScheduleTask.updateMany.mockResolvedValue({ count: 0 });
     mocks.tx.assetMeter.findFirst.mockResolvedValue(null);
     mocks.tx.meterReading.findFirst.mockResolvedValue({ id: 'reading-1', value: 1250, meterName: 'Operating Hours', unit: 'hours' });
+    mocks.tx.componentConditionReading.findFirst.mockResolvedValue({ id: 'reading-condition-1', value: 72, unit: '°C' });
     mocks.tx.iotDevice.findUnique.mockResolvedValue({ id: 'iot-1', assetId: 'asset-1', plantId: 'plant-1', parameter: 'Temperature', unit: '°C', isActive: true });
     mocks.tx.auditLog.create.mockResolvedValue({ id: 'audit-1' });
   });

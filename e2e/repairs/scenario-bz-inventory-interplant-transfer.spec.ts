@@ -86,6 +86,24 @@ test('Inter-plant transfer: dual scope, conserved value, approved hold and atomi
   expect((await request.post(lossUrl,{headers,data:{action:'approve',requestId:lossRecord.id,decisionNotes:'CI invalid own approval',financeReference:'CI-FIN-REF',confirmFinanceApproval:true}})).status()).toBe(403);
   expect((await db.inventoryInterplantTransfer.findUniqueOrThrow({where:{id:lid}}))).toMatchObject({status:'in_transit',remainingValue:25,writtenOffQuantity:0});
   await check(2,9,25);
+  // Isolated UAT only: a separate admin with the seeded test password hash.
+  const seeded=await db.user.findUniqueOrThrow({where:{id:user},select:{passwordHash:true}});
+  const adminRole=await db.role.upsert({where:{slug:'admin'},update:{},create:{slug:'admin',name:'Administrator',isSystem:true}});
+  const reviewer=await db.user.create({data:{username:code+'-reviewer',email:code+'-reviewer@example.test',fullName:'CI Independent Reviewer',passwordHash:seeded.passwordHash,status:'active',userRoles:{create:{roleId:adminRole.id}}}});
+  const login=await request.post('/api/auth/login',{data:{username:reviewer.username,password:'TestPass123!'}});
+  expect(login.status(),await login.text()).toBe(200);
+  const reviewerHeaders={Authorization:'Bearer '+(await login.json()).data.token};
+  const decision={action:'approve',requestId:lossRecord.id,decisionNotes:'CI independently verified loss evidence',financeReference:'CI-FIN-'+randomUUID(),confirmFinanceApproval:true};
+  expect((await request.post(lossUrl,{headers:reviewerHeaders,data:{...decision,confirmFinanceApproval:false}})).status()).toBe(409);
+  const approved=await request.post(lossUrl,{headers:reviewerHeaders,data:decision});expect(approved.status(),await approved.text()).toBe(200);
+  expect((await approved.json()).data).toMatchObject({status:'approved',decidedById:reviewer.id,bookValue:25});
+  expect(await db.inventoryInterplantTransfer.findUniqueOrThrow({where:{id:lid}})).toMatchObject({status:'completed',writtenOffQuantity:1,exceptionQuantity:0,remainingValue:0});
+  expect(await db.inventoryTransitEvent.findUniqueOrThrow({where:{id:lossRecord.id}})).toMatchObject({action:'writeoff',quantity:1,actorId:reviewer.id});
+  expect(await db.stockMovement.count({where:{referenceType:'interplant_settlement',referenceId:lossRecord.id}})).toBe(0);
+  await check(2,9,25); // 275 available value + 25 documented permanent loss.
+  expect((await request.post(lossUrl,{headers:reviewerHeaders,data:decision})).status()).toBe(409);
+  await expect(db.inventoryTransitLossRequest.update({where:{id:lossRecord.id},data:{decisionNotes:'tamper'}})).rejects.toThrow();
+
   const history=await request.get(endpoint+'/'+pid,{headers});expect(history.status(),await history.text()).toBe(200);expect((await history.json()).data.events).toHaveLength(5);
  }finally{await db.$disconnect();}
 });

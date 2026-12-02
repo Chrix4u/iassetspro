@@ -7,3 +7,27 @@ export type PmTargetRecord={id:string;assetId:string|null;componentType:string;l
 export function isPmPartTarget(assetId:string|null|undefined,part:PmTargetRecord|null|undefined):boolean {return Boolean(assetId&&part&&part.assetId===assetId&&part.componentType==='part'&&part.lifecycleStatus!=='decommissioned');}
 export class MaintenanceTargetError extends Error {constructor(message:string){super(message);this.name='MaintenanceTargetError';}}
 export function assertPmPartTarget(assetId:string|null|undefined,part:PmTargetRecord|null|undefined){if(!isPmPartTarget(assetId,part))throw new MaintenanceTargetError(PM_PART_REQUIRED);}
+
+export type MaintenanceWorkTarget = {
+  kind: 'asset'|'part';
+  status: 'registered'|'manual'|'review_required'|'unavailable';
+  label: string;
+  partId?: string;
+  partCode?: string;
+};
+type WorkTargetLink = {componentRegistry?: (PmTargetRecord & {name:string;componentCode:string})|null};
+export function maintenanceWorkTarget(
+  wo:{type:string;assetId?:string|null;assetName?:string|null;workOrderComponents?:WorkTargetLink[]|null},
+  technicalRegistryAvailable=true,
+):MaintenanceWorkTarget {
+  if(!isPreventiveWorkOrder(wo.type))return {
+    kind:'asset',
+    status:wo.assetId?'registered':wo.assetName?'manual':'review_required',
+    label:wo.assetName?.trim()|| (wo.assetId?'Registered asset':'Asset not recorded'),
+  };
+  if(!technicalRegistryAvailable)return {kind:'part',status:'unavailable',label:'Part details unavailable'};
+  const links=wo.workOrderComponents||[];
+  const part=links.length===1?links[0].componentRegistry:null;
+  if(!part||!isPmPartTarget(wo.assetId,part))return {kind:'part',status:'review_required',label:'Legacy PM target — review required'};
+  return {kind:'part',status:'registered',label:[part.componentCode,part.name].filter(Boolean).join(' · '),partId:part.id,partCode:part.componentCode};
+}

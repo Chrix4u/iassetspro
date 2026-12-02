@@ -162,6 +162,7 @@ export interface MRStatusHistory {
 
 // Work Orders
 export interface WorkOrder {
+  maintenanceTarget?:import('@/lib/maintenance-target-policy').MaintenanceWorkTarget;
   id: string;
   woNumber: string;
   title: string;

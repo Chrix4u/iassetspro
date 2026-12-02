@@ -1,4 +1,4 @@
-import { isPreventiveWorkOrder,hasPartTarget } from '@/lib/maintenance-target-policy';
+import { maintenanceWorkTarget,isPreventiveWorkOrder,hasPartTarget } from '@/lib/maintenance-target-policy';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession, isAdmin, hasPermission } from '@/lib/auth';
@@ -93,7 +93,7 @@ export async function GET(
       workOrderComponents: {
         include: {
           componentRegistry: {
-            select: { id: true, name: true, componentCode: true, componentType: true, criticality: true, healthScore: true, lifecycleStatus: true },
+            select: { id: true, assetId:true,name: true, componentCode: true, componentType: true, criticality: true, healthScore: true, lifecycleStatus: true },
           },
         },
         orderBy: { createdAt: 'asc' as const },
@@ -427,7 +427,8 @@ export async function GET(
       (wo as Record<string, unknown>).asset = null;
     }
 
-    return NextResponse.json({ success: true, data: wo });
+    const liveAsset=(wo as unknown as {asset?:{name?:string}|null}).asset;
+    return NextResponse.json({ success: true, data: {...wo,maintenanceTarget:maintenanceWorkTarget({...wo,assetName:liveAsset?.name||wo.assetName},!unavailableModules.has('assets'))} });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to load work order';
     return NextResponse.json({ success: false, error: message }, { status: 500 });

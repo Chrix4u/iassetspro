@@ -1,4 +1,4 @@
-import { assertPmPartTarget,isPreventiveWorkOrder,isRepairWorkOrder,hasPartTarget,MaintenanceTargetError,PM_PART_REQUIRED } from '@/lib/maintenance-target-policy';
+import { maintenanceWorkTarget, assertPmPartTarget,isPreventiveWorkOrder,isRepairWorkOrder,hasPartTarget,MaintenanceTargetError,PM_PART_REQUIRED } from '@/lib/maintenance-target-policy';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession, isAdmin, hasPermission } from '@/lib/auth';
@@ -6,6 +6,7 @@ import { getPlantScope, applyPlantScope, canAccessPlantStrict } from '@/lib/plan
 import { findAssetIdsByLiveLocationSearch, getAssetLiveLocationMap } from '@/lib/functional-location/live-location';
 import { buildMaintenanceLocationSnapshot, getMaintenanceLocationSnapshot, type MaintenanceLocationSnapshotRecord } from '@/lib/functional-location/maintenance-snapshot';
 import { Prisma } from '@prisma/client';
+import { getUnavailableOperationalModules } from '@/lib/module-access.server';
 
 // Helper: generate WO number WO-YYYYMM-NNNN (must be called inside a transaction)
 async function generateWoNumber(
@@ -166,6 +167,7 @@ export async function GET(request: NextRequest) {
             },
             orderBy: { timestamp: 'desc' },
           },
+          workOrderComponents:{take:2,select:{componentRegistry:{select:{id:true,assetId:true,name:true,componentCode:true,componentType:true,lifecycleStatus:true}}}},
           _count: {
             select: { workOrderComponents: true },
           },
@@ -195,10 +197,13 @@ export async function GET(request: NextRequest) {
       : [];
     const liveLocations = await getAssetLiveLocationMap(assetIds);
     const assetById = new Map(assetRows.map((asset) => [asset.id, asset]));
+    const registryAvailable=!workOrders.some(row=>isPreventiveWorkOrder(row.type))||!(await getUnavailableOperationalModules(['assets'])).includes('assets');
     const enrichedWorkOrders = workOrders.map((row) => {
       const asset = row.assetId ? assetById.get(row.assetId) : null;
+      const {workOrderComponents,...summary}=row;
       return {
-        ...row,
+        ...summary,
+        maintenanceTarget:maintenanceWorkTarget({...summary,assetName:asset?.name||row.assetName,workOrderComponents},registryAvailable),
         asset: asset
           ? { ...asset, functionalLocation: liveLocations.get(asset.id) ?? null }
           : null,

@@ -4,6 +4,8 @@ import { getSession, hasAnyPermission, isAdmin } from '@/lib/auth';
 import { generateWODetailPDF } from '@/lib/generate-wo-detail-pdf';
 import { authorizeWorkOrderPlant } from '@/lib/plant-auth-helpers';
 import { getAssetLiveLocationMap } from '@/lib/functional-location/live-location';
+import { maintenanceWorkTarget,isPreventiveWorkOrder } from '@/lib/maintenance-target-policy';
+import { getUnavailableOperationalModules } from '@/lib/module-access.server';
 import { getMaintenanceLocationSnapshot } from '@/lib/functional-location/maintenance-snapshot';
 
 // GET /api/work-orders/[id]/print
@@ -190,8 +192,12 @@ export async function GET(
       },
     });
 
+    const isPm=isPreventiveWorkOrder(wo.type);
+    const registryAvailable=!isPm||!(await getUnavailableOperationalModules(['assets'])).includes('assets');
+    const targetLinks=isPm&&registryAvailable?await db.workOrderComponent.findMany({where:{workOrderId:wo.id},take:2,select:{componentRegistry:{select:{id:true,assetId:true,name:true,componentCode:true,componentType:true,lifecycleStatus:true}}}}):[];
     // ── Build response data ──
     const data = {
+      maintenanceTarget:maintenanceWorkTarget({...wo,assetName:assetRecord?.name||wo.assetName,workOrderComponents:targetLinks},registryAvailable),
       workOrder: wo,
       assignee: wo.assignee ? { fullName: wo.assignee.fullName, department: wo.assignee.department } : null,
       teamLeader: wo.teamLeader ? { fullName: wo.teamLeader.fullName } : null,

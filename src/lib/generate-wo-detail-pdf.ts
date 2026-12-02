@@ -5,6 +5,7 @@ import PDFDocument from 'pdfkit';
 // ============================================================================
 
 interface WOPrintData {
+  maintenanceTarget?:import('@/lib/maintenance-target-policy').MaintenanceWorkTarget;
   workOrder: {
     id: string;
     woNumber: string;
@@ -452,6 +453,7 @@ function renderTwoColumnInfo(doc: PDFDoc, data: WOPrintData): void {
   const rowH = 14;
   const leftRows: Array<[string, string]> = [
     ['Equipment:', safeStr(asset?.name ?? wo.assetName)],
+    ...(wo.type==='preventive'?[['PM Part Target:',safeStr(data.maintenanceTarget?.label||'Part target not recorded')] as [string,string]]:[]),
     ['Tag Number:', safeStr(asset?.assetTag)],
     ['Manufacturer:', safeStr(asset?.manufacturer)],
     ['Model:', safeStr(asset?.model)],

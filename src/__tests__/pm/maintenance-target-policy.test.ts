@@ -1,5 +1,5 @@
 import { describe,it,expect } from 'vitest';
-import { isPmPartTarget,assertPmPartTarget,isPreventiveWorkOrder,isRepairWorkOrder,hasPartTarget } from '@/lib/maintenance-target-policy';
+import { isPmPartTarget,assertPmPartTarget,isPreventiveWorkOrder,isRepairWorkOrder,hasPartTarget,maintenanceWorkTarget } from '@/lib/maintenance-target-policy';
 const part={id:'part1',assetId:'asset1',componentType:'part',lifecycleStatus:'operational'};
 describe('maintenance targeting boundary',()=>{
  it('accepts only the registered part of the exact machine',()=>{expect(isPmPartTarget('asset1',part)).toBe(true);expect(isPmPartTarget('asset2',part)).toBe(false);expect(isPmPartTarget('asset1',null)).toBe(false);for(const componentType of ['assembly','subassembly','component','instrument'])expect(isPmPartTarget('asset1',{...part,componentType})).toBe(false);expect(()=>assertPmPartTarget('asset1',{...part,lifecycleStatus:'decommissioned'})).toThrow();});

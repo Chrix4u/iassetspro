@@ -601,7 +601,7 @@ export function TechnicianWorkOrderPage() {
             <CardHeader><CardTitle className="text-base flex items-center gap-2"><Wrench className="h-4 w-4" />Work Order & Problem</CardTitle></CardHeader>
             <CardContent className="space-y-4">
               <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3 text-sm">
-                <div><p className="text-xs text-muted-foreground">Asset / Machine</p><p className="font-medium">{wo.assetName || wo.maintenanceRequest?.asset?.name || '-'}</p></div>
+                <div><p className="text-xs text-muted-foreground">{wo.type==='preventive'?'Parent machine':'Repair asset'}</p><p className="font-medium">{wo.asset?.name || wo.assetName || wo.maintenanceRequest?.asset?.name || '-'}</p></div>{wo.type==='preventive'&&<div><p className="text-xs text-muted-foreground">PM part target</p><p className="font-medium break-words">{wo.maintenanceTarget?.label||'Part target not recorded'}</p></div>}
                 <div><p className="text-xs text-muted-foreground">Location</p><p className="font-medium">{wo.maintenanceRequest?.location || '-'}</p></div>
                 <div><p className="text-xs text-muted-foreground">Type</p><p className="font-medium">{pretty(wo.type)}</p></div>
                 <div><p className="text-xs text-muted-foreground">Trade</p><p className="font-medium">{pretty(wo.tradeActivity)}</p></div>

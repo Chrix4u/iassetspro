@@ -5838,6 +5838,7 @@ model InventoryInterplantTransfer {
   destinationMovementId   String?   @unique
   createdAt               DateTime  @default(now())
   updatedAt               DateTime  @updatedAt
+
   @@index([sourcePlantId, createdAt])
   @@index([destinationPlantId, createdAt])
   @@index([sourceItemId, status])

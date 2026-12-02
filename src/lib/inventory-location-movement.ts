@@ -3,7 +3,7 @@ import { registeredInventoryLocation } from '@/lib/inventory-location-ownership'
 import { reject } from '@/lib/inventory-relocation';
 import type { InventoryAvailableSnapshot } from '@/lib/inventory-available-claim';
 
-export async function locationAvailable(tx:Prisma.TransactionClient,item:InventoryAvailableSnapshot,locationId:string,allowNew=false){
+export async function locationAvailable(tx:Prisma.TransactionClient,item:InventoryAvailableSnapshot,locationId:string,allowNew=false,ignoreInterplantId?:string){
   if(!item.isActive||!item.locationId)return reject(409,'An active item with a registered primary location is required');
   await registeredInventoryLocation(tx,locationId,item.plantId);
   const buckets=await tx.inventoryStockAllocation.findMany({where:{itemId:item.id}});
@@ -13,6 +13,7 @@ export async function locationAvailable(tx:Prisma.TransactionClient,item:Invento
   const bucket=buckets.find(a=>a.locationId===locationId);
   if(!bucket&&!allowNew)return reject(409,'No allocation exists at this location');
   if(await tx.inventoryTransfer.findFirst({where:{itemId:item.id,status:'in_transit',allocationMode:'allocated'},select:{id:true}}))return reject(409,'Complete or cancel the approved transfer first');
+  if(await tx.inventoryInterplantTransfer.findFirst({where:{status:'approved',...(ignoreInterplantId?{id:{not:ignoreInterplantId}}:{}),OR:[{sourceItemId:item.id},{destinationItemId:item.id}]},select:{id:true}}))return reject(409,'Complete or cancel the approved inter-plant transfer first');
   return bucket?.availableQty??0;
 }
 export async function recordLocationMovement(tx:Prisma.TransactionClient,item:InventoryAvailableSnapshot,input:{locationId:string;before:number;after:number;type:'in'|'out'|'adjustment';actorId:string;reason:string|null;referenceType:string|null;referenceId:string|null;notes:string|null;allowNew?:boolean}){

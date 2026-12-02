@@ -314,3 +314,5 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [x] #791 migration preflight succeeded (46833113068), one outdated gate contract failed while 3827 unit tests passed. Fixed assertion in 08b5a340; retest pending.
 - [x] Add explicit inter-plant transfer request, equivalence evidence, equal-cost/unit/category validation, dual plant write authority, approval hold, physical receipt/cancel confirmation, atomic paired stock movements and two plant audit records; UI panel and unit policy tests. No historical stock mutation or invented part mapping. See docs/inventory-interplant-transfer.md.
 - [ ] Combined CI and deploy; integrated browser/storekeeper UAT; finance-approved cost-difference method, general ledger integration (if required), separate dispatch/in-transit stock, cross-plant permission review, and physical reconciliation. Do not claim those are implemented.
+
+- [x] Add isolated integrated API/database acceptance for same-cost cross-plant posting, explicit scope rejection, unequal-cost refusal, approved hold, receipt confirmation, replay, cancellation and both audit records. Full CI still required.

@@ -7,6 +7,7 @@ export function reject(status:number,message:string):never{throw new RelocationE
 export function relocationError(error:unknown){
   if(error instanceof RelocationError)return {status:error.status,message:error.message};
   const code=(error as {code?:string}|null)?.code;
+  if(code==='P2004')return {status:409,message:'Inventory constraints prevent this change. Review location balances, custody and open transfers.'};
   if(code==='P2034'||code==='P2002'||code==='P2025')return {status:409,message:'Inventory or transfer changed concurrently. Refresh and review.'};
   return {status:500,message:'Could not process inventory transfer'};
 }

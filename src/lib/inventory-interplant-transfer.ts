@@ -52,7 +52,7 @@ async function context(tx:Prisma.TransactionClient,scope:PlantScopeResult,sessio
     const locked=await tx.inventoryItem.updateMany({where:{id:item.id,updatedAt:item.updatedAt,currentStock:item.currentStock},data:{updatedAt:new Date()}});
     if(locked.count!==1)return reject(409,'Inventory changed concurrently');
   }
-  const sourceBefore=await locationAvailable(tx,source,input.sourceLocationId),destBefore=await locationAvailable(tx,dest,input.destinationLocationId,true);
+  const sourceBefore=await locationAvailable(tx,source,input.sourceLocationId,false,excludeId),destBefore=await locationAvailable(tx,dest,input.destinationLocationId,true,excludeId);
   if(sourceBefore<input.quantity)return reject(409,'Insufficient available stock at the source location');
   const from=await tx.inventoryLocation.findUniqueOrThrow({where:{id:input.sourceLocationId},select:{name:true}}),to=await tx.inventoryLocation.findUniqueOrThrow({where:{id:input.destinationLocationId},select:{name:true}});
   return {source,dest,sourceBefore,destBefore,from,to,valuation};

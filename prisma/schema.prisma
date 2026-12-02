@@ -5800,7 +5800,6 @@ model SiteScanAlignment {
   @@map("site_scan_alignments")
 }
 
-
 // Separate plant-owned item identities; historical source/destination snapshots
 // are retained even when master data names change. No inferred SKU mapping.
 model InventoryInterplantTransfer {

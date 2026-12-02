@@ -58,6 +58,9 @@ export function InventoryPage() {
   const [movementOpen, setMovementOpen] = useState(false);
   const [movType, setMovType] = useState('in');
   const [movItemId, setMovItemId] = useState('');
+  const [movLocation,setMovLocation]=useState('');
+  const [movementLocations,setMovementLocations]=useState<any[]>([]);
+  useEffect(()=>{if(movementOpen)api.get<any>('/api/inventory/locations').then(res=>setMovementLocations(res.success?res.data||[]:[])).catch(()=>setMovementLocations([]));},[movementOpen]);
   const [movQty, setMovQty] = useState('');
   const [movReason, setMovReason] = useState('');
   const [movLoading, setMovLoading] = useState(false);
@@ -145,9 +148,10 @@ export function InventoryPage() {
   };
 
   const handleStockMovement = async () => {
+    if(movType!=='adjustment'&&items.find(i=>i.id===movItemId)?.locationId&&!movLocation){toast.error('Select the actual storage location');return;}
     if (!movItemId || !movQty) { toast.error('Item and quantity required'); return; }
     setMovLoading(true);
-    const res = await api.post(`/api/inventory/${movItemId}/stock-movements`, { type: movType, quantity: parseFloat(movQty), reason: movReason || undefined });
+    const res = await api.post(`/api/inventory/${movItemId}/stock-movements`, { type: movType, quantity: Number(movQty), reason: movReason || undefined,...(movLocation&&movType!=='adjustment'?{locationId:movLocation}:{}) });
     if (res.success) { toast.success('Stock movement recorded'); setMovementOpen(false); setMovQty(''); setMovReason(''); loadData(); }
     else { toast.error(res.error || 'Failed'); }
     setMovLoading(false);
@@ -193,7 +197,7 @@ export function InventoryPage() {
           <p className="text-muted-foreground text-sm mt-1">Manage spare parts, consumables, and supplies</p>
         </div>
         <div className="flex gap-2">
-          {(hasPermission('inventory.manage') || hasPermission('inventory.stock_in') || hasPermission('inventory.stock_out') || isAdmin()) && <Button variant="outline" onClick={() => { setMovItemId(''); setMovQty(''); setMovReason(''); setMovType('in'); setMovementOpen(true); }} className="gap-1.5"><ArrowUpDown className="h-4 w-4" />Stock Movement</Button>}
+          {(hasPermission('inventory.manage') || hasPermission('inventory.stock_in') || hasPermission('inventory.stock_out') || isAdmin()) && <Button variant="outline" onClick={() => { setMovItemId(''); setMovLocation(''); setMovQty(''); setMovReason(''); setMovType('in'); setMovementOpen(true); }} className="gap-1.5"><ArrowUpDown className="h-4 w-4" />Stock Movement</Button>}
           {(hasPermission('inventory.create') || isAdmin()) && <Button onClick={openCreate} className="bg-emerald-600 hover:bg-emerald-700 text-white"><Plus className="h-4 w-4 mr-1.5" />Add Item</Button>}
         </div>
       </div>
@@ -471,7 +475,7 @@ export function InventoryPage() {
           <div className="space-y-1.5 mb-4"><h2 className="text-lg font-semibold leading-none tracking-tight">Stock Movement</h2><p className="text-sm text-muted-foreground">Record a stock movement.</p></div>
           <div className="space-y-4">
             <div className="space-y-1.5"><Label>Movement Type</Label>
-              <Select value={movType} onValueChange={setMovType}>
+              <Select value={movType} onValueChange={v=>{setMovType(v);setMovLocation('');}}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent><SelectItem value="in">Stock In</SelectItem><SelectItem value="out">Stock Out</SelectItem><SelectItem value="adjustment">Adjustment</SelectItem></SelectContent>
               </Select>
@@ -479,7 +483,7 @@ export function InventoryPage() {
             <div className="space-y-1.5"><Label>Item *</Label>
               <AsyncSearchableSelect
                 value={movItemId}
-                onValueChange={setMovItemId}
+                onValueChange={v=>{setMovItemId(v);setMovLocation('');}}
                 fetchOptions={async () => {
                   const res = await api.get('/api/inventory?limit=999');
                   if (res.success && res.data) {
@@ -494,6 +498,7 @@ export function InventoryPage() {
                 searchPlaceholder="Search items..."
               />
             </div>
+            {movType!=='adjustment'&&items.find(i=>i.id===movItemId)?.locationId&&<div className="space-y-1.5"><Label>Storage location *</Label><SearchableSelect value={movLocation} onValueChange={setMovLocation} options={movementLocations.filter(l=>l.isActive&&l.plantId===items.find(i=>i.id===movItemId)?.plantId&&(movType==='in'||items.find(i=>i.id===movItemId)?.stockAllocations?.some((b:any)=>b.locationId===l.id&&b.availableQty>0))).map(l=>({value:l.id,label:l.name+' — '+(items.find(i=>i.id===movItemId)?.stockAllocations?.find((b:any)=>b.locationId===l.id)?.availableQty??0)+' available'}))} placeholder="Choose actual location"/><p className="text-xs text-muted-foreground">A reason is required for location-specific receipts and issues.</p></div>}
             <div className="space-y-1.5"><Label>Quantity *</Label><Input type="number" value={movQty} onChange={e => setMovQty(e.target.value)} placeholder="Enter quantity" /></div>
             <div className="space-y-1.5"><Label>Reason</Label><Textarea value={movReason} onChange={e => setMovReason(e.target.value)} placeholder="Optional reason..." rows={2} /></div>
             <Button className="w-full bg-emerald-600 hover:bg-emerald-700 text-white" disabled={movLoading} onClick={handleStockMovement}>
@@ -1017,6 +1022,8 @@ export function InventoryAdjustmentsPage() {
   const [kpis, setKpis] = useState<any>({});
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState({ item: '', type: '', quantityBefore: '', quantityAfter: '', reason: '' });
+  const [countLocation,setCountLocation]=useState('');const [countItems,setCountItems]=useState<any[]>([]);const [countLocations,setCountLocations]=useState<any[]>([]);
+  useEffect(()=>{if(createOpen)Promise.all([api.get<any>('/api/inventory'),api.get<any>('/api/inventory/locations')]).then(([i,l])=>{setCountItems(i.success?i.data||[]:[]);setCountLocations(l.success?l.data||[]:[]);}).catch(()=>{setCountItems([]);setCountLocations([]);});},[createOpen]);
 
   const adjTypes = ['gain', 'loss', 'correction', 'write_off', 'damage', 'return'];
 
@@ -1053,14 +1060,15 @@ export function InventoryAdjustmentsPage() {
 
   const handleCreate = async () => {
     if (!form.item || !form.type || !form.reason.trim() || !form.quantityBefore.trim() || !form.quantityAfter.trim()) { toast.error('Please fill in all required fields'); return; }
+    if(countItems.find(i=>i.id===form.item)?.locationId&&!countLocation){toast.error('Select the counted location');return;}
     const expectedStock = Number(form.quantityBefore), countedStock = Number(form.quantityAfter);
     if (!Number.isFinite(expectedStock) || !Number.isFinite(countedStock) || expectedStock < 0 || countedStock < 0 || expectedStock === countedStock) { toast.error('Enter two different non-negative quantities'); return; }
     setCreating(true);
     try {
       const res = await api.post('/api/inventory/adjustments', {
-        itemId: form.item, type: form.type, expectedStock, countedStock, reason: form.reason,
+        itemId: form.item, type: form.type, expectedStock, countedStock, reason: form.reason,...(countLocation?{locationId:countLocation}:{}),
       });
-      if (res.success) { toast.success('Adjustment created successfully'); setCreateOpen(false); setForm({ item: '', type: '', quantityBefore: '', quantityAfter: '', reason: '' }); fetchAdjustments(); }
+      if (res.success) { toast.success('Adjustment created successfully'); setCreateOpen(false);setCountLocation(''); setForm({ item: '', type: '', quantityBefore: '', quantityAfter: '', reason: '' }); fetchAdjustments(); }
       else toast.error(res.error || 'Failed to create adjustment');
     } catch { toast.error('Failed to create adjustment'); } finally { setCreating(false); }
   };
@@ -1096,7 +1104,7 @@ export function InventoryAdjustmentsPage() {
             ) : filtered.map(a => (
               <TableRow key={a.id} className="hover:bg-muted/30">
                 <TableCell className="font-mono text-sm font-medium">{a.adjustmentNumber}</TableCell>
-                <TableCell className="font-medium">{a.item?.name || '-'}</TableCell>
+                <TableCell className="font-medium">{a.item?.name || '-'}{a.countLocationName&&<div className="text-xs text-muted-foreground">{a.countLocationName}</div>}</TableCell>
                 <TableCell className="hidden sm:table-cell"><Badge variant="outline" className="capitalize">{a.type?.replace('_', ' ')}</Badge></TableCell>
                 <TableCell className="hidden sm:table-cell font-medium">{a.expectedStock == null || a.countedStock == null ? 'Legacy — review' : (a.countedStock > a.expectedStock ? '+' : '-') + a.quantity}</TableCell>
                 <TableCell className="hidden md:table-cell text-xs text-muted-foreground max-w-[200px] truncate">{a.reason}</TableCell>
@@ -1119,8 +1127,8 @@ export function InventoryAdjustmentsPage() {
           <div className="space-y-1.5 mb-4"><h2 className="text-lg font-semibold leading-none tracking-tight">New Inventory Adjustment</h2><p className="text-sm text-muted-foreground">Record a stock adjustment for an inventory item.</p></div>
           <div className="grid gap-4 py-2">
             <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2"><Label>Item *</Label><AsyncSearchableSelect value={form.item} onValueChange={v => setForm({ ...form, item: v })} fetchOptions={fetchItemOptions} placeholder="Search item..." /></div>
-              <p className="self-end text-sm text-muted-foreground">The item’s current registered storage location is used. This does not move stock.</p>
+              <div className="space-y-2"><Label>Item *</Label><AsyncSearchableSelect value={form.item} onValueChange={v => {setCountLocation('');setForm({ ...form, item: v,quantityBefore:'',quantityAfter:'' });}} fetchOptions={fetchItemOptions} placeholder="Search item..." /></div>
+              <div className="space-y-2"><Label>Counted location</Label><SearchableSelect value={countLocation} onValueChange={v=>{setCountLocation(v);setForm(prev=>({...prev,quantityBefore:String(countItems.find(i=>i.id===prev.item)?.stockAllocations?.find((b:any)=>b.locationId===v)?.availableQty??''),quantityAfter:''}));}} options={(countItems.find(i=>i.id===form.item)?.stockAllocations||[]).filter((b:any)=>b.locationId&&countLocations.some(l=>l.id===b.locationId&&l.isActive)).map((b:any)=>({value:b.locationId,label:(countLocations.find(l=>l.id===b.locationId)?.name||b.locationId)+' — '+b.availableQty+' available'}))} placeholder="Select storage location"/><p className="text-xs text-muted-foreground">Unassigned legacy items require aggregate review. Existing location counts affect only the chosen bucket.</p></div>
             </div>
             <div className="space-y-2"><Label>Adjustment Type *</Label><Select value={form.type} onValueChange={v => setForm({ ...form, type: v })}><SelectTrigger><SelectValue placeholder="Select type" /></SelectTrigger><SelectContent>{adjTypes.map(t => <SelectItem key={t} value={t}>{t.replace('_', ' ').replace(/\b\w/g, c => c.toUpperCase())}</SelectItem>)}</SelectContent></Select></div>
             <div className="grid grid-cols-2 gap-4">
@@ -1146,6 +1154,7 @@ export function InventoryRequestsPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
+  const [reservationLocations,setReservationLocations]=useState<Record<string,string>>({});const [storeLocations,setStoreLocations]=useState<any[]>([]);
   const [custody,setCustody]=useState<{request:any;action:'reserve'|'issue'|'release'}|null>(null);
   const [lineId,setLineId]=useState('');const [issueQty,setIssueQty]=useState('');const [custodyNote,setCustodyNote]=useState('');const [custodyBusy,setCustodyBusy]=useState(false);
   const [requests, setRequests] = useState<any[]>([]);
@@ -1211,15 +1220,16 @@ export function InventoryRequestsPage() {
     } catch { toast.error(`Failed to ${action} request`); }
   };
 
-  const openCustody=(request:any,action:'reserve'|'issue'|'release')=>{setLineId('');setIssueQty('');setCustodyNote('');setCustody({request,action});};
+  const openCustody=(request:any,action:'reserve'|'issue'|'release')=>{setLineId('');setIssueQty('');setCustodyNote('');setReservationLocations({});setStoreLocations([]);setCustody({request,action});api.get<any>('/api/inventory/locations').then(res=>setStoreLocations(res.success?res.data||[]:[])).catch(()=>setStoreLocations([]));};
   const commitCustody=async()=>{
     if(!custody||custodyBusy)return;
+    if(custody.action==='reserve'&&custody.request.items.some((line:any)=>!reservationLocations[line.id])){toast.error('Choose a reservation location for every line');return;}
     const quantity=Number(issueQty);
     if(custody.action==='issue'&&(!lineId||!Number.isFinite(quantity)||quantity<=0)){toast.error('Select a line and enter a positive quantity');return;}
     if(custody.action==='release'&&!custodyNote.trim()){toast.error('Enter the release reason');return;}
     setCustodyBusy(true);
     try{
-      const res=await api.post('/api/inventory/requests/'+custody.request.id+'/custody',{action:custody.action,expectedVersion:custody.request.custodyVersion,confirmed:true,lineId,quantity,notes:custodyNote});
+      const res=await api.post('/api/inventory/requests/'+custody.request.id+'/custody',{action:custody.action,expectedVersion:custody.request.custodyVersion,confirmed:true,lineId,quantity,notes:custodyNote,...(custody.action==='reserve'?{locations:reservationLocations}:{})});
       if(res.success){toast.success('Store custody recorded');setCustody(null);await fetchRequests();}
       else{toast.error(res.error||'Could not record custody');setCustody(null);await fetchRequests();}
     }catch{toast.error('Could not record custody; refresh before retrying');setCustody(null);await fetchRequests();}finally{setCustodyBusy(false);}
@@ -1269,7 +1279,8 @@ export function InventoryRequestsPage() {
       <ResponsiveDialog open={!!custody} onOpenChange={open=>{if(!open&&!custodyBusy)setCustody(null);}}>
         {custody&&<div className="space-y-4">
           <div><h2 className="text-lg font-semibold capitalize">{custody.action} — {custody.request.requestNumber}</h2><p className="text-sm text-muted-foreground">{custody.action==='reserve'?'Confirm the full requested quantities are set aside at their registered locations. Available stock decreases.':custody.action==='issue'?'Confirm actual handover. Available stock was already debited when reserved.':'Confirm the outstanding quantities are back in available stock. Issued quantities remain issued; this closes the request.'}</p></div>
-          <div className="max-h-[40vh] overflow-auto rounded border"><Table><TableHeader><TableRow><TableHead>Item</TableHead><TableHead>Requested</TableHead><TableHead>Reserved</TableHead><TableHead>Issued</TableHead></TableRow></TableHeader><TableBody>{custody.request.items?.map((line:any)=><TableRow key={line.id}><TableCell>{line.item?.name||line.itemId}</TableCell><TableCell>{line.quantityRequested} {line.item?.unitOfMeasure}</TableCell><TableCell>{line.quantityReserved}</TableCell><TableCell>{line.quantityFulfilled}</TableCell></TableRow>)}</TableBody></Table></div>
+          <div className="max-h-[40vh] overflow-auto rounded border"><Table><TableHeader><TableRow><TableHead>Item</TableHead><TableHead>Requested</TableHead><TableHead>Reserved</TableHead><TableHead>Issued</TableHead></TableRow></TableHeader><TableBody>{custody.request.items?.map((line:any)=><TableRow key={line.id}><TableCell>{line.item?.name||line.itemId}{line.reservationLocationId&&<div className="text-xs text-muted-foreground">{storeLocations.find(l=>l.id===line.reservationLocationId)?.name||'Recorded reservation location'}</div>}</TableCell><TableCell>{line.quantityRequested} {line.item?.unitOfMeasure}</TableCell><TableCell>{line.quantityReserved}</TableCell><TableCell>{line.quantityFulfilled}</TableCell></TableRow>)}</TableBody></Table></div>
+          {custody.action==='reserve'&&<div className="space-y-3">{custody.request.items.map((line:any)=><div key={line.id} className="space-y-1"><Label>{line.item?.name} — reserve {line.quantityRequested}</Label><SearchableSelect value={reservationLocations[line.id]||''} onValueChange={v=>setReservationLocations(prev=>({...prev,[line.id]:v}))} options={(inventoryItems.find(i=>i.id===line.itemId)?.stockAllocations||[]).filter((b:any)=>b.locationId&&b.availableQty>=line.quantityRequested&&storeLocations.some(l=>l.id===b.locationId&&l.isActive)).map((b:any)=>({value:b.locationId,label:(storeLocations.find(l=>l.id===b.locationId)?.name||b.locationId)+' — '+b.availableQty+' available'}))} placeholder="Select source location"/></div>)}</div>}
           {custody.action==='issue'&&<div className="space-y-2"><Label>Reserved item</Label><Select value={lineId} onValueChange={v=>{setLineId(v);setIssueQty('');}}><SelectTrigger><SelectValue placeholder="Choose item"/></SelectTrigger><SelectContent>{custody.request.items.filter((line:any)=>line.quantityReserved>0).map((line:any)=><SelectItem key={line.id} value={line.id}>{line.item?.name} — {line.quantityReserved} remaining</SelectItem>)}</SelectContent></Select><Label>Physical issue quantity</Label><Input type="number" min="0" step="any" value={issueQty} onChange={e=>setIssueQty(e.target.value)}/></div>}
           <div className="space-y-2"><Label>{custody.action==='release'?'Release reason *':'Notes'}</Label><Textarea value={custodyNote} onChange={e=>setCustodyNote(e.target.value)}/></div>
           <div className="flex justify-end gap-2"><Button variant="outline" disabled={custodyBusy} onClick={()=>setCustody(null)}>Cancel</Button><Button disabled={custodyBusy} onClick={commitCustody}>{custodyBusy?'Recording…':'Confirm '+custody.action}</Button></div>

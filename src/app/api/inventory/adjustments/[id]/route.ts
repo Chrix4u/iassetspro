@@ -1,3 +1,4 @@
+import { locationAvailable,recordLocationMovement } from '@/lib/inventory-location-movement';
 import { inventoryAvailableClaim, inventoryMovementLocation } from '@/lib/inventory-available-claim';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
@@ -28,17 +29,25 @@ export async function PUT(request:NextRequest,{params}:{params:Promise<{id:strin
       const status=body.action==='approve'?'approved':'rejected';
       if(status==='approved'){
         await assertNoOpenReservations(tx,item.id);
-        if(await tx.inventoryStockAllocation.count({where:{itemId:item.id}})>1)return reject(409,'Consolidate allocations into the primary location before an aggregate count adjustment');
+        if(record.allocationMode==='aggregate'&&await tx.inventoryStockAllocation.count({where:{itemId:item.id}})>1)return reject(409,'Reject aggregate count and submit location-specific counts');
         if(record.expectedStock===null||record.countedStock===null||!record.expectedItemUpdatedAt)return reject(409,'Legacy adjustment has no verified count snapshot. Reject and submit a new physical count.');
         const reviewed=parseInventoryCount({itemId:item.id,type:record.type,expectedStock:record.expectedStock,countedStock:record.countedStock,reason:record.reason});
-        if(reviewed.quantity!==record.quantity||!item.isActive||item.currentStock!==record.expectedStock||item.locationId!==record.expectedLocationId||item.updatedAt.getTime()!==record.expectedItemUpdatedAt.getTime())return reject(409,'Inventory changed after this count; reject and recount');
+        if(reviewed.quantity!==record.quantity||!item.isActive||item.updatedAt.getTime()!==record.expectedItemUpdatedAt.getTime())return reject(409,'Inventory changed after this count; reject and recount');
+        if(record.allocationMode==='location'){
+          if(!record.expectedLocationId)return reject(409,'Count location missing');
+          const observed=await locationAvailable(tx,item,record.expectedLocationId);
+          if(observed!==record.expectedStock)return reject(409,'Location stock changed; reject and recount');
+          await recordLocationMovement(tx,item,{locationId:record.expectedLocationId,before:record.expectedStock,after:record.countedStock,type:'adjustment',actorId:session.userId,reason:record.reason,referenceType:'adjustment',referenceId:id,notes:notes||null});
+        }else{
+        if(item.currentStock!==record.expectedStock||item.locationId!==record.expectedLocationId)return reject(409,'Inventory changed after this count; reject and recount');
         const changed=await tx.inventoryItem.updateMany(inventoryAvailableClaim(item,record.countedStock));
         if(changed.count!==1)return reject(409,'Inventory changed concurrently; recount required');
         await tx.stockMovement.create({data:{...inventoryMovementLocation(item),itemId:item.id,type:'adjustment',quantity:record.quantity,previousStock:record.expectedStock,newStock:record.countedStock,reason:record.reason,referenceType:'adjustment',referenceId:id,performedById:session.userId,notes:notes||null}});
+        }
       }
       const claim=await tx.inventoryAdjustment.updateMany({where:{id,status:'pending'},data:{status,approvedById:session.userId,approvedAt:new Date(),...(notes?{notes:[record.notes,notes].filter(Boolean).join('\n')}: {})}});
       if(claim.count!==1)return reject(409,'Adjustment changed concurrently');
-      await tx.auditLog.create({data:{userId:session.userId,plantId:item.plantId,action:'update',entityType:'inventory_adjustment',entityId:id,oldValues:JSON.stringify({status:record.status,currentStock:item.currentStock,locationId:item.locationId}),newValues:JSON.stringify({status,type:record.type,quantity:record.quantity,currentStock:status==='approved'?record.countedStock:item.currentStock,locationId:item.locationId,notes:notes||null})}});
+      await tx.auditLog.create({data:{userId:session.userId,plantId:item.plantId,action:'update',entityType:'inventory_adjustment',entityId:id,oldValues:JSON.stringify({status:record.status,currentStock:item.currentStock,locationId:item.locationId}),newValues:JSON.stringify({status,type:record.type,quantity:record.quantity,currentStock:status==='approved'?(record.allocationMode==='location'?item.currentStock+record.countedStock!-record.expectedStock!:record.countedStock):item.currentStock,locationId:record.expectedLocationId,allocationMode:record.allocationMode,notes:notes||null})}});
       return tx.inventoryAdjustment.findUniqueOrThrow({where:{id},include});
     },{isolationLevel:'Serializable'});
     return NextResponse.json({success:true,data:result});

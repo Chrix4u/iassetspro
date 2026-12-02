@@ -37,9 +37,11 @@ export async function GET(request:NextRequest,{params}:{params:Promise<{id:strin
       const balances=await Promise.all(rows.map(async row=>{
         const item=row.item,primary=item.locationId===id;
         const held=primary?await openInventoryReservations(tx,item.id):{general:0,repair:0};
+        const locationHeld=await tx.inventoryRequestItem.aggregate({where:{itemId:item.id,reservationLocationId:id,quantityReserved:{gt:0}},_sum:{quantityReserved:true}});
+        const reserved=(locationHeld._sum.quantityReserved??0)+held.repair;
         const valid=item.plantId===location.plantId&&item.stockAllocations.filter(a=>a.locationId===item.locationId).length===1&&item.stockAllocations.every(a=>a.plantId===item.plantId&&a.unitOfMeasure===item.unitOfMeasure&&a.isActive===item.isActive&&Number.isFinite(a.availableQty)&&a.availableQty>=0)&&Number.isFinite(item.currentStock)&&Math.abs(item.stockAllocations.reduce((sum,a)=>sum+a.availableQty,0)-item.currentStock)<=1e-9;
         const transferHold=await tx.inventoryTransfer.aggregate({where:{itemId:item.id,fromLocationId:id,status:'in_transit',allocationMode:'allocated'},_sum:{quantity:true}});
-        return {id:item.id,itemCode:item.itemCode,name:item.name,currentStock:row.availableQty,totalAvailable:item.currentStock,unitOfMeasure:item.unitOfMeasure,isActive:item.isActive,primary,allocationValid:valid,reservedQuantity:held.general+held.repair,transferHeldQuantity:transferHold._sum.quantity??0,quantityValid:valid&&Number.isFinite(held.general+held.repair)&&held.general+held.repair>=0};
+        return {id:item.id,itemCode:item.itemCode,name:item.name,currentStock:row.availableQty,totalAvailable:item.currentStock,unitOfMeasure:item.unitOfMeasure,isActive:item.isActive,primary,allocationValid:valid,reservedQuantity:reserved,transferHeldQuantity:transferHold._sum.quantity??0,quantityValid:valid&&Number.isFinite(reserved)&&reserved>=0};
       }));
       return {location,items:balances,events,itemCount,eventCount,itemPage,eventPage,pageSize,reconciliationRequired:mismatchCount>0||!location.isActive||balances.some(item=>!item.allocationValid),mode:'location_allocations',physicalCountVerified:false};
     },{isolationLevel:'RepeatableRead'});

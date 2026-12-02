@@ -1,4 +1,4 @@
-import { inventoryAvailableClaim, inventoryMovementLocation } from '@/lib/inventory-available-claim';
+import { locationAvailable,recordLocationMovement } from '@/lib/inventory-location-movement';
 import type { Prisma } from '@prisma/client';
 import { db } from '@/lib/db';
 import type { SessionData } from '@/lib/auth';
@@ -21,15 +21,22 @@ export function parseCustody(body:unknown){
     if(typeof b.lineId!=='string'||!b.lineId||typeof b.quantity!=='number'||!Number.isFinite(b.quantity)||b.quantity<=0)return reject(400,'Select a line and enter a positive issue quantity');
     lineId=b.lineId;quantity=b.quantity;
   }
-  return {action:b.action as Action,expectedVersion:b.expectedVersion,lineId,quantity,notes};
+  const locations:Record<string,string>=Object.create(null);
+  if(b.locations!==undefined){
+    if(b.action!=='reserve'||!b.locations||typeof b.locations!=='object'||Array.isArray(b.locations)||Object.keys(b.locations).length>100)return reject(400,'Invalid reservation locations');
+    for(const [key,value] of Object.entries(b.locations)) {
+      if(typeof value!=='string'||!value.trim()||key.length>200)return reject(400,'Invalid reservation location');
+      locations[key]=value;
+    }
+  }
+  return {action:b.action as Action,expectedVersion:b.expectedVersion,lineId,quantity,notes,locations};
 }
 type Item={id:string;plantId:string;locationId:string|null;unitOfMeasure:string;currentStock:number;isActive:boolean;updatedAt:Date};
-async function moveAvailable(tx:Prisma.TransactionClient,item:Item,delta:number,requestId:string,actorId:string,action:'reserve'|'release',notes:string){
-  const next=item.currentStock+delta;
-  if(!Number.isFinite(item.currentStock)||item.currentStock<0||!Number.isFinite(next)||next<0||next===item.currentStock||Math.abs((next-item.currentStock)-delta)>1e-9*Math.max(1,Math.abs(delta)))return reject(409,'Insufficient available stock or unsupported quantity precision');
-  const changed=await tx.inventoryItem.updateMany(inventoryAvailableClaim(item,next));
-  if(changed.count!==1)return reject(409,'Inventory changed concurrently; refresh and review');
-  await tx.stockMovement.create({data:{...inventoryMovementLocation(item),itemId:item.id,type:'adjustment',quantity:Math.abs(delta),previousStock:item.currentStock,newStock:next,referenceType:'inventory_request',referenceId:requestId,performedById:actorId,reason:action==='reserve'?'Reserved for material requisition (available quantity debit)':'Unused material reservation released to available stock',notes:notes||null}});
+async function moveAvailable(tx:Prisma.TransactionClient,item:Item,locationId:string,delta:number,requestId:string,actorId:string,action:'reserve'|'release',notes:string){
+  const before=await locationAvailable(tx,item,locationId);
+  const after=before+delta;
+  if(after<0)return reject(409,'Insufficient available stock at the selected reservation location');
+  await recordLocationMovement(tx,item,{locationId,before,after,type:'adjustment',actorId,reason:action==='reserve'?'Reserved for material requisition':'Unused material reservation released',referenceType:'inventory_request',referenceId:requestId,notes:notes||null});
 }
 export async function processRequestCustody(id:string,input:ReturnType<typeof parseCustody>,scope:PlantScopeResult,session:SessionData){
   return db.$transaction(async tx=>{
@@ -40,6 +47,7 @@ export async function processRequestCustody(id:string,input:ReturnType<typeof pa
     if(!['approved','partially_fulfilled'].includes(record.status))return reject(409,'Only approved or partially fulfilled requests can enter store custody');
     const ids=new Set(record.items.map(line=>line.itemId));
     if(ids.size!==record.items.length)return reject(409,'Duplicate legacy lines require reconciliation');
+    if(Object.keys(input.locations).some(id=>!record.items.some(line=>line.id===id)))return reject(400,'Reservation location does not match a request line');
     const outstanding=record.items.filter(line=>line.quantityReserved>0);
     const changes:{lineId:string;itemId:string;locationId:string|null;quantity:number;action:Action}[]=[];
     let status=record.status;
@@ -48,11 +56,11 @@ export async function processRequestCustody(id:string,input:ReturnType<typeof pa
       for(const line of record.items){
         const item=line.item,qty=line.quantityRequested;
         if(!item.isActive||!item.locationId||!Number.isFinite(qty)||qty<=0)return reject(409,'Each item requires an active, confirmed location and a valid quantity');
-        await registeredInventoryLocation(tx,item.locationId,plantId);
-        // Claim available quantity before recording the hold; every line rolls back on failure.
-        await moveAvailable(tx,item,-qty,id,session.userId,'reserve',input.notes);
-        await tx.inventoryRequestItem.update({where:{id:line.id},data:{quantityReserved:qty,reservationLocationId:item.locationId,reservationUnit:item.unitOfMeasure}});
-        changes.push({lineId:line.id,itemId:item.id,locationId:item.locationId,quantity:qty,action:'reserve'});
+        const locationId=input.locations[line.id]||item.locationId;
+        await registeredInventoryLocation(tx,locationId,plantId);
+        await moveAvailable(tx,item,locationId,-qty,id,session.userId,'reserve',input.notes);
+        await tx.inventoryRequestItem.update({where:{id:line.id},data:{quantityReserved:qty,reservationLocationId:locationId,reservationUnit:item.unitOfMeasure}});
+        changes.push({lineId:line.id,itemId:item.id,locationId,quantity:qty,action:'reserve'});
       }
     }else{
       if(!record.reservationStartedAt||!outstanding.length)return reject(409,'No outstanding reservation');
@@ -60,8 +68,9 @@ export async function processRequestCustody(id:string,input:ReturnType<typeof pa
       if(!targets.length)return reject(409,'Selected line has no outstanding reservation');
       for(const line of targets){
         const item=line.item,qty=input.action==='issue'?input.quantity!:line.quantityReserved;
-        if(!item.isActive||!item.locationId||item.locationId!==line.reservationLocationId||item.unitOfMeasure!==line.reservationUnit)return reject(409,'Reserved custody location or unit changed; reconcile before continuing');
-        await registeredInventoryLocation(tx,item.locationId,plantId);
+        if(!item.isActive||!line.reservationLocationId||item.unitOfMeasure!==line.reservationUnit)return reject(409,'Reserved custody location or unit changed; reconcile before continuing');
+        const locationId=line.reservationLocationId;
+        await locationAvailable(tx,item,locationId);
         if(!Number.isFinite(qty)||qty<=0||qty>line.quantityReserved)return reject(400,'Quantity exceeds the outstanding reservation');
         if(input.action==='issue'){
           const remaining=qty===line.quantityReserved?0:line.quantityReserved-qty;
@@ -70,10 +79,10 @@ export async function processRequestCustody(id:string,input:ReturnType<typeof pa
           // The available stock debit occurred at reservation; physical handover only reduces the outstanding hold.
           await tx.inventoryRequestItem.update({where:{id:line.id},data:{quantityReserved:remaining,quantityFulfilled:fulfilled}});
         }else{
-          await moveAvailable(tx,item,qty,id,session.userId,'release',input.notes);
+          await moveAvailable(tx,item,locationId,qty,id,session.userId,'release',input.notes);
           await tx.inventoryRequestItem.update({where:{id:line.id},data:{quantityReserved:0,quantityReleased:qty}});
         }
-        changes.push({lineId:line.id,itemId:item.id,locationId:item.locationId,quantity:qty,action:input.action});
+        changes.push({lineId:line.id,itemId:item.id,locationId,quantity:qty,action:input.action});
       }
       const lines=await tx.inventoryRequestItem.findMany({where:{requestId:id}});
       status=input.action==='release'?'closed':lines.every(line=>line.quantityReserved===0&&line.quantityFulfilled===line.quantityRequested)?'fulfilled':'partially_fulfilled';

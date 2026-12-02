@@ -1273,6 +1273,8 @@ model StockMovement {
   allocationPlantId    String?
   allocationLocationId String?
   allocationUnit       String?
+  allocationBefore     Float?
+  allocationAfter      Float?
 
   item        InventoryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
   performedBy User          @relation(fields: [performedById], references: [id])
@@ -1754,6 +1756,8 @@ model InventoryAdjustment {
   createdById           String
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
+  allocationMode        String    @default("aggregate")
+  countLocationName     String?
 
   item       InventoryItem @relation(fields: [itemId], references: [id])
   approvedBy User?         @relation("InvAdjApprovedBy", fields: [approvedById], references: [id])

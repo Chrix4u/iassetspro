@@ -38,7 +38,7 @@ export function PmTargetTreePicker({ asset, componentId, technicalPath = [], onC
   const locationCode = locationDisplay.code;
   const technicalLabel = useMemo(() => {
     if (!asset) return 'Select an asset first';
-    if (!componentId || technicalPath.length === 0) return `${asset.name} · Whole machine`;
+    if (!componentId || technicalPath.length === 0) return `${asset.name} · Choose a registered part`;
     return [asset.name, ...technicalPath.map((item) => item.componentCode || item.name)].join(' › ');
   }, [asset, componentId, technicalPath]);
 
@@ -50,7 +50,9 @@ export function PmTargetTreePicker({ asset, componentId, technicalPath = [], onC
     setOpen(true);
   };
 
+  const eligible=draft.component?.componentType==='part'&&!['decommissioned','uncommissioned'].includes(draft.component?.lifecycleStatus||'');
   const confirm = () => {
+    if(!eligible)return;
     onChange(
       draft.component?.id || null,
       draft.path.map((item) => ({ id: item.id, name: item.name, componentCode: item.componentCode })),
@@ -63,7 +65,7 @@ export function PmTargetTreePicker({ asset, componentId, technicalPath = [], onC
       <div className="space-y-3 rounded-lg border bg-muted/15 p-3">
         <div className="flex justify-end">
           <Button type="button" variant="outline" size="sm" className="w-full sm:w-auto" onClick={openPicker} disabled={!asset}>
-            <Target className="mr-1.5 h-3.5 w-3.5" />Choose PM Target
+            <Target className="mr-1.5 h-3.5 w-3.5" />Choose PM Part
           </Button>
         </div>
         <div className="min-w-0 rounded-md border bg-background/70 px-3 py-2">
@@ -74,7 +76,7 @@ export function PmTargetTreePicker({ asset, componentId, technicalPath = [], onC
         <div className="min-w-0 rounded-md border bg-background/70 px-3 py-2">
           <p className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground"><Network className="h-3 w-3" />Technical Path</p>
           <p className="mt-1 break-words text-xs font-medium" title={technicalLabel}>{technicalLabel}</p>
-          <p className="mt-0.5 text-[10px] text-muted-foreground">{componentId ? 'Exact maintainable node selected' : 'Whole machine target'}</p>
+          <p className="mt-0.5 text-[10px] text-muted-foreground">{componentId ? 'Exact coded part selected' : 'A part is required; the machine is context only'}</p>
         </div>
       </div>
 
@@ -82,9 +84,9 @@ export function PmTargetTreePicker({ asset, componentId, technicalPath = [], onC
         open={open}
         onOpenChange={setOpen}
         size="explorer"
-        title="Choose PM Target"
-        description="Select the exact coded maintainable node. Select the machine itself for Whole machine PM."
-        footer={<div className="flex w-full justify-end gap-2"><Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button><Button type="button" onClick={confirm}>Use Selected Target</Button></div>}
+        title="Choose PM Part"
+        description="Expand the hierarchy and select a coded Part. The machine and intermediate assemblies provide navigation only."
+        footer={<div className="flex w-full justify-end gap-2"><Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button><Button type="button" onClick={confirm} disabled={!eligible}>Use Selected Part</Button></div>}
       >
         {asset && (
           <MachineVisualExplorer

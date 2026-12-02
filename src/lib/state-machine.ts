@@ -1,3 +1,4 @@
+import { requiresVerifiedPartBeforeStart,maintenanceWorkTarget,PM_PART_REQUIRED } from '@/lib/maintenance-target-policy';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { db } from '@/lib/db';
 
@@ -513,6 +514,10 @@ export async function executeTransition(
   try {
     if (entityType === 'work_order') {
       const apply = async (client: Prisma.TransactionClient) => {
+        if(toStatus==='in_progress'){
+          const target=await client.workOrder.findUnique({where:{id:entityId},select:{type:true,status:true,actualStart:true,assetId:true,timeLogs:{where:{action:{in:['start','resume']}},take:1,select:{action:true}},workOrderComponents:{take:2,select:{componentRegistry:{select:{id:true,assetId:true,name:true,componentCode:true,componentType:true,lifecycleStatus:true}}}}}});
+          if(target&&requiresVerifiedPartBeforeStart(target)&&maintenanceWorkTarget(target).status!=='registered')throw new Error(PM_PART_REQUIRED+' Legacy PM must be reviewed before first execution.');
+        }
         const claimed = await client.workOrder.updateMany({
           where: { id: entityId, status: currentStatus },
           data: updatePayload as Prisma.WorkOrderUpdateManyMutationInput,

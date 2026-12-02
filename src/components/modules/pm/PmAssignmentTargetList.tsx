@@ -101,7 +101,7 @@ export function PmAssignmentTargetList({ groups, loading, canEdit, canDelete, on
                     {machine.targets.map((group) => {
                       const due = dueSummary(group);
                       return <TableRow key={group.key}>
-                        <TableCell className="max-w-[10rem] whitespace-normal px-2 sm:max-w-none"><p className="break-words text-sm font-semibold">{group.targetName}</p><p className="text-[10px] text-muted-foreground">{group.component ? `${titleCase(group.targetType)}${group.targetCode ? ` · ${group.targetCode}` : ''}` : 'Whole machine'}</p></TableCell>
+                        <TableCell className="max-w-[10rem] whitespace-normal px-2 sm:max-w-none"><p className="break-words text-sm font-semibold">{group.targetName}</p><p className="text-[10px] text-muted-foreground">{group.component ? `${titleCase(group.targetType)}${group.targetCode ? ` · ${group.targetCode}` : ''}` : 'Whole machine'}</p>{group.component?.componentType!=='part'&&<span className="block text-xs font-medium text-amber-700">Legacy target — review required</span>}</TableCell>
                         <TableCell><Badge variant="secondary">{group.taskCount} task{group.taskCount === 1 ? '' : 's'}</Badge></TableCell>
                         <TableCell className="hidden md:table-cell"><div className="flex flex-wrap gap-1">{group.pmTypes.map((type) => <Badge key={type} variant="outline" className="text-[10px]">{pmLabels[type] || type.toUpperCase()}</Badge>)}</div></TableCell>
                         <TableCell><p className={`text-xs font-semibold ${due.className}`}>{due.label}</p>{due.sub && <p className="text-[10px] text-muted-foreground">{due.sub}</p>}</TableCell>

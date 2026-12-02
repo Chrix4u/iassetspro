@@ -1,67 +1,37 @@
 import { test, expect } from '@playwright/test';
 import { authenticateAs } from './helpers/auth';
-import { apiCall, getToken, lookupAssetId, lookupPlantId, lookupUserByKey } from './helpers/api';
+import { apiCall, getToken, lookupAssetId, lookupUserByKey } from './helpers/api';
 
-test('UAT-23: production-count PM uses authoritative work-center output and cancellation rearms', async ({ page, context }) => {
+test('UAT-23: production-count PM uses authoritative part cycles and cancellation rearms', async ({ page, context }) => {
   const suffix = Date.now().toString().slice(-7);
   const scheduleTitle = `UAT Production PM ${suffix}`;
-  const workCenterName = `UAT PM Output Center ${suffix}`;
   const plannerToken = await getToken('planner');
   const plantBPlannerToken = await getToken('planner_plant_b');
-  const productionToken = await getToken('production_manager');
+  const engineerToken = await getToken('engineer_a');
   const technicianId = await lookupUserByKey(plannerToken, 'tech_single');
   const assetId = await lookupAssetId(plannerToken, 'UAT-PUMP-001');
-  const plantId = await lookupPlantId(plannerToken, 'PLANT-A');
-
-  let workCenterId = '';
+  const partLookup=await apiCall(plannerToken,'GET','/api/component-registry?assetId='+encodeURIComponent(assetId)+'&search=UAT-PUMP-BRG-DE');
+  expect(partLookup.status).toBe(200);
+  const pmPart=(partLookup.data.data as any[]).find(p=>p.componentCode==='UAT-PUMP-BRG-DE'&&p.componentType==='part');
+  expect(pmPart?.id).toBeTruthy();
   let scheduleId = '';
   let triggerId = '';
+  let counterId = '';
   const generatedWoIds: string[] = [];
-
-  const recordCompletedOutput = async (qty: number, label: string) => {
-    const created = await apiCall(productionToken, 'POST', '/api/production-orders', {
-      title: `UAT PM Output ${label} ${suffix}`,
-      description: 'Production output used to prove production-count PM triggering.',
-      status: 'in_progress',
-      priority: 'medium',
-      productName: 'UAT Pump Product',
-      quantity: qty,
-      workCenterId,
-      plantId,
-    });
-    expect(created.status).toBe(201);
-    const orderId = String(created.data.data?.id || '');
-    expect(orderId).toBeTruthy();
-
-    const completed = await apiCall(productionToken, 'POST', `/api/production-orders/${orderId}/complete`, {
-      completedQty: qty,
-      notes: `UAT production-count PM output ${label}`,
-    });
-    expect(completed.status).toBe(200);
-    expect(Number(completed.data.data?.completedQty)).toBe(qty);
-    return orderId;
+  const recordCount = async (value: number) => {
+    const counter=await apiCall(engineerToken,'POST',`/api/component-registry/${pmPart.id}/runtime`,{counterType:'cycles',value,unit:'cycles'});
+    expect([200,201],JSON.stringify(counter.data)).toContain(counter.status);
+    expect(Number(counter.data.data.value)).toBe(value);
+    counterId=counter.data.data.id;
   };
-
   try {
-    const workCenter = await apiCall(productionToken, 'POST', '/api/work-centers', {
-      name: workCenterName,
-      description: 'Dedicated UAT production-count PM source.',
-      type: 'production',
-      status: 'active',
-      capacity: 500,
-      capacityUnit: 'units/hour',
-    });
-    expect(workCenter.status).toBe(201);
-    workCenterId = String(workCenter.data.data?.id || '');
-    expect(workCenterId).toBeTruthy();
-
-    // Establish an authoritative 100-unit baseline before the PM trigger is authored.
-    await recordCompletedOutput(100, 'baseline');
+    await recordCount(100);
 
     const scheduleCreate = await apiCall(plannerToken, 'POST', '/api/pm-schedules', {
       title: scheduleTitle,
       description: 'UAT production-count trigger schedule.',
       assetId,
+      componentId: pmPart.id,
       frequencyType: 'time_day',
       frequencyValue: 1,
       frequencyUnit: 'months',
@@ -95,10 +65,10 @@ test('UAT-23: production-count PM uses authoritative work-center output and canc
     const sourceCombobox = sourceLabel.locator('..').getByRole('combobox');
     await expect(sourceCombobox).toBeEnabled({ timeout: 10_000 });
     await sourceCombobox.click();
-    const sourceOption = page.getByRole('option').filter({ hasText: new RegExp(`${workCenterName}.*100 completed units`, 'i') }).first();
+    const sourceOption = page.getByRole('option').filter({ hasText: /UAT-PUMP-BRG-DE.*cycles.*100 cycles/i }).first();
     await expect(sourceOption).toBeVisible({ timeout: 10_000 });
     await sourceOption.click();
-    await expect(sourceLabel.locator('..')).toContainText('Current: 100 completed units');
+    await expect(sourceLabel.locator('..')).toContainText('Current: 100 cycles');
 
     await page.getByPlaceholder('e.g. 5000').fill('50');
     const createTriggerResponse = page.waitForResponse((response) =>
@@ -114,8 +84,8 @@ test('UAT-23: production-count PM uses authoritative work-center output and canc
     triggerId = String(trigger.id);
     expect(Number(trigger.triggerValue)).toBe(50);
     const triggerConfig = JSON.parse(trigger.triggerConfig || '{}');
-    expect(triggerConfig.sourceType).toBe('work_center_output');
-    expect(triggerConfig.workCenterId).toBe(workCenterId);
+    expect(triggerConfig.sourceType).toBe('component_counter');
+    expect(triggerConfig.counterId).toBe(counterId);
     expect(Number(triggerConfig.baselineCount)).toBe(100);
 
     await page.getByPlaceholder('Search by schedule, asset, department...').fill(scheduleTitle);
@@ -124,7 +94,7 @@ test('UAT-23: production-count PM uses authoritative work-center output and canc
     await expect(triggerCard.getByText('Production Count', { exact: true })).toBeVisible();
 
     // 149 total units remains below the 150-unit threshold.
-    await recordCompletedOutput(49, 'below-threshold');
+    await recordCount(149);
     const belowEval = await apiCall(plannerToken, 'POST', '/api/pm-triggers/evaluate', {});
     expect(belowEval.status).toBe(200);
     const below = (belowEval.data.data.results as any[]).find((row) => row.triggerId === triggerId);
@@ -133,7 +103,7 @@ test('UAT-23: production-count PM uses authoritative work-center output and canc
     expect(Number(below?.current)).toBe(149);
 
     // Cross exactly to 150. A Plant-B-only planner must not generate Plant-A PM.
-    await recordCompletedOutput(1, 'threshold-crossing');
+    await recordCount(150);
     const crossPlantEval = await apiCall(plantBPlannerToken, 'POST', '/api/pm-triggers/evaluate', {});
     expect(crossPlantEval.status).toBe(200);
     expect((crossPlantEval.data.data.results as any[]).some((row) => row.triggerId === triggerId && row.skipped === false)).toBe(false);
@@ -149,6 +119,8 @@ test('UAT-23: production-count PM uses authoritative work-center output and canc
     const firstWo = await apiCall(plannerToken, 'GET', `/api/work-orders/${firstWoId}`);
     expect(firstWo.status).toBe(200);
     expect(firstWo.data.data.type).toBe('preventive');
+    expect(firstWo.data.data.maintenanceTarget?.kind).toBe('part');
+    expect(firstWo.data.data.maintenanceTarget?.partId).toBe(pmPart.id);
     expect(firstWo.data.data.pmSchedule?.id ?? firstWo.data.data.pmScheduleId).toBe(scheduleId);
     expect(String(firstWo.data.data.description || '')).toMatch(/production-count preventive maintenance/i);
 

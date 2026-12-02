@@ -105,9 +105,12 @@ test('isolated UAT: planner standards, operator entry, independent approval and 
   }>;
   expect(plannedRows.some(row=>row.shifts===0&&row.plannedShifts===2&&
     row.target===3000&&!row.approvedOutputReported&&row.targetAchievementPct===null)).toBe(true);
+  const runtimePart=await request.post('/api/component-registry',{headers:admin,data:{assetId,name:'CI runtime bearing '+suffix,componentCode:'CI-RUNTIME-BRG-'+suffix,componentType:'part'}});
+  expect(runtimePart.status(),await runtimePart.text()).toBe(201);
+  const runtimePartId=(await runtimePart.json()).data.id;
   const pmSchedule=await request.post('/api/pm-schedules',{
     headers:admin,data:{
-      title:'CI Runtime Maintenance '+suffix,assetId,frequencyType:'meter',
+      title:'CI Runtime Maintenance '+suffix,assetId,componentId:runtimePartId,frequencyType:'meter',
       frequencyValue:5,frequencyUnit:'hours',meterName:runtimeName,
       estimatedDuration:1,autoGenerateWO:false,leadDays:0,
     }});

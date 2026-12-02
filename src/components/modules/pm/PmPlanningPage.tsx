@@ -35,6 +35,8 @@ function taskDueSoon(row: PmAssignmentTargetListRecord, now: Date) {
   return due >= now.getTime() && due <= now.getTime() + 7 * 86400000;
 }
 
+type LegacyTargetReviewRow={id:string;kind:'schedule'|'assignment';assetId:string;assetName:string;assetTag:string;targetName:string|null;targetCode:string|null;targetType:string|null;title:string;reason:string};
+
 export function PmPlanningPage({ view = 'overview' }: { view?: 'overview' | 'planning' | 'compliance' }) {
   const [assignments, setAssignments] = useState<PmAssignmentTargetListRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -45,6 +47,12 @@ export function PmPlanningPage({ view = 'overview' }: { view?: 'overview' | 'pla
   const [deleteTarget, setDeleteTarget] = useState<PmAssignmentTargetGroup | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [automationStatus, setAutomationStatus] = useState<any>(null);
+  const [replacement,setReplacement]=useState<LegacyTargetReviewRow|null>(null);
+  const [retireTarget,setRetireTarget]=useState<LegacyTargetReviewRow|null>(null);
+  const [retireConfirmed,setRetireConfirmed]=useState(false),[retiring,setRetiring]=useState(false);
+  const replacementAsset=useMemo(()=>replacement?{id:replacement.assetId,name:replacement.assetName,assetTag:replacement.assetTag}:null,[replacement]);
+  const [targetReview,setTargetReview]=useState<any>(null),[reviewPage,setReviewPage]=useState(1),[reviewError,setReviewError]=useState(''),[reviewRefresh,setReviewRefresh]=useState(0),[reviewOpen,setReviewOpen]=useState(false);
+  useEffect(()=>{let stopped=false;setReviewError('');setTargetReview(null);api.get<any>('/api/pm-schedules/target-readiness?page='+reviewPage).then(r=>{if(stopped)return;if(r.success)setTargetReview(r.data);else setReviewError(r.error||'Could not load target review');}).catch(()=>{if(!stopped)setReviewError('Could not load target review');});return()=>{stopped=true;};},[reviewPage,reviewRefresh]);
   const { hasPermission, isAdmin } = useAuthStore();
   const canCreate = hasPermission('pm_schedules.create') || hasPermission('work_orders.create') || isAdmin();
   const canEdit = hasPermission('pm_schedules.update') || hasPermission('work_orders.update') || isAdmin();
@@ -80,12 +88,18 @@ export function PmPlanningPage({ view = 'overview' }: { view?: 'overview' | 'pla
       if (!response.success) throw new Error(response.error || 'Failed to delete PM schedule');
       toast.success(`PM schedule for ${deleteTarget.targetName} deleted`);
       setDeleteTarget(null);
-      await fetchAssignments();
+      await fetchAssignments();setReviewRefresh(n=>n+1);
     } catch (error) { toast.error(error instanceof Error ? error.message : 'Failed to delete PM schedule'); }
     finally { setDeleting(false); }
   };
 
+  const retireLegacy=async()=>{
+    if(!retireTarget||!retireConfirmed||retiring)return;
+    setRetiring(true);
+    try{const path=retireTarget.kind==='schedule'?'/api/pm-schedules/':'/api/pm-assignments/';const response=await api.delete(path+encodeURIComponent(retireTarget.id));if(!response.success)throw new Error(response.error||'Could not retire legacy target');toast.success('Legacy target deactivated; historical records retained');setRetireTarget(null);setRetireConfirmed(false);setReviewPage(1);setReviewRefresh(n=>n+1);await fetchAssignments();}catch(error){toast.error(error instanceof Error?error.message:'Could not retire legacy target');}finally{setRetiring(false);}
+  };
   const closeAssignmentDialog = () => {
+    setReplacement(null);
     setAssignmentOpen(false);
     setEditTarget(null);
     setTriggerTarget(null);
@@ -97,7 +111,7 @@ export function PmPlanningPage({ view = 'overview' }: { view?: 'overview' | 'pla
         <div>
           <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Preventive Maintenance</p>
           <h1 className="text-2xl font-bold tracking-tight">PM Schedules</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Manage the maintenance assignments and due cycles for every machine and part. Detailed inspections, Action Lists and planning reports now have their own pages.</p>
+          <p className="mt-1 text-sm text-muted-foreground">Manage part-level preventive maintenance assignments and due cycles. Assets provide machine and location context only. Detailed inspections, Action Lists and planning reports now have their own pages.</p>
           {automationStatus && <div className="mt-2 flex items-center gap-2 text-xs"><span className="text-muted-foreground">PM Automation</span><Badge variant="outline">{automationStatus.health === 'healthy' ? 'Healthy' : automationStatus.health || 'Unknown'}</Badge></div>}
         </div>
         {canCreate && <Button size="sm" onClick={() => { setEditTarget(null); setTriggerTarget(null); setAssignmentOpen(true); }}><Plus className="mr-1.5 h-4 w-4"/>Add PM Schedule</Button>}
@@ -108,7 +122,8 @@ export function PmPlanningPage({ view = 'overview' }: { view?: 'overview' | 'pla
         <Stat label="Due Soon" value={dueSoonTargets} icon={Clock}/>
         <Stat label="Overdue" value={overdueTargets} icon={AlertTriangle}/>
       </div>
-      <p className="text-sm text-muted-foreground">Use the filters below to find schedules by machine, part or task. Open <strong>Inspection Readings</strong> to review measurements, or <strong>Machine Planning</strong> to create grouped work bundles.</p>
+      <p className="text-sm text-muted-foreground">Use the filters below to find schedules by machine, part or task. Open <strong>Inspection Readings</strong> to review measurements, or <strong>Machine Planning</strong> to group tasks for the same part.</p>
+      {reviewError?<div role="alert" className="rounded border p-3 text-sm">{reviewError} <Button variant="link" size="sm" onClick={()=>setReviewRefresh(n=>n+1)}>Retry</Button></div>:targetReview?.total>0?<div className="rounded-xl border border-amber-300 bg-amber-50/30 dark:bg-amber-950/10 p-3 space-y-2"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-semibold text-sm">Part-target review required</p><p className="text-xs text-muted-foreground">{targetReview.schedules} legacy schedules and {targetReview.assignments} direct PM assignments cannot generate new work orders until reviewed.</p></div><Button size="sm" variant="outline" onClick={()=>setReviewOpen(v=>!v)}>{reviewOpen?'Hide review':'Review targets'}</Button></div>{reviewOpen&&<><p className="text-xs text-muted-foreground">Confirm the actual part with the engineer, recreate the necessary PM tasks with their original validated recurrence, then retire the obsolete target through the authorized workflow. Historical work orders are not retargeted. No existing records have been changed automatically.</p><div className="overflow-auto max-h-80"><table className="w-full text-sm"><thead><tr className="text-left border-b"><th className="p-2">Machine / asset</th><th className="p-2">Existing target</th><th className="p-2">Schedule / task</th><th className="p-2">Review reason</th><th className="p-2">Action</th></tr></thead><tbody>{targetReview.rows.map((r:LegacyTargetReviewRow)=><tr key={r.kind+':'+r.id} className="border-b align-top"><td className="p-2">{r.assetName}<div className="text-xs text-muted-foreground">{r.assetTag}</div></td><td className="p-2">{r.targetName||'Whole machine'}<div className="text-xs text-muted-foreground">{r.targetCode||''} {r.targetType||''}</div></td><td className="p-2">{r.title}<div className="text-xs capitalize text-muted-foreground">{r.kind}</div></td><td className="p-2">{r.reason}</td><td className="p-2"><div className="flex flex-wrap gap-1">{canCreate&&<Button size="sm" variant="outline" onClick={()=>{setReplacement(r);setEditTarget(null);setTriggerTarget(null);setAssignmentOpen(true);}}>Create part assignment</Button>}{(r.kind==='schedule'?canDelete:canEdit)&&<Button size="sm" variant="ghost" onClick={()=>{setRetireConfirmed(false);setRetireTarget(r);}}>Retire legacy</Button>}</div></td></tr>)}</tbody></table></div><div className="flex justify-end items-center gap-2"><Button size="sm" variant="outline" disabled={reviewPage<=1} onClick={()=>setReviewPage(n=>n-1)}>Previous</Button><span className="text-xs">Page {reviewPage}</span><Button size="sm" variant="outline" disabled={reviewPage*25>=targetReview.total} onClick={()=>setReviewPage(n=>n+1)}>Next</Button></div></>}</div>:targetReview&&<p className="text-xs text-muted-foreground">All active PM targets in this scope are registered parts.</p>}
       <PmAssignmentTargetList groups={groups} loading={loading} canEdit={canEdit} canDelete={canDelete} onView={setViewTarget} onEdit={(group) => { setTriggerTarget(null); setEditTarget(group); }} onConfigureTriggers={(group) => { setEditTarget(null); setTriggerTarget(group); }} onDelete={setDeleteTarget}/>
     </>}
     {view === 'planning' && <>
@@ -125,9 +140,14 @@ export function PmPlanningPage({ view = 'overview' }: { view?: 'overview' | 'pla
       open={assignmentOpen || Boolean(editTarget) || Boolean(triggerTarget)}
       editTarget={triggerTarget || editTarget}
       initialStep={triggerTarget ? 'triggers' : 'tasks'}
+      replacementAsset={replacementAsset}
+      replacementTitle={replacement?.title}
       onOpenChange={(open) => { if (!open) closeAssignmentDialog(); }}
-      onSaved={() => { closeAssignmentDialog(); void fetchAssignments(); }}
+      onSaved={() => { closeAssignmentDialog(); void fetchAssignments();setReviewRefresh(n=>n+1); }}
     />
+    <ResponsiveDialog open={Boolean(retireTarget)} onOpenChange={open=>{if(!open&&!retiring){setRetireTarget(null);setRetireConfirmed(false);}}} title="Retire legacy PM target" description="Deactivate only the selected obsolete schedule or task. This does not delete work orders, task executions or inspection history." footer={<div className="flex gap-2 justify-end"><Button variant="outline" disabled={retiring} onClick={()=>{setRetireTarget(null);setRetireConfirmed(false);}}>Cancel</Button><Button variant="destructive" disabled={!retireConfirmed||retiring} onClick={()=>void retireLegacy()}>{retiring?'Retiring…':'Retire legacy target'}</Button></div>}>
+      {retireTarget&&<div className="space-y-3"><p className="text-sm"><strong>{retireTarget.title}</strong> · {retireTarget.assetName} · {retireTarget.targetName||'Whole machine'}</p><label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={retireConfirmed} onChange={e=>setRetireConfirmed(e.target.checked)}/>I have reviewed the engineer-confirmed replacement part and its maintenance tasks, or confirmed this legacy maintenance task is obsolete. I understand that retirement is not evidence of completed maintenance.</label></div>}
+    </ResponsiveDialog>
     <PmAssignmentTargetDetailDialog open={Boolean(viewTarget)} group={viewTarget} onOpenChange={(open) => { if (!open) setViewTarget(null); }}/>
     <ResponsiveDialog open={Boolean(deleteTarget)} onOpenChange={(open) => { if (!open && !deleting) setDeleteTarget(null); }} title="Delete PM Schedule" description="This deactivates every active PM task on the selected part. Historical records remain available for audit." footer={<div className="flex w-full justify-end gap-2"><Button variant="outline" onClick={() => setDeleteTarget(null)} disabled={deleting}>Cancel</Button><Button variant="destructive" onClick={() => void deleteSchedule()} disabled={deleting}>{deleting ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin"/> : <Trash2 className="mr-1.5 h-4 w-4"/>}Delete</Button></div>}>
       {deleteTarget && <p className="text-sm">Delete the PM schedule for <strong>{deleteTarget.targetName}</strong> on <strong>{deleteTarget.asset.name}</strong>? This will deactivate {deleteTarget.taskCount} task{deleteTarget.taskCount === 1 ? '' : 's'}.</p>}

@@ -1,3 +1,4 @@
+import { isPmPartTarget,PM_PART_REQUIRED } from '@/lib/maintenance-target-policy';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession, hasPermission, isAdmin } from '@/lib/auth';
@@ -142,6 +143,7 @@ export async function POST(request: NextRequest) {
       scheduledTasks,
     } = body;
 
+    if(!componentId)return NextResponse.json({success:false,error:PM_PART_REQUIRED},{status:400});
     if (!title || !assetId) {
       return NextResponse.json(
         { success: false, error: 'Title and asset are required' },
@@ -284,7 +286,7 @@ export async function POST(request: NextRequest) {
     if (componentId) {
       const component = await db.componentRegistry.findUnique({
         where: { id: componentId },
-        select: { id: true, assetId: true, name: true, componentCode: true, operatingHours: true },
+        select: { id: true, assetId: true, name: true, componentCode: true, operatingHours: true,componentType:true,lifecycleStatus:true },
       });
       if (!component) {
         return NextResponse.json({ success: false, error: 'Component not found' }, { status: 400 });
@@ -295,6 +297,7 @@ export async function POST(request: NextRequest) {
           { status: 400 },
         );
       }
+      if(!isPmPartTarget(assetId,component))return NextResponse.json({success:false,error:PM_PART_REQUIRED},{status:400});
       componentForTrigger = component;
     }
 

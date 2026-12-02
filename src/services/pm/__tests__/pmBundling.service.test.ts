@@ -136,7 +136,7 @@ describe('PM shutdown bundling', () => {
     const tx = {
       $executeRawUnsafe: vi.fn().mockResolvedValue(1),
       asset: { findUnique: vi.fn().mockResolvedValue({ id: 'asset-1', name: 'Crusher 01', assetTag: 'CR-01', plantId: 'plant-1', departmentId: 'dept-1' }) },
-      componentRegistry: { findMany: vi.fn().mockResolvedValue([
+      componentRegistry: { findUnique: vi.fn().mockResolvedValue({ id: 'bearing', assetId: 'asset-1', componentType: 'part' }), findMany: vi.fn().mockResolvedValue([
         { id: 'drive', assetId: 'asset-1', parentId: null, name: 'Drive', componentCode: 'DRV', componentType: 'assembly' },
         { id: 'bearing', assetId: 'asset-1', parentId: 'drive', name: 'Bearing', componentCode: 'BRG', componentType: 'part' },
       ]) },
@@ -233,7 +233,7 @@ describe('PM shutdown bundling', () => {
     const tx = {
       $executeRawUnsafe: vi.fn().mockResolvedValue(1),
       asset: { findUnique: vi.fn().mockResolvedValue({ id: 'asset-1', name: 'Crusher 01', assetTag: 'CR-01', plantId: 'plant-1', departmentId: 'dept-1' }) },
-      componentRegistry: { findMany: vi.fn().mockResolvedValue([
+      componentRegistry: { findUnique: vi.fn().mockResolvedValue({ id: 'bearing', assetId: 'asset-1', componentType: 'part' }), findMany: vi.fn().mockResolvedValue([
         { id: 'drive', assetId: 'asset-1', parentId: null, name: 'Drive', componentCode: 'DRV', componentType: 'assembly' },
         { id: 'bearing', assetId: 'asset-1', parentId: 'drive', name: 'Bearing', componentCode: 'BRG', componentType: 'part' },
       ]) },
@@ -307,7 +307,7 @@ describe('PM shutdown bundling', () => {
     const tx = {
       $executeRawUnsafe: vi.fn().mockResolvedValue(1),
       asset: { findUnique: vi.fn().mockResolvedValue({ id: 'asset-1', name: 'Crusher 01', assetTag: 'CR-01', plantId: 'plant-1', departmentId: 'dept-1' }) },
-      componentRegistry: { findMany: vi.fn().mockResolvedValue([
+      componentRegistry: { findUnique: vi.fn().mockResolvedValue({ id: 'bearing', assetId: 'asset-1', componentType: 'part' }), findMany: vi.fn().mockResolvedValue([
         { id: 'drive', assetId: 'asset-1', parentId: null, name: 'Drive', componentCode: 'DRV', componentType: 'assembly' },
         { id: 'bearing', assetId: 'asset-1', parentId: 'drive', name: 'Bearing', componentCode: 'BRG', componentType: 'part' },
       ]) },

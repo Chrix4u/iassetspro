@@ -1,3 +1,4 @@
+import { isPmPartTarget,PM_PART_REQUIRED } from '@/lib/maintenance-target-policy';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession, hasPermission, isAdmin } from '@/lib/auth';
@@ -139,6 +140,7 @@ export async function POST(request: NextRequest) {
                 componentCode: true,
                 componentType: true,
                 assetId: true,
+                lifecycleStatus:true,
                 sparePartLinks: {
                   select: {
                     inventoryItemId: true,
@@ -189,6 +191,7 @@ export async function POST(request: NextRequest) {
           };
         }
 
+        if(!isPmPartTarget(schedule.assetId,schedule.component))return {scheduleId:schedule.id,scheduleTitle:schedule.title,workOrderId:'',woNumber:'',skipped:true as const,reason:PM_PART_REQUIRED};
         if (schedule.recurrenceAuthority !== 'legacy_header' || !schedule.isActive || !schedule.autoGenerateWO || !schedule.nextDueDate) {
           return {
             scheduleId: schedule.id,

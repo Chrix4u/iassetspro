@@ -139,10 +139,10 @@ test.describe.serial('Frontend hierarchy commissioning + component PM', () => {
       await assetSearch.fill('UAT-PUMP-001');
       await page.getByText('UAT Test Pump [UAT-PUMP-001]', { exact: true }).click();
 
-      const chooseTargetButton = assignmentDialog.getByRole('button', { name: /Choose PM Target/i });
+      const chooseTargetButton = assignmentDialog.getByRole('button', { name: /Choose PM Part/i });
       await expect(chooseTargetButton).toBeEnabled({ timeout: 10_000 });
       await chooseTargetButton.click();
-      const explorerHeading = page.getByRole('heading', { name: 'Choose PM Target', exact: true });
+      const explorerHeading = page.getByRole('heading', { name: 'Choose PM Part', exact: true });
       await expect(explorerHeading).toBeVisible({ timeout: 20_000 });
       const explorerDialog = page.getByRole('dialog').filter({ has: explorerHeading });
       if (expandParentCode) {
@@ -156,7 +156,7 @@ test.describe.serial('Frontend hierarchy commissioning + component PM', () => {
       const targetNode = explorerDialog.getByRole('button').filter({ hasText: targetCode }).first();
       await expect(targetNode).toBeVisible({ timeout: 20_000 });
       await targetNode.click();
-      await explorerDialog.getByRole('button', { name: 'Use Selected Target', exact: true }).click();
+      await explorerDialog.getByRole('button', { name: 'Use Selected Part', exact: true }).click();
       await expect(explorerHeading).toBeHidden({ timeout: 10_000 });
       await expect(assignmentDialog.getByText(targetCode, { exact: false }).first()).toBeVisible();
 
@@ -291,7 +291,7 @@ test.describe.serial('Frontend hierarchy commissioning + component PM', () => {
     // Keep the legacy generation engine covered separately from canonical direct assignments.
     // Seed compatibility schedules through the API so
     // this UAT can continue protecting the legacy generation runtime as well.
-    const createLegacyPm = async (title: string, componentId: string, useTemplate = false) => {
+    const createLegacyPm = async (title: string, componentId: string, useTemplate = false, expectedStatus = 201) => {
       const created = await apiCall(plannerToken, 'POST', '/api/pm-schedules', {
         title,
         assetId,
@@ -306,11 +306,11 @@ test.describe.serial('Frontend hierarchy commissioning + component PM', () => {
         autoGenerateWO: true,
         leadDays: 3,
       });
-      expect(created.status).toBe(201);
-      expect(created.data.data?.componentId).toBe(componentId);
+      expect(created.status,JSON.stringify(created.data)).toBe(expectedStatus);
+      if(expectedStatus===201)expect(created.data.data?.componentId).toBe(componentId);
     };
 
-    await createLegacyPm(assemblyPmTitle, assembly.id);
+    await createLegacyPm(assemblyPmTitle, assembly.id, false, 400);
     await createLegacyPm(partPmTitle, part.id, true);
 
     // The canonical planning page now presents direct target assignments only.
@@ -326,8 +326,7 @@ test.describe.serial('Frontend hierarchy commissioning + component PM', () => {
     expect(schedules.status).toBe(200);
     const assemblySchedule = (schedules.data.data as any[]).find((item) => item.title === assemblyPmTitle);
     const partSchedule = (schedules.data.data as any[]).find((item) => item.title === partPmTitle);
-    expect(assemblySchedule?.componentId).toBe(assembly.id);
-    expect(assemblySchedule?.templateId).toBeNull();
+    expect(assemblySchedule).toBeUndefined();
     expect(partSchedule?.componentId).toBe(part.id);
     expect(partSchedule?.templateId).toBe(templateId);
     expect(partSchedule?.template?.title).toBe(templateTitle);

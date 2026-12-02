@@ -1,3 +1,4 @@
+import { isPmPartTarget,PM_PART_REQUIRED } from '@/lib/maintenance-target-policy';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession, hasPermission, isAdmin } from '@/lib/auth';
@@ -236,17 +237,19 @@ export async function PUT(
     const prospectiveComponentId = body.componentId !== undefined
       ? (body.componentId || null)
       : existing.componentId;
-    if (prospectiveComponentId) {
+    const requiresPartTarget=body.componentId!==undefined||body.isActive===true||(existing.isActive&&body.isActive!==false);
+    if(requiresPartTarget&&!prospectiveComponentId)return NextResponse.json({success:false,error:PM_PART_REQUIRED},{status:400});
+    if (prospectiveComponentId&&requiresPartTarget) {
       const component = await db.componentRegistry.findUnique({
         where: { id: prospectiveComponentId },
-        select: { id: true, assetId: true },
+        select: { id: true, assetId: true,componentType:true,lifecycleStatus:true },
       });
       if (!component) {
         return NextResponse.json({ success: false, error: 'Component not found' }, { status: 400 });
       }
-      if (component.assetId !== existing.assetId) {
+      if (!isPmPartTarget(existing.assetId,component)) {
         return NextResponse.json(
-          { success: false, error: 'Selected component does not belong to the PM schedule asset' },
+          { success: false, error: 'PM target must be a registered, non-decommissioned part belonging to the schedule asset' },
           { status: 400 },
         );
       }
@@ -464,6 +467,10 @@ export async function PUT(
       const lockedProspectiveComponentId = body.componentId !== undefined
         ? (body.componentId || null)
         : lockedSchedule.componentId;
+      if(body.componentId!==undefined||body.isActive===true||(lockedSchedule.isActive&&body.isActive!==false)){
+        const target=lockedProspectiveComponentId?await tx.componentRegistry.findUnique({where:{id:lockedProspectiveComponentId},select:{id:true,assetId:true,componentType:true,lifecycleStatus:true}}):null;
+        if(!isPmPartTarget(lockedSchedule.assetId,target))return {kind:'task_level_conflict' as const,error:PM_PART_REQUIRED};
+      }
       const lockedNormalizedProspectiveFrequency = normalizePmFrequency({
         frequencyType: lockedProspectiveFrequencyType,
         frequencyValue: lockedProspectiveFrequencyValue,

@@ -1,3 +1,4 @@
+import { assertPmPartTarget,PM_PART_REQUIRED } from '@/lib/maintenance-target-policy';
 import type { Prisma } from '@prisma/client';
 import {
   PM_ACTIVITY_MODES,
@@ -163,10 +164,9 @@ async function buildPersistenceData(client: PmAssignmentClient, plantId: string,
   if (!asset || asset.plantId !== plantId) throw new Error('Asset is unavailable in the selected plant');
   const master = await client.pmTask.findUnique({ where: { id: plan.pmTaskId }, select: { id: true, plantId: true, isActive: true } });
   if (!master || !master.isActive || master.plantId !== plantId) throw new Error('Task must be active in the selected plant');
-  if (plan.componentId) {
-    const component = await client.componentRegistry.findUnique({ where: { id: plan.componentId }, select: { id: true, assetId: true } });
-    if (!component || component.assetId !== plan.assetId) throw new Error('Selected component must belong to the selected asset/machine');
-  }
+  if(!plan.componentId)throw new Error(PM_PART_REQUIRED);
+  const part=await client.componentRegistry.findUnique({where:{id:plan.componentId},select:{id:true,assetId:true,componentType:true,lifecycleStatus:true}});
+  assertPmPartTarget(plan.assetId,part);
 
   let meterName: string | null = null;
   let frequencyUnit = plan.unit;

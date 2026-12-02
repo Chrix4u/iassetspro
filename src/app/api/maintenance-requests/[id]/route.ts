@@ -1,3 +1,4 @@
+import { hasPartTarget } from '@/lib/maintenance-target-policy';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession, hasPermission, isAdmin } from '@/lib/auth';
@@ -129,6 +130,7 @@ export async function PUT(
     if (!plantAuth.ok) return plantAuth.response;
 
     const body = await request.json();
+    if(hasPartTarget(body)||(Array.isArray(body.componentIds)&&body.componentIds.length))return NextResponse.json({success:false,error:'Repair requests are asset-level; describe suspected parts in the fault description.'},{status:400});
 
     const existing = await db.maintenanceRequest.findUnique({ where: { id } });
     if (!existing) {
@@ -186,6 +188,12 @@ export async function PUT(
       }
     }
 
+    if(body.plantId!==undefined&&body.plantId!==existing.plantId)return NextResponse.json({success:false,error:'Cannot change the plant of a repair request'},{status:400});
+    if(body.assetId!==undefined||body.assetName!==undefined){
+      const targetId=body.assetId!==undefined?body.assetId:existing.assetId;
+      if(targetId){const asset=await db.asset.findUnique({where:{id:targetId},select:{id:true,name:true,plantId:true}});if(!asset||asset.plantId!==existing.plantId)return NextResponse.json({success:false,error:'Select a registered asset belonging to the request plant'},{status:400});updateData.assetName=asset.name;}
+      else if(existing.assetId||typeof (body.assetName??existing.assetName)!=='string'||!String(body.assetName??existing.assetName).trim())return NextResponse.json({success:false,error:'A repair asset is required; a registered asset cannot be cleared'},{status:400});
+    }
     const updated = await db.maintenanceRequest.update({
       where: { id },
       data: updateData,

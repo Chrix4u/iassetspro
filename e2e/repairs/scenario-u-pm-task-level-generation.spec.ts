@@ -27,7 +27,7 @@ test('UAT-21: task-level PM generation advances recurrence only at verified plan
     const componentCreate = await apiCall(plannerToken, 'POST', '/api/component-registry', {
       componentCode,
       name: `UAT Task Generation Bearing ${suffix}`,
-      componentType: 'component',
+      componentType: 'part',
       assetId,
       criticality: 'high',
       operatingHours: 1000,

@@ -1,3 +1,4 @@
+import { isPmPartTarget,PM_PART_REQUIRED } from '@/lib/maintenance-target-policy';
 import { db } from '@/lib/db';
 import { notifyUser } from '@/lib/notifications';
 import { getAssetLiveLocationMap } from '@/lib/functional-location/live-location';
@@ -116,6 +117,7 @@ export async function generateDueScheduledTaskWorkOrders(
               componentCode: true,
               componentType: true,
               assetId: true,
+              lifecycleStatus:true,
               sparePartLinks: {
                 select: {
                   inventoryItemId: true, sparePartName: true, sparePartCode: true,
@@ -149,6 +151,8 @@ export async function generateDueScheduledTaskWorkOrders(
         return [{ scheduleId: schedule.id, scheduleTitle: schedule.title, workOrderId: '', woNumber: '', skipped: true, reason: 'PM schedule is outside the requested plant scope' }];
       }
 
+      if(!isPmPartTarget(schedule.assetId,schedule.component))return [{scheduleId:schedule.id,scheduleTitle:schedule.title,workOrderId:'',woNumber:'',skipped:true,reason:PM_PART_REQUIRED}];
+      if(schedule.tasks.some(task=>task.assetId!==schedule.assetId||task.componentId!==schedule.componentId))return [{scheduleId:schedule.id,scheduleTitle:schedule.title,workOrderId:'',woNumber:'',skipped:true,reason:'Scheduled tasks must target the same verified part as their schedule'}];
       const evaluated: MaterializablePmScheduledTask[] = [];
       for (const task of schedule.tasks) {
         const due = await evaluateScheduledTaskDue({

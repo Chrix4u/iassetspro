@@ -47,7 +47,7 @@ test('UAT-20: meter PM threshold generates once, respects plant scope, and cance
     const componentCreate = await apiCall(plannerToken, 'POST', '/api/component-registry', {
       componentCode,
       name: `UAT Meter Bearing ${suffix}`,
-      componentType: 'component',
+      componentType: 'part',
       assetId,
       criticality: 'high',
       operatingHours: 1000,

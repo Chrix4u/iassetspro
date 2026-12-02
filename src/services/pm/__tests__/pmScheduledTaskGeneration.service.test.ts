@@ -37,6 +37,7 @@ vi.mock('@/lib/notifications', () => ({ notifyUser: mocks.notify }));
 const scheduledTask = (id: string, overrides: Record<string, unknown> = {}) => ({
   id,
   scheduleId: 'schedule-1',
+  assetId: 'asset-1', componentId: 'bearing',
   pmTaskId: `master-${id}`,
   sortOrder: Number(id.replace(/\D/g, '')) || 0,
   maintenanceMode: 'tbm',
@@ -77,7 +78,7 @@ const schedule = (tasks: any[], overrides: Record<string, unknown> = {}) => ({
   title: 'Bearing PM',
   description: null,
   assetId: 'asset-1',
-  componentId: null,
+  componentId: 'bearing',
   priority: 'high',
   assignedToId: 'tech-1',
   departmentId: null,
@@ -87,7 +88,7 @@ const schedule = (tasks: any[], overrides: Record<string, unknown> = {}) => ({
   isActive: true,
   createdById: 'planner-1',
   asset: { id: 'asset-1', name: 'Pump 1', assetTag: 'P-001', plantId: 'plant-1', departmentId: 'dept-1' },
-  component: null,
+  component: { id: 'bearing', assetId: 'asset-1', componentType: 'part', name: 'Bearing', componentCode: 'BRG-1', sparePartLinks: [], toolRequirements: [] },
   tasks,
   ...overrides,
 });

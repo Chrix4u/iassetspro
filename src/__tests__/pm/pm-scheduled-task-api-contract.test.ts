@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => {
   const createdRows: Array<Record<string, unknown>> = [];
   const tx = {
+    componentRegistry: { findUnique: vi.fn() },
     $executeRawUnsafe: vi.fn(),
     pmSchedule: { create: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
     pmScheduleTask: { findMany: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
@@ -52,19 +53,19 @@ const taskMaster = (id: string, taskNumber: number) => ({
   id, plantId: 'plant-1', taskNumber, description: `Task ${taskNumber}`, taskType: 'mechanical', isActive: true,
 });
 const schedule = (overrides: Record<string, unknown> = {}) => ({
-  id: 'schedule-1', title: 'Task-level PM', description: null, assetId: 'asset-1', componentId: null,
+  id: 'schedule-1', title: 'Task-level PM', description: null, assetId: 'asset-1', componentId: 'component-1',
   frequencyType: 'time_day', frequencyValue: 1, frequencyUnit: 'days', meterName: null,
   lastCompletedDate: null, nextDueDate: null, estimatedDuration: 1, priority: 'medium', assignedToId: null,
   departmentId: null, templateId: null, autoGenerateWO: false, recurrenceAuthority: 'task', leadDays: 0, isActive: true, createdById: 'planner-1',
   createdAt: stamp, updatedAt: stamp,
   asset: { id: 'asset-1', name: 'Pump A', assetTag: 'P-001', status: 'active', plantId: 'plant-1' },
-  component: null, assignedTo: null, department: null, template: null,
+  component: { id: 'component-1', assetId: 'asset-1', name: 'Drive Bearing', componentType: 'part', componentCode: 'BRG-1' }, assignedTo: null, department: null, template: null,
   createdBy: { id: 'planner-1', fullName: 'Planner', username: 'planner' }, trigger: null, tasks: [], ...overrides,
 });
 const taskPayload = () => [
   { pmTaskId: 'task-1', sortOrder: 0, maintenanceMode: 'tbm', equipmentState: 'stopped', estimatedMinutes: 30, leadDays: 2, frequencyInterval: 30, frequencyUnit: 'days', nextDueDate: '2026-11-24T00:00:00.000Z' },
   { pmTaskId: 'task-2', sortOrder: 1, maintenanceMode: 'ubm', equipmentState: 'running', estimatedMinutes: 20, leadDays: 1, frequencyInterval: 500, frequencyUnit: 'hours', meterName: 'Operating Hours' },
-  { pmTaskId: 'task-3', sortOrder: 2, maintenanceMode: 'cbm', equipmentState: 'running', estimatedMinutes: 10, leadDays: 0, conditionSourceType: 'iot_device', conditionSourceId: 'iot-1', conditionMetric: 'Temperature', conditionOperator: '>', conditionThreshold: 80, evaluationCadenceMinutes: 15 },
+  { pmTaskId: 'task-3', sortOrder: 2, maintenanceMode: 'cbm', equipmentState: 'running', estimatedMinutes: 10, leadDays: 0, conditionSourceType: 'component_condition', conditionSourceId: 'component-1', conditionMetric: 'Temperature', conditionOperator: '>', conditionThreshold: 80, evaluationCadenceMinutes: 15 },
 ];
 function request(url: string, method: string, body?: unknown) {
   return new Request(url, { method, headers: { 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
@@ -78,7 +79,8 @@ describe('PM scheduled-task API contract', () => {
     mocks.canAccessPlantStrict.mockReturnValue(true);
     mocks.getAssetLiveLocationMap.mockResolvedValue(new Map());
     mocks.db.asset.findUnique.mockResolvedValue({ id: 'asset-1', plantId: 'plant-1' });
-    mocks.db.componentRegistry.findUnique.mockResolvedValue(null);
+    mocks.db.componentRegistry.findUnique.mockResolvedValue({ id: 'component-1', assetId: 'asset-1', name: 'Drive Bearing', componentType: 'part', componentCode: 'BRG-1' });
+    mocks.tx.componentRegistry.findUnique.mockResolvedValue({ id: 'component-1', assetId: 'asset-1', name: 'Drive Bearing', componentType: 'part', componentCode: 'BRG-1' });
     mocks.db.meterReading.findFirst.mockResolvedValue(null);
     mocks.tx.pmTemplate.findUnique.mockResolvedValue(null);
     mocks.tx.pmTask.findMany.mockImplementation(async ({ where }: { where: { id: { in: string[] } } }) => {
@@ -99,6 +101,7 @@ describe('PM scheduled-task API contract', () => {
     mocks.tx.pmScheduleTask.updateMany.mockResolvedValue({ count: 0 });
     mocks.tx.assetMeter.findFirst.mockResolvedValue(null);
     mocks.tx.meterReading.findFirst.mockResolvedValue({ id: 'reading-1', value: 1250, meterName: 'Operating Hours', unit: 'hours' });
+    mocks.tx.componentConditionReading.findFirst.mockResolvedValue({ id: 'reading-condition-1', value: 72, unit: '°C' });
     mocks.tx.iotDevice.findUnique.mockResolvedValue({ id: 'iot-1', assetId: 'asset-1', plantId: 'plant-1', parameter: 'Temperature', unit: '°C', isActive: true });
     mocks.tx.auditLog.create.mockResolvedValue({ id: 'audit-1' });
   });
@@ -106,7 +109,7 @@ describe('PM scheduled-task API contract', () => {
   it('creates a mixed task-level schedule with automatic generation enabled by default', async () => {
     mocks.tx.pmSchedule.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => schedule(data));
     const response = await createSchedule(request('http://localhost/api/pm-schedules', 'POST', {
-      title: 'Task-level PM', assetId: 'asset-1', scheduledTasks: taskPayload(),
+      title: 'Task-level PM', assetId: 'asset-1', componentId: 'component-1', scheduledTasks: taskPayload(),
     }) as never);
     const body = await response.json();
 
@@ -121,7 +124,7 @@ describe('PM scheduled-task API contract', () => {
   it('preserves an explicit automatic-generation opt-out on task-level create', async () => {
     mocks.tx.pmSchedule.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => schedule(data));
     const response = await createSchedule(request('http://localhost/api/pm-schedules', 'POST', {
-      title: 'Manual Task-level PM', assetId: 'asset-1', scheduledTasks: taskPayload(), autoGenerateWO: false,
+      title: 'Manual Task-level PM', assetId: 'asset-1', componentId: 'component-1', scheduledTasks: taskPayload(), autoGenerateWO: false,
     }) as never);
 
     expect(response.status).toBe(201);
@@ -132,7 +135,7 @@ describe('PM scheduled-task API contract', () => {
 
   it('rejects an explicitly empty scheduled-task list', async () => {
     const response = await createSchedule(request('http://localhost/api/pm-schedules', 'POST', {
-      title: 'Task-level PM', assetId: 'asset-1', scheduledTasks: [],
+      title: 'Task-level PM', assetId: 'asset-1', componentId: 'component-1', scheduledTasks: [],
     }) as never);
     expect(response.status).toBe(400);
     expect((await response.json()).error).toMatch(/at least one scheduled task/i);
@@ -144,7 +147,7 @@ describe('PM scheduled-task API contract', () => {
     mocks.tx.pmSchedule.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => schedule(data));
 
     const response = await createSchedule(request('http://localhost/api/pm-schedules', 'POST', {
-      title: 'Task-level PM', assetId: 'asset-1', scheduledTasks: taskPayload(),
+      title: 'Task-level PM', assetId: 'asset-1', componentId: 'component-1', scheduledTasks: taskPayload(),
       frequencyType: 'meter', frequencyValue: 500, frequencyUnit: 'hours', meterName: 'Operating Hours',
       autoGenerateWO: true, nextDueDate: '2026-12-01T00:00:00.000Z', leadDays: 9,
     }) as never);
@@ -159,7 +162,7 @@ describe('PM scheduled-task API contract', () => {
 
   it('rejects mixing legacy inline snapshots with task-level Scheduled Tasks', async () => {
     const response = await createSchedule(request('http://localhost/api/pm-schedules', 'POST', {
-      title: 'Mixed model PM', assetId: 'asset-1', scheduledTasks: taskPayload(),
+      title: 'Mixed model PM', assetId: 'asset-1', componentId: 'component-1', scheduledTasks: taskPayload(),
       inlineTasks: [{ description: 'Legacy copied task', taskType: 'check' }],
     }) as never);
     expect(response.status).toBe(400);
@@ -171,7 +174,7 @@ describe('PM scheduled-task API contract', () => {
     mocks.tx.pmTask.findMany.mockResolvedValue([]);
     mocks.tx.pmSchedule.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => schedule(data));
     const response = await createSchedule(request('http://localhost/api/pm-schedules', 'POST', {
-      title: 'Cross-plant task PM', assetId: 'asset-1', scheduledTasks: [taskPayload()[0]],
+      title: 'Cross-plant task PM', assetId: 'asset-1', componentId: 'component-1', scheduledTasks: [taskPayload()[0]],
     }) as never);
     expect(response.status).toBe(400);
     expect((await response.json()).error).toMatch(/plant|active|task library/i);
@@ -183,7 +186,7 @@ describe('PM scheduled-task API contract', () => {
     });
     mocks.tx.pmSchedule.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => schedule(data));
     const response = await createSchedule(request('http://localhost/api/pm-schedules', 'POST', {
-      title: 'Cross-plant template PM', assetId: 'asset-1', templateId: 'template-evil', scheduledTasks: [taskPayload()[0]],
+      title: 'Cross-plant template PM', assetId: 'asset-1', componentId: 'component-1', templateId: 'template-evil', scheduledTasks: [taskPayload()[0]],
     }) as never);
     expect(response.status).toBe(400);
     expect((await response.json()).error).toMatch(/template.*plant|same plant/i);
@@ -193,7 +196,7 @@ describe('PM scheduled-task API contract', () => {
   it('preserves the legacy header-cadence create path when scheduledTasks is absent', async () => {
     mocks.tx.pmSchedule.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => schedule(data));
     const response = await createSchedule(request('http://localhost/api/pm-schedules', 'POST', {
-      title: 'Legacy daily PM', assetId: 'asset-1', frequencyType: 'time_day', frequencyValue: 1, frequencyUnit: 'days', autoGenerateWO: true,
+      title: 'Legacy daily PM', assetId: 'asset-1', componentId: 'component-1', frequencyType: 'time_day', frequencyValue: 1, frequencyUnit: 'days', autoGenerateWO: true,
     }) as never);
     expect(response.status).toBe(201);
     expect(mocks.tx.pmSchedule.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ autoGenerateWO: true, recurrenceAuthority: 'legacy_header' }) }));
@@ -263,7 +266,7 @@ describe('PM scheduled-task API contract', () => {
   it('requires Scheduled Tasks to be resubmitted when a task-level target changes', async () => {
     const existing = schedule({ tasks: [{ id: 'scheduled-1' }] });
     mocks.db.pmSchedule.findUnique.mockResolvedValue(existing);
-    mocks.db.componentRegistry.findUnique.mockResolvedValue({ id: 'component-2', assetId: 'asset-1' });
+    mocks.db.componentRegistry.findUnique.mockResolvedValue({ id: 'component-2', assetId: 'asset-1', componentType: 'part' });
     const response = await updateSchedule(request('http://localhost/api/pm-schedules/schedule-1', 'PUT', {
       componentId: 'component-2',
     }) as never, { params: Promise.resolve({ id: 'schedule-1' }) });

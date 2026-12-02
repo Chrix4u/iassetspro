@@ -1,3 +1,4 @@
+import { maintenanceWorkTarget,isPreventiveWorkOrder,hasPartTarget } from '@/lib/maintenance-target-policy';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession, isAdmin, hasPermission } from '@/lib/auth';
@@ -92,7 +93,7 @@ export async function GET(
       workOrderComponents: {
         include: {
           componentRegistry: {
-            select: { id: true, name: true, componentCode: true, componentType: true, criticality: true, healthScore: true, lifecycleStatus: true },
+            select: { id: true, assetId:true,name: true, componentCode: true, componentType: true, criticality: true, healthScore: true, lifecycleStatus: true },
           },
         },
         orderBy: { createdAt: 'asc' as const },
@@ -426,7 +427,8 @@ export async function GET(
       (wo as Record<string, unknown>).asset = null;
     }
 
-    return NextResponse.json({ success: true, data: wo });
+    const liveAsset=(wo as unknown as {asset?:{name?:string}|null}).asset;
+    return NextResponse.json({ success: true, data: {...wo,maintenanceTarget:maintenanceWorkTarget({...wo,assetName:liveAsset?.name||wo.assetName},!unavailableModules.has('assets'))} });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to load work order';
     return NextResponse.json({ success: false, error: message }, { status: 500 });
@@ -482,6 +484,10 @@ export async function PUT(
       );
     }
 
+    if(hasPartTarget(body))return NextResponse.json({success:false,error:'Work order target is managed by the maintenance workflow, not generic edits'},{status:400});
+    if(body.type!==undefined&&isPreventiveWorkOrder(body.type)!==isPreventiveWorkOrder(existing.type))return NextResponse.json({success:false,error:'Repair and PM work orders cannot be converted into each other'},{status:400});
+    if(body.assetId!==undefined&&body.assetId!==existing.assetId&&(isPreventiveWorkOrder(existing.type)||existing.maintenanceRequestId||existing.assetId&&!body.assetId))return NextResponse.json({success:false,error:'The originating asset/PM target cannot be changed through generic work-order edits'},{status:400});
+    if(body.assetName!==undefined&&existing.assetId&&body.assetId===undefined&&body.assetName!==existing.assetName)return NextResponse.json({success:false,error:'Registered asset name is maintained by the asset record'},{status:400});
     const assignmentOwnedFields = [
       'assignedTo', 'teamLeaderId', 'assignedSupervisorId', 'assignmentType', 'teamMembers',
     ];
@@ -543,11 +549,13 @@ export async function PUT(
       if (body.assetId !== null) {
         const asset = await db.asset.findUnique({
           where: { id: body.assetId },
-          select: { id: true, plantId: true },
+          select: { id: true, plantId: true, name:true },
         });
         if (!asset) {
           return NextResponse.json({ success: false, error: `Asset ${body.assetId} not found` }, { status: 400 });
         }
+        if(await db.workOrderComponent.count({where:{workOrderId:id}})>0)return NextResponse.json({success:false,error:'Cannot retarget an asset with existing technical work-order links'},{status:400});
+        updateData.assetName=asset.name;
         if (!existing.plantId || asset.plantId !== existing.plantId) {
           return NextResponse.json(
             { success: false, error: 'Cannot assign an asset from a different plant' },

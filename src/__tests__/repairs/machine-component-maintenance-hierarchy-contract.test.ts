@@ -38,13 +38,13 @@ describe('machine component maintenance hierarchy contract', () => {
     expect(convertDialog).toContain("{alreadyAdded ? 'Added' : 'Add Part'}");
   });
 
-  it('supports component-targeted PM schedules and generated WO inheritance', () => {
+  it('supports part-targeted PM schedules and generated WO inheritance', () => {
     expect(schema).toMatch(/componentId\s+String\?/);
     expect(schema).toMatch(/pmSchedules\s+PmSchedule\[\]\s+@relation\("PmScheduleComponent"\)/);
     expect(pmApi).toContain('Selected component does not belong to the selected asset');
-    expect(pmTarget).toContain('Choose PM Target');
-    expect(pmTarget).toContain('Select the exact coded maintainable node.');
-    expect(pmTarget).toContain('Use Selected Target');
+    expect(pmTarget).toContain('Choose PM Part');
+    expect(pmTarget).toContain('Expand the hierarchy and select a coded Part.');
+    expect(pmTarget).toContain('Use Selected Part');
     expect(pmTarget).toContain('onSelectionChange={setDraft}');
     expect(pmAssignment).toContain("api.post('/api/pm-assignments', { assetId, componentId, assignments })");
     expect(pmDue).toContain('Inherited from component-targeted PM schedule');

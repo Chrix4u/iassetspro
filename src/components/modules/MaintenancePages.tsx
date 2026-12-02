@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { useAuthStore } from '@/stores/authStore';
 import { useNavigationStore } from '@/stores/navigationStore';
 import { api, hasClientAuthToken } from '@/lib/api';
+import { isPreventiveWorkOrder } from '@/lib/maintenance-target-policy';
 import { componentHealthEstimate } from '@/lib/assets/component-health-estimate';
 import type { MaintenanceRequest as BaseMaintenanceRequest, WorkOrder as BaseWorkOrder, WOTimeLog as BaseWOTimeLog, WOComment as BaseWOComment, WOTeamMember, PersonalTool, User, PageName, DashboardStats, FunctionalLocationProjection } from '@/types';
 
@@ -735,11 +736,11 @@ export function CreateMRForm({
         </div>
       ) : (
         <div className="space-y-2">
-          <Label>Asset / Item Name *</Label>
+          <Label>Unregistered machine / asset name *</Label>
           <Input
             value={manualAssetName}
             onChange={e => setManualAssetName(e.target.value)}
-            placeholder="Enter asset, machine, component, facility, or item name"
+            placeholder="Enter the machine or asset name (not a part)"
             required
           />
         </div>
@@ -1634,7 +1635,7 @@ export function MRDetailPage({ id, onUpdate, autoOpenConvert, onDelete }: { id: 
                     <SelectTrigger className="min-h-[44px]"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="breakdown">Breakdown</SelectItem>
-                      <SelectItem value="preventive">Preventive</SelectItem>
+                      
                       <SelectItem value="corrective">Corrective</SelectItem>
                       <SelectItem value="other">Other</SelectItem>
                     </SelectContent>
@@ -1909,7 +1910,7 @@ export function MRDetailPage({ id, onUpdate, autoOpenConvert, onDelete }: { id: 
                 <SelectTrigger className="h-12 rounded-xl"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="breakdown">Breakdown</SelectItem>
-                  <SelectItem value="preventive">Preventive</SelectItem>
+                  
                   <SelectItem value="corrective">Corrective</SelectItem>
                   <SelectItem value="other">Other</SelectItem>
                 </SelectContent>
@@ -2308,6 +2309,7 @@ export function WorkOrdersPage() {
       wo.title.toLowerCase().includes(q) ||
       wo.woNumber.toLowerCase().includes(q) ||
       (wo.assetName || '').toLowerCase().includes(q) ||
+      (wo.maintenanceTarget?.label||'').toLowerCase().includes(q) ||
       (wo.assignee?.fullName || '').toLowerCase().includes(q)
     );
   }, [workOrders, searchText]);
@@ -2611,7 +2613,7 @@ export function WorkOrdersPage() {
                       )}
                     </span>
                   </TableCell>
-                  <TableCell className="font-medium max-w-[250px] truncate">{wo.title}</TableCell>
+                  <TableCell className="font-medium max-w-[250px]"><div className="truncate" title={wo.title}>{wo.title}</div>{wo.maintenanceTarget&&<p className="mt-1 whitespace-normal break-words text-[11px] text-muted-foreground" title={wo.maintenanceTarget.label}>{wo.maintenanceTarget.kind==='part'?'PM part':'Asset'}: {wo.maintenanceTarget.label}</p>}{wo.maintenanceTarget?.kind==='part'&&(wo.asset?.name||wo.assetName)&&<p className="text-[10px] text-muted-foreground truncate">Machine: {wo.asset?.name||wo.assetName}</p>}</TableCell>
                   <TableCell className="text-xs capitalize hidden md:table-cell">{wo.type.replace('_', ' ')}</TableCell>
                   <TableCell className="hidden sm:table-cell"><PriorityBadge priority={wo.priority} /></TableCell>
                   <TableCell><StatusBadge status={wo.status} /></TableCell>
@@ -2821,7 +2823,7 @@ export function CreateWOForm({
   }, []);
 
   // ── Helpers ──
-  const updateField = (field: string, value: any) => setForm(f => ({ ...f, [field]: value }));
+  const updateField = (field: string, value: any) => setForm(f => ({ ...f, [field]: value,...(field==='type'&&value!==f.type?{componentIds:[]}: {}) }));
 
   const handleEstHoursChange = (val: string) => {
     let displayVal = val;
@@ -2871,6 +2873,8 @@ export function CreateWOForm({
 
   const handleSubmit = async (e?: React.FormEvent) => {
     e?.preventDefault();
+    if(assetsEnabled&&['breakdown','corrective','emergency','preventive'].includes(form.type)&&!form.assetId){toast.error('Select the registered machine / asset');return;}
+    if(form.type==='preventive'&&(form.componentIds.length!==1||!availableComponents.some(c=>c.id===form.componentIds[0]&&c.componentType==='part'))){toast.error('Select one registered part for preventive work');return;}
     if (form.assignType === 'technician' && form.selectedWorkerIds.length > 0 && !form.responsibleSupervisorId) {
       toast.error('Select the responsible supervisor who will verify this work order');
       return;
@@ -2991,19 +2995,19 @@ export function CreateWOForm({
             {/* Mobile: Component selector */}
             {assetsEnabled && form.assetId && (
               <div className="space-y-1">
-                <Label className="text-[10px]">Components / Parts</Label>
+                <Label className="text-[10px]">{form.type==='preventive'?'PM Part *':'Diagnostic component links (optional)'}</Label>
                 {componentsLoading ? (
                   <p className="text-xs text-muted-foreground py-1">Loading...</p>
                 ) : availableComponents.length === 0 ? (
                   <p className="text-xs text-muted-foreground py-1">No components registered</p>
                 ) : (
                   <div className="max-h-28 overflow-y-auto rounded-md border p-1.5 space-y-1">
-                    {availableComponents.map((comp) => (
+                    {availableComponents.filter(comp=>form.type!=='preventive'||comp.componentType==='part').map((comp) => (
                       <label key={comp.id} className="flex items-center gap-1.5 py-0.5 px-1 rounded hover:bg-muted/50 cursor-pointer text-xs">
                         <Checkbox
                           checked={form.componentIds.includes(comp.id)}
                           onCheckedChange={(checked) => {
-                            if (checked) updateField('componentIds', [...form.componentIds, comp.id]);
+                            if (checked) updateField('componentIds', form.type==='preventive'?[comp.id]:[...form.componentIds, comp.id]);
                             else updateField('componentIds', form.componentIds.filter((id: string) => id !== comp.id));
                           }}
                           className="h-3.5 w-3.5"
@@ -3118,7 +3122,8 @@ export function CreateWOForm({
         {/* Component/Part Selection */}
         {assetsEnabled && form.assetId && (
           <div className="space-y-2 mt-2">
-            <Label className="text-xs">Components / Parts (optional)</Label>
+            <Label className="text-xs">{form.type==='preventive'?'PM Part *':'Diagnostic component links (optional)'}</Label>
+            <p className="text-xs text-muted-foreground">{form.type==='preventive'?'Choose exactly one coded part.':'Repair targets the asset. Links only identify affected components for diagnosis and replacement.'}</p>
             {componentsLoading ? (
               <div className="flex items-center gap-2 py-2 text-sm text-muted-foreground">
                 <div className="h-4 w-4 border-2 border-muted-foreground/30 border-t-muted-foreground rounded-full animate-spin" />
@@ -3128,7 +3133,7 @@ export function CreateWOForm({
               <p className="text-xs text-muted-foreground py-1">No components registered for this asset</p>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-36 overflow-y-auto rounded-md border p-2">
-                {availableComponents.map((comp) => (
+                {availableComponents.filter(comp=>form.type!=='preventive'||comp.componentType==='part').map((comp) => (
                   <label
                     key={comp.id}
                     className="flex items-center gap-2 py-1 px-2 rounded-md hover:bg-muted/50 cursor-pointer text-sm"
@@ -3137,7 +3142,7 @@ export function CreateWOForm({
                       checked={form.componentIds.includes(comp.id)}
                       onCheckedChange={(checked) => {
                         if (checked) {
-                          updateField('componentIds', [...form.componentIds, comp.id]);
+                          updateField('componentIds', form.type==='preventive'?[comp.id]:[...form.componentIds, comp.id]);
                         } else {
                           updateField('componentIds', form.componentIds.filter((id: string) => id !== comp.id));
                         }
@@ -5403,6 +5408,7 @@ export function WODetailPage({ id, onUpdate }: { id: string; onUpdate: () => voi
                   <Label>Asset / Machine</Label>
                   <AsyncSearchableSelect
                     value={editForm.assetId || ''}
+                    disabled={isPreventiveWorkOrder(wo?.type)||Boolean(wo?.maintenanceRequest?.id)||Boolean(wo?.workOrderComponents?.length)}
                     onValueChange={v => editUpdateField('assetId', v)}
                     fetchOptions={async () => {
                       const res = await api.get('/api/assets');
@@ -5449,12 +5455,12 @@ export function WODetailPage({ id, onUpdate }: { id: string; onUpdate: () => voi
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="space-y-1.5">
                   <Label className="text-xs">Work Order Type</Label>
-                  <Select value={editForm.type || 'corrective'} onValueChange={v => editUpdateField('type', v)}>
+                  <Select value={editForm.type || 'corrective'} onValueChange={v => editUpdateField('type', v)} disabled={isPreventiveWorkOrder(wo?.type)}>
                     <SelectTrigger className="min-h-[44px]"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="breakdown">Breakdown</SelectItem>
                       <SelectItem value="corrective">Corrective</SelectItem>
-                      <SelectItem value="preventive">Preventive</SelectItem>
+                      {isPreventiveWorkOrder(wo?.type)&&<SelectItem value="preventive">Preventive</SelectItem>}
                       <SelectItem value="emergency">Emergency</SelectItem>
                       <SelectItem value="inspection">Inspection</SelectItem>
                       <SelectItem value="project">Project</SelectItem>
@@ -5700,12 +5706,12 @@ export function WODetailPage({ id, onUpdate }: { id: string; onUpdate: () => voi
             <div className="grid grid-cols-2 gap-2">
               <div className="space-y-1">
                 <Label className="text-[10px]">Type</Label>
-                <Select value={editForm.type || 'corrective'} onValueChange={v => editUpdateField('type', v)}>
+                <Select value={editForm.type || 'corrective'} onValueChange={v => editUpdateField('type', v)} disabled={isPreventiveWorkOrder(wo?.type)}>
                   <SelectTrigger className="min-h-[44px] text-xs"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="breakdown">Breakdown</SelectItem>
                     <SelectItem value="corrective">Corrective</SelectItem>
-                    <SelectItem value="preventive">Preventive</SelectItem>
+                    {isPreventiveWorkOrder(wo?.type)&&<SelectItem value="preventive">Preventive</SelectItem>}
                     <SelectItem value="emergency">Emergency</SelectItem>
                     <SelectItem value="inspection">Inspection</SelectItem>
                     <SelectItem value="project">Project</SelectItem>
@@ -7969,7 +7975,7 @@ export function WODetailPage({ id, onUpdate }: { id: string; onUpdate: () => voi
               <div className="flex justify-between"><span className="text-muted-foreground">Type</span><span className="font-medium capitalize">{wo.type.replace('_', ' ')}</span></div>
               <Separator />
               {assetsEnabled && <>
-                <div className="flex justify-between"><span className="text-muted-foreground">Asset</span><span className="font-medium">{wo.asset?.name || wo.assetName || '-'}</span></div>
+                <div className="flex justify-between gap-2"><span className="text-muted-foreground">{isPreventiveWorkOrder(wo.type)?'Parent machine':'Repair asset'}</span><span className="font-medium text-right">{wo.asset?.name || wo.assetName || '-'}</span></div>{isPreventiveWorkOrder(wo.type)&&<div className="flex justify-between gap-2"><span className="text-muted-foreground">PM part</span><span className="font-medium text-right">{wo.maintenanceTarget?.label||'Part target not recorded'}</span></div>}
                 <Separator />
                 <div className="flex justify-between gap-4"><span className="text-muted-foreground">{woLocationDisplay.differsFromCurrent ? 'Maintenance Location' : 'Functional Location'}</span><span className="font-medium text-right">{woLocationDisplay.maintenancePath}</span></div>
                 {woLocationDisplay.maintenanceCode && <><Separator /><div className="flex justify-between gap-4"><span className="text-muted-foreground">Location Code</span><span className="font-medium font-mono text-right">{woLocationDisplay.maintenanceCode}</span></div></>}
@@ -7995,11 +8001,11 @@ export function WODetailPage({ id, onUpdate }: { id: string; onUpdate: () => voi
           </Card>
 
           {/* Linked Components */}
-          {assetsEnabled && wo.assetId && ((wo.workOrderComponents && wo.workOrderComponents.length > 0) || canEdit) && (
+          {assetsEnabled && wo.assetId && ((wo.workOrderComponents && wo.workOrderComponents.length > 0) || canEdit || isPreventiveWorkOrder(wo.type)) && (
             <Card className="border-0 shadow-sm">
               <CardHeader className="flex flex-row items-center justify-between gap-3">
-                <CardTitle className="text-base">Linked Components</CardTitle>
-                {canEdit && (
+                <CardTitle className="text-base">{isPreventiveWorkOrder(wo.type)?'PM Part Target':'Diagnostic Component Links'}</CardTitle>
+                {canEdit && !isPreventiveWorkOrder(wo.type) && (
                   <Button variant="outline" size="sm" onClick={openManageComponents}>
                     Manage Components
                   </Button>
@@ -8007,7 +8013,7 @@ export function WODetailPage({ id, onUpdate }: { id: string; onUpdate: () => voi
               </CardHeader>
               <CardContent className="space-y-2">
                 {(!wo.workOrderComponents || wo.workOrderComponents.length === 0) ? (
-                  <p className="text-xs text-muted-foreground">No exact assembly/component is linked yet. The work order is currently tracked at machine level.</p>
+                  <p className="text-xs text-muted-foreground">{isPreventiveWorkOrder(wo.type)?'No valid part recorded. Historical PM target requires review.':'Repair remains asset-level. Optional component links document the affected technical items.'}</p>
                 ) : (
                 <div className="max-h-48 overflow-y-auto space-y-1.5">
                   {wo.workOrderComponents.map((woc: any) => {

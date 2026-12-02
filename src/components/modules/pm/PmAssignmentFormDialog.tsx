@@ -31,9 +31,11 @@ interface Props {
   onSaved?: () => void;
   editTarget?: PmAssignmentTargetGroup | null;
   initialStep?: PmAssignmentAuthoringStep;
+  replacementAsset?: PmTargetAsset|null;
+  replacementTitle?:string;
 }
 
-export function PmAssignmentFormDialog({ open, onOpenChange, onSaved, editTarget = null, initialStep = 'tasks' }: Props) {
+export function PmAssignmentFormDialog({ open, onOpenChange, onSaved, editTarget = null, initialStep = 'tasks',replacementAsset=null,replacementTitle }: Props) {
   const [assetId, setAssetId] = useState('');
   const [assetCache, setAssetCache] = useState<Record<string, PmTargetAsset>>({});
   const [componentId, setComponentId] = useState<string | null>(null);
@@ -74,6 +76,11 @@ export function PmAssignmentFormDialog({ open, onOpenChange, onSaved, editTarget
     if (!open || editTarget) return;
     setStep(initialStep);
   }, [editTarget, initialStep, open]);
+
+  React.useEffect(()=>{
+    if(!open||editTarget||!replacementAsset)return;
+    setAssetCache(current=>({...current,[replacementAsset.id]:replacementAsset}));setAssetId(replacementAsset.id);setComponentId(null);setTechnicalPath([]);setTargetConfirmed(false);setTemplateId('');setTasks([]);setStep('tasks');
+  },[open,editTarget,replacementAsset]);
 
   React.useEffect(() => {
     if (!open || !editTarget) return;
@@ -186,6 +193,7 @@ export function PmAssignmentFormDialog({ open, onOpenChange, onSaved, editTarget
       toast.error('Select an asset');
       return;
     }
+    if(!componentId||(editTarget&&editTarget.component?.componentType!=='part')){toast.error('Select a registered part. Legacy non-part schedules must be reviewed, retired and recreated for the correct part.');return;}
     if (!targetConfirmed) {
       toast.error('Select a PM target and confirm it');
       return;
@@ -202,6 +210,7 @@ export function PmAssignmentFormDialog({ open, onOpenChange, onSaved, editTarget
       toast.error('Select an asset');
       return;
     }
+    if(!componentId||(editTarget&&editTarget.component?.componentType!=='part')){toast.error('A registered part is required. Review the legacy target before recreating its tasks.');return;}
     if (!targetConfirmed) {
       toast.error('Select a PM target and confirm it');
       return;
@@ -261,7 +270,7 @@ export function PmAssignmentFormDialog({ open, onOpenChange, onSaved, editTarget
           <span className="hidden sm:inline">Add Task from Library</span>
         </Button>
       ) : null}
-      description={step === 'tasks' ? 'Step 1: choose the machine or part and assign the PM tasks that apply to it.' : 'Step 2: give every assigned task its own trigger and cadence. One part can carry several tasks with different trigger types.'}
+      description={step === 'tasks' ? 'Step 1: select the machine, expand its hierarchy and choose the exact registered part before assigning PM tasks.' : 'Step 2: give every assigned task its own trigger and cadence. One part can carry several tasks with different trigger types.'}
       footer={(
         <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="text-xs" data-testid="pm-assignment-footer-total">
@@ -289,6 +298,7 @@ export function PmAssignmentFormDialog({ open, onOpenChange, onSaved, editTarget
       )}
     >
       <div className="space-y-4 py-1">
+        {replacementAsset&&<div className="rounded-lg border border-amber-300 bg-amber-50/30 dark:bg-amber-950/10 p-3 text-sm"><p className="font-semibold">Replacement for legacy target</p><p>{replacementTitle}</p><p className="mt-1 text-xs text-muted-foreground">Select the engineer-confirmed part, recreate the appropriate tasks and validate their recurrence. Saving does not rewrite or deactivate the original record.</p></div>}
         <div className="grid grid-cols-2 gap-2 rounded-lg border bg-muted/15 p-2" data-testid="pm-assignment-authoring-steps">
           <button type="button" onClick={() => setStep('tasks')} className={`flex items-center justify-center gap-2 rounded-md px-3 py-2 text-xs font-semibold transition-colors ${step === 'tasks' ? 'bg-background shadow-sm' : 'text-muted-foreground hover:bg-background/60'}`}>
             {step === 'triggers' ? <Check className="h-3.5 w-3.5" /> : <span className="flex h-5 w-5 items-center justify-center rounded-full border text-[10px]">1</span>} 1. Tasks
@@ -306,16 +316,16 @@ export function PmAssignmentFormDialog({ open, onOpenChange, onSaved, editTarget
             fetchOptions={fetchAssets}
             placeholder="Select machine / asset..."
             searchPlaceholder="Search asset name or tag..."
-            disabled={Boolean(editTarget) || step === 'triggers'}
+            disabled={Boolean(editTarget)||Boolean(replacementAsset) || step === 'triggers'}
           />
         </div>
 
         <div>
-          <Label className="mb-1.5 block text-xs font-semibold">PM Target</Label>
+          <Label className="mb-1.5 block text-xs font-semibold">PM Part *</Label>
           {editTarget ? (
             <div className="rounded-lg border bg-muted/20 px-3 py-2">
               <p className="text-sm font-semibold">{editTarget.targetName}</p>
-              <p className="text-xs text-muted-foreground">{editTarget.component ? `${editTarget.component.componentCode || ''} · ${editTarget.asset.name}` : `${editTarget.asset.name} · Whole machine`}</p>
+              <p className="text-xs text-muted-foreground">{editTarget.component ? `${editTarget.component.componentCode || ''} · ${editTarget.asset.name}` : `${editTarget.asset.name} · Legacy machine-level target — review required`}</p>
             </div>
           ) : (
             <PmTargetTreePicker

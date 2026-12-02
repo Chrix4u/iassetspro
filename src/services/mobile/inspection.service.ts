@@ -5,6 +5,7 @@
 
 import { createLogger } from '@/lib/logger';
 import { db } from '@/lib/db';
+import type { Prisma } from '@prisma/client';
 
 const logger = createLogger('mobileInspection');
 
@@ -316,6 +317,11 @@ export class InspectionService {
     if (!data.finding.requiresFollowUp) return null;
 
     try {
+      // A mobile inspection finding cannot create an assetless repair WO.
+      // Retain the inspection finding itself; the user must identify its machine.
+      if(!data.assetId){logger.warn('Inspection follow-up requires a registered asset',{inspectionId:data.inspectionId});return null;}
+      const asset=await db.asset.findUnique({where:{id:data.assetId},select:{id:true,name:true,plantId:true,departmentId:true}});
+      if(!asset||!asset.plantId||(data.plantId&&data.plantId!==asset.plantId)){logger.warn('Inspection follow-up asset/plant mismatch',{inspectionId:data.inspectionId});return null;}
       const priorityMap: Record<DefectSeverity, string> = {
         critical: 'critical',
         major: 'high',
@@ -339,9 +345,10 @@ export class InspectionService {
           type: 'corrective',
           priority: priorityMap[data.finding.severity],
           status: 'draft',
-          assetId: data.assetId,
-          plantId: data.plantId,
-          departmentId: data.departmentId,
+          assetId: asset.id,
+          assetName:asset.name,
+          plantId: asset.plantId,
+          departmentId: asset.departmentId,
           assignedBy: data.inspectorId,
           failureDescription: data.finding.description,
         },
@@ -558,7 +565,7 @@ export class InspectionService {
           where: {
             templateId: template.id,
             status: 'completed',
-            findingsJson: { path: '$[*].severity', equals: 'critical' },
+            findingsJson: { array_contains: [{ severity: 'critical' }] },
           },
         });
         criticalFindings += recentFindings;
@@ -604,7 +611,7 @@ export class InspectionService {
     category?: string;
     frequency?: string;
     estimatedMinutes?: number;
-    sections: Array<{ title: string; items: Array<Record<string, unknown>> }>;
+    sections: Array<{ title: string; items: Prisma.InputJsonObject[] }>;
     passThreshold?: number;
     createdById: string;
   }): Promise<unknown> {
@@ -616,7 +623,7 @@ export class InspectionService {
           category: data.category,
           frequency: data.frequency,
           estimatedMinutes: data.estimatedMinutes,
-          sectionsJson: data.sections as unknown as Record<string, unknown>[],
+          sectionsJson: data.sections,
           passThreshold: data.passThreshold ?? 0.8,
           createdById: data.createdById,
         },

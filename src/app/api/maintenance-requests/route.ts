@@ -1,3 +1,4 @@
+import { hasPartTarget } from '@/lib/maintenance-target-policy';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession, isAdmin, hasPermission } from '@/lib/auth';
@@ -143,6 +144,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
+    if (hasPartTarget(body) || (Array.isArray(body.componentIds) && body.componentIds.length)) return NextResponse.json({success:false,error:'Repair requests target the asset or machine. Record suspected part details in the description.'},{status:400});
     const {
       title,
       description,
@@ -170,12 +172,16 @@ export async function POST(request: NextRequest) {
     const normalizedAssetName = typeof assetName === 'string' ? assetName.trim() : '';
     if (!assetId && !normalizedAssetName) {
       return NextResponse.json(
-        { success: false, error: 'Select a registered asset or enter an asset/item name' },
+        { success: false, error: 'Select a registered asset or enter the name of an unregistered machine/asset (not a part)' },
         { status: 400 },
       );
     }
 
     let resolvedPlantId: string | null = plantId || null;
+    const requestedScope=await getPlantScope(request,session);
+    if(requestedScope.denyAccess||(requestedScope.isScoped&&resolvedPlantId&&requestedScope.plantId!==resolvedPlantId))return NextResponse.json({success:false,error:'Plant access denied'},{status:403});
+    if(assetId&&!resolvedPlantId){const target=await db.asset.findUnique({where:{id:assetId},select:{plantId:true}});if(!target)return NextResponse.json({success:false,error:'Asset not found'},{status:404});resolvedPlantId=target.plantId;}
+    if(requestedScope.isScoped&&resolvedPlantId&&requestedScope.plantId!==resolvedPlantId)return NextResponse.json({success:false,error:'Selected asset belongs to a different plant scope'},{status:403});
     if (!resolvedPlantId) {
       const plantScope = await getPlantScope(request, session);
       if (plantScope.denyAccess) {

@@ -40,6 +40,10 @@ test('UAT-22: overdue PM appears in Calendar and notifies the assigned technicia
   const plannerToken = await getToken('planner');
   const technicianToken = await getToken('tech_single');
   const assetId = await lookupAssetId(plannerToken, 'UAT-PUMP-001');
+  const partLookup=await apiCall(plannerToken,'GET','/api/component-registry?assetId='+encodeURIComponent(assetId)+'&search=UAT-PUMP-BRG-DE');
+  expect(partLookup.status).toBe(200);
+  const pmPart=(partLookup.data.data as any[]).find(p=>p.componentCode==='UAT-PUMP-BRG-DE'&&p.componentType==='part');
+  expect(pmPart?.id,'UAT bearing must be registered as a part').toBeTruthy();
   const technicianId = await lookupUserByKey(plannerToken, 'tech_single');
 
   const existing = await apiCall(plannerToken, 'GET', '/api/pm-schedules?isActive=true');
@@ -50,6 +54,7 @@ test('UAT-22: overdue PM appears in Calendar and notifies the assigned technicia
     title: scheduleTitle,
     description: 'UAT overdue Calendar and notification deduplication proof.',
     assetId,
+      componentId: pmPart.id,
     frequencyType: 'time_day',
     frequencyValue: 1,
     frequencyUnit: 'days',

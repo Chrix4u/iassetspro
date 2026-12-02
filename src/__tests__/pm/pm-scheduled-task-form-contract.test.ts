@@ -27,7 +27,9 @@ describe('canonical direct PM assignment form contract',()=>{
   it('loads persisted direct assignments for target edits and fixes target identity',()=>{
     expect(form).toContain('pmAssignmentDraftFromApi');
     expect(form).toContain('editTarget.assignments.map');
-    expect(form).toContain("disabled={Boolean(editTarget) || step === 'triggers'}");
+    expect(form).toMatch(/disabled=\{Boolean\(editTarget\)\s*\|\|\s*Boolean\(replacementAsset\)\s*\|\|\s*step === 'triggers'\}/);
+    expect(form).toContain("{editTarget ? (");
+    expect(form).toContain("Legacy machine-level target — review required");
   });
   it('updates a target atomically through the target endpoint',()=>{
     expect(form).toContain("api.patch('/api/pm-assignments/target'");

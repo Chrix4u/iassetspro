@@ -56,10 +56,12 @@ test('UAT-10: Scenario I — Offline Replay / Idempotency', async () => {
     });
 
     await approveMR(supervisorToken, mr.id);
+    const invalidPM = await apiCall(planToken, 'POST', `/api/maintenance-requests/${mr.id}/convert`, { workOrderType: 'preventive' });
+    expect(invalidPM.status).toBe(400);
     const wo = await convertMR(planToken, mr.id, {
       assignedTo: techSingleUserId,
       tradeActivity: 'mechanical',
-      workOrderType: 'preventive',
+      workOrderType: 'corrective',
       priority: 'low',
     });
     woId = wo.id;

@@ -50,12 +50,12 @@ describe('machine component hierarchy maintenance workflow contract', () => {
     expect(componentUpdateApi).toContain('Parent selection would create a component hierarchy cycle');
   });
 
-  it('allows PM schedules to target a component and carries it to generated PM work orders', () => {
+  it('allows PM schedules to target a registered part and carries it to generated PM work orders', () => {
     expect(schema).toMatch(/componentId\s+String\?/);
     expect(schema).toContain('@relation("PmScheduleComponent"');
-    expect(pmTarget).toContain('Choose PM Target');
-    expect(pmTarget).toContain('Select the exact coded maintainable node.');
-    expect(pmTarget).toContain('Use Selected Target');
+    expect(pmTarget).toContain('Choose PM Part');
+    expect(pmTarget).toContain('Expand the hierarchy and select a coded Part.');
+    expect(pmTarget).toContain('Use Selected Part');
     expect(pmTarget).toContain('onSelectionChange={setDraft}');
     expect(pmAssignment).toContain("api.post('/api/pm-assignments', { assetId, componentId, assignments })");
     expect(checkDue).toContain('Inherited from component-targeted PM schedule');

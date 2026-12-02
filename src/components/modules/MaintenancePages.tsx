@@ -5408,7 +5408,7 @@ export function WODetailPage({ id, onUpdate }: { id: string; onUpdate: () => voi
                   <Label>Asset / Machine</Label>
                   <AsyncSearchableSelect
                     value={editForm.assetId || ''}
-                    disabled={isPreventiveWorkOrder(wo?.type)||Boolean(wo?.maintenanceRequestId)||Boolean(wo?.workOrderComponents?.length)}
+                    disabled={isPreventiveWorkOrder(wo?.type)||Boolean(wo?.maintenanceRequest?.id)||Boolean(wo?.workOrderComponents?.length)}
                     onValueChange={v => editUpdateField('assetId', v)}
                     fetchOptions={async () => {
                       const res = await api.get('/api/assets');

@@ -10,7 +10,7 @@ const taskInput = (id?: string, value = 30) => ({
 function harness() {
   const tx = {
     asset: { findUnique: vi.fn().mockResolvedValue({ id: 'asset-1', plantId: 'plant-1' }) },
-    componentRegistry: { findUnique: vi.fn().mockResolvedValue({ id: 'component-1', assetId: 'asset-1' }) },
+    componentRegistry: { findUnique: vi.fn().mockResolvedValue({ id: 'component-1', assetId: 'asset-1', componentType: 'part' }) },
     pmTask: { findUnique: vi.fn().mockImplementation(async ({ where }: any) => ({ id: where.id, plantId: 'plant-1', isActive: true })) },
     assetMeter: { findUnique: vi.fn() },
     pmScheduleTask: {

@@ -14,7 +14,7 @@ const client = {
 
 function assignment(overrides: Record<string, unknown> = {}) {
   return {
-    id: 'pm-1', scheduleId: null, assetId: 'asset-1', componentId: null, assetMeterId: null,
+    id: 'pm-1', scheduleId: null, assetId: 'asset-1', componentId: 'bearing', assetMeterId: null,
     pmTaskId: 'task-1', pmType: 'tbm', activityMode: 'inspection', basis: 'calendar', sortOrder: 0,
     maintenanceMode: 'tbm', equipmentState: 'standstill', estimatedMinutes: 20, leadDays: 0,
     frequencyInterval: 30, frequencyUnit: 'days', meterName: null, nextDueReading: null,
@@ -44,7 +44,7 @@ describe('PM machine roll-up', () => {
 
   it('rolls whole-machine and descendant PM into one machine view with technical paths', async () => {
     client.pmScheduleTask.findMany.mockResolvedValue([
-      assignment(),
+      assignment({ componentId: null, component: null }),
       assignment({ id: 'pm-2', componentId: 'bearing', nextDueDate: new Date('2026-11-02T00:00:00.000Z'), pmTask: { id: 'task-2', taskNumber: 102, description: 'Grease bearing', taskType: 'lubrication' } }),
     ]);
 

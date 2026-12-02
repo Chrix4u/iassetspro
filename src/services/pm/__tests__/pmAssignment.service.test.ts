@@ -10,7 +10,7 @@ const tx = {
 };
 
 const base = {
-  assetId: 'asset-1', pmTaskId: 'task-1', pmType: 'tbm', activityMode: 'inspection',
+  assetId: 'asset-1', componentId: 'component-1', pmTaskId: 'task-1', pmType: 'tbm', activityMode: 'inspection',
   inspectionType: 'standstill', basis: 'calendar', value: 30, unit: 'days',
   nextDueDate: '2026-11-26', estimatedMinutes: 20, leadDays: 2,
 };
@@ -19,7 +19,7 @@ describe('direct PM assignment service', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     tx.asset.findUnique.mockResolvedValue({ id: 'asset-1', plantId: 'plant-1' });
-    tx.componentRegistry.findUnique.mockResolvedValue({ id: 'component-1', assetId: 'asset-1' });
+    tx.componentRegistry.findUnique.mockImplementation(async ({ where }) => ({ id: where.id, assetId: 'asset-1', componentType: 'part' }));
     tx.pmTask.findUnique.mockResolvedValue({ id: 'task-1', plantId: 'plant-1', isActive: true });
     tx.assetMeter.findUnique.mockResolvedValue({ id: 'meter-1', assetId: 'asset-1', name: 'Running Hours', unit: 'h', currentValue: 3240, lastReadingAt: new Date('2026-11-16T10:00:00Z'), isActive: true });
     tx.pmScheduleTask.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({ id: 'assignment-1', ...data }));
@@ -37,10 +37,10 @@ describe('direct PM assignment service', () => {
     }
   });
 
-  it('creates a whole-machine TBM assignment without a schedule container', async () => {
+  it('creates a part-level TBM assignment without a schedule container', async () => {
     await createPmAssignment(tx as never, { plantId: 'plant-1', actorId: 'planner-1', input: base });
     expect(tx.pmScheduleTask.create).toHaveBeenCalledWith({ data: expect.objectContaining({
-      scheduleId: null, assetId: 'asset-1', componentId: null, pmTaskId: 'task-1',
+      scheduleId: null, assetId: 'asset-1', componentId: 'component-1', pmTaskId: 'task-1',
       pmType: 'tbm', maintenanceMode: 'tbm', activityMode: 'inspection', equipmentState: 'standstill',
       basis: 'calendar', frequencyInterval: 30, frequencyUnit: 'days',
     }) });
@@ -50,7 +50,7 @@ describe('direct PM assignment service', () => {
     await createPmAssignment(tx as never, { plantId: 'plant-1', actorId: 'planner-1', input: { ...base, componentId: 'component-1' } });
     expect(tx.pmScheduleTask.create).toHaveBeenCalledWith({ data: expect.objectContaining({ componentId: 'component-1' }) });
 
-    tx.componentRegistry.findUnique.mockResolvedValueOnce({ id: 'component-x', assetId: 'asset-other' });
+    tx.componentRegistry.findUnique.mockResolvedValueOnce({ id: 'component-x', assetId: 'asset-other', componentType: 'part' });
     await expect(createPmAssignment(tx as never, { plantId: 'plant-1', actorId: 'planner-1', input: { ...base, componentId: 'component-x' } }))
       .rejects.toThrow(/component.*asset|machine/i);
   });

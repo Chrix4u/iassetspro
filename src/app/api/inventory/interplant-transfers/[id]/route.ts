@@ -30,7 +30,7 @@ export async function GET(request:NextRequest,{params}:{params:Promise<{id:strin
  if(!row)return reject(404,'Transfer not found');
  const where={transferId:id},pageSize=25;
  const events=await tx.inventoryTransitEvent.findMany({where,orderBy:{sequence:'desc'},skip:(page-1)*pageSize,take:pageSize});
- return {transfer:row,events,total:await tx.inventoryTransitEvent.count({where}),page,pageSize};
+ return {transfer:row,events,total:await tx.inventoryTransitEvent.count({where}),lossRequests:await tx.inventoryTransitLossRequest.findMany({where,orderBy:{requestedAt:'desc'},take:25}),page,pageSize};
  },{isolationLevel:'RepeatableRead'});
  return NextResponse.json({success:true,data});
  }catch(error){const {status,message}=relocationError(error);return NextResponse.json({success:false,error:message},{status});}

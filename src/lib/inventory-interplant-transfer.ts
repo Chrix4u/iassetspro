@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Prisma, InventoryInterplantTransfer } from '@prisma/client';
 import { db } from '@/lib/db';
-import type { SessionData } from '@/lib/auth';
+import { isAdmin,hasPermission,type SessionData } from '@/lib/auth';
 import type { PlantScopeResult } from '@/lib/plant-scope';
 import { canAccessPlantStrict } from '@/lib/plant-scope';
 import { canWriteInventoryPlant } from '@/lib/inventory-plant-ownership';
@@ -106,7 +106,7 @@ type TransitHeader=InventoryInterplantTransfer;
 async function settleTransit(tx:Prisma.TransactionClient,scope:PlantScopeResult,session:SessionData,existing:TransitHeader,body:Record<string,unknown>){
  const action=body.action;
  if(existing.settlementVersion!==1)return reject(409,'Legacy transit requires reconciliation');
- const remaining=existing.quantity-existing.receivedQuantity-existing.returnedQuantity;
+ const remaining=existing.quantity-existing.receivedQuantity-existing.returnedQuantity-existing.writtenOffQuantity;
  const explicit=body.quantity!==undefined||body.operationId!==undefined||body.expectedRevision!==undefined;
  if(explicit){
   if(typeof body.operationId!=='string'||! /^[0-9a-f-]{36}$/i.test(body.operationId)||body.expectedRevision!==existing.custodyRevision)return reject(409,'Refresh shipment custody before submitting a new operation');
@@ -116,7 +116,7 @@ async function settleTransit(tx:Prisma.TransactionClient,scope:PlantScopeResult,
  if(action==='report'||action==='recover'){
   if(typeof body.reason!=='string'||body.reason.trim().length<10||body.reason.length>2000)return reject(400,'Document the physical evidence and reconciliation notes');
  }
- let got=existing.receivedQuantity,returned=existing.returnedQuantity,exception=existing.exceptionQuantity,condition=existing.exceptionType;
+ let got=existing.receivedQuantity,returned=existing.returnedQuantity,writtenOff=existing.writtenOffQuantity,exception=existing.exceptionQuantity,condition=existing.exceptionType;
  let eventAction:string,eventCondition:string|null=null;
  if(action==='receive'||action==='cancel'){
   if(qty>remaining-exception)return reject(409,'Resolve reported discrepancies before posting these quantities');
@@ -130,13 +130,16 @@ async function settleTransit(tx:Prisma.TransactionClient,scope:PlantScopeResult,
  }else if(action==='recover'){
   if(body.confirmRecovered!==true||qty>exception||!condition)return reject(409,'Confirm verified physical recovery within the reported discrepancy');
   eventCondition=condition;exception-=qty;if(exception===0)condition=null;eventAction='recover';
+ }else if(action==='writeoff'){
+  if(!condition||qty>exception)return reject(409,'Write-off exceeds reported discrepancy');
+  eventCondition=condition;exception-=qty;writtenOff+=qty;if(exception===0)condition=null;eventAction='writeoff';
  }else return reject(409,'Invalid action for dispatched custody');
- const next=existing.quantity-got-returned;
+ const next=existing.quantity-got-returned-writtenOff;
  if(next<0||exception<0||exception>next||!Number.isFinite(next*existing.unitCost)||((action==='receive'||action==='cancel')&&remaining-next!==qty))return reject(409,'Quantity precision is unsupported');
  const c=await context(tx,scope,session,existing,existing.id,true);
  if(c.source.plantId!==existing.sourcePlantId||c.dest.plantId!==existing.destinationPlantId||c.source.itemCode!==existing.sourceItemCode||c.dest.itemCode!==existing.destinationItemCode||c.valuation.unit!==existing.unit||c.valuation.unitCost!==existing.unitCost)return reject(409,'Inventory identity or cost changed; reconcile before proceeding');
  const revision=existing.custodyRevision+1;
- const claim=await tx.inventoryInterplantTransfer.updateMany({where:{id:existing.id,status:'in_transit',custodyRevision:existing.custodyRevision},data:{receivedQuantity:got,returnedQuantity:returned,exceptionQuantity:exception,exceptionType:condition,remainingValue:next*existing.unitCost,custodyRevision:revision}});
+ const claim=await tx.inventoryInterplantTransfer.updateMany({where:{id:existing.id,status:'in_transit',custodyRevision:existing.custodyRevision},data:{receivedQuantity:got,returnedQuantity:returned,writtenOffQuantity:writtenOff,exceptionQuantity:exception,exceptionType:condition,remainingValue:next*existing.unitCost,custodyRevision:revision}});
  if(claim.count!==1)return reject(409,'Shipment changed concurrently');
  const event=await tx.inventoryTransitEvent.create({data:{id:explicit?String(body.operationId):randomUUID(),transferId:existing.id,sequence:revision,action:eventAction,quantity:qty,condition:eventCondition,reason:typeof body.reason==='string'&&body.reason.trim().length>=5?body.reason.trim().slice(0,2000):'Confirmed serviceable physical receipt',actorId:session.userId}});
  const movementIds:{destinationMovementId?:string;returnMovementId?:string}={};
@@ -146,8 +149,44 @@ async function settleTransit(tx:Prisma.TransactionClient,scope:PlantScopeResult,
   const movement=await recordLocationMovement(tx,item,{locationId:receipt?existing.destinationLocationId:existing.sourceLocationId,before,after,type:'in',actorId:session.userId,reason:'Inter-plant '+eventAction+' '+existing.transferNumber,referenceType:'interplant_settlement',referenceId:event.id,notes:event.reason,allowNew:receipt,ignoreInterplantId:existing.id});
   if(receipt)movementIds.destinationMovementId=movement.id;else movementIds.returnMovementId=movement.id;
  }
- const now=new Date(),status=next===0?(got>0?'completed':'cancelled'):'in_transit';
+ const now=new Date(),status=next===0?(got+writtenOff>0?'completed':'cancelled'):'in_transit';
  const result=await tx.inventoryInterplantTransfer.update({where:{id:existing.id},data:{...movementIds,status,...(eventAction==='receipt'?{receivedAt:now,receivedById:session.userId}:{}),...(status==='cancelled'?{cancelledAt:now,cancelledById:session.userId,cancellationReason:event.reason}:{})}});
  for(const plantId of [existing.sourcePlantId,existing.destinationPlantId])await tx.auditLog.create({data:{plantId,userId:session.userId,action:String(action),entityType:'inventory_interplant_transfer',entityId:existing.id,oldValues:JSON.stringify({remaining,exceptionQuantity:existing.exceptionQuantity}),newValues:JSON.stringify({status,eventId:event.id,eventAction,quantity:qty,remaining:next,exceptionQuantity:exception,remainingValue:result.remainingValue,...movementIds})}});
  return result;
+}
+
+export async function reviewTransitLoss(scope:PlantScopeResult,session:SessionData,id:string,body:Record<string,unknown>){
+ if(scope.denyAccess||scope.isScoped)return reject(403,'Select All Plants');
+ const action=body.action;
+ if(!['request','approve','reject'].includes(String(action)))return reject(400,'Invalid loss disposition action');
+ if(action==='request'?!isAdmin(session)&&!hasPermission(session,'inventory_transfers.update'):!isAdmin(session))return reject(403,'Separate administrator review is required for loss disposition');
+ return db.$transaction(async tx=>{
+  const transfer=await tx.inventoryInterplantTransfer.findUnique({where:{id}});
+  if(!transfer||!canAccessPlantStrict(scope,transfer.sourcePlantId)||!canAccessPlantStrict(scope,transfer.destinationPlantId))return reject(404,'Shipment not found');
+  if(!await canWriteInventoryPlant(scope,session,transfer.sourcePlantId)||!await canWriteInventoryPlant(scope,session,transfer.destinationPlantId))return reject(403,'Write authority at both plants required');
+  if(action==='request'){
+   if(transfer.status!=='in_transit'||!transfer.exceptionType||body.expectedRevision!==transfer.custodyRevision)return reject(409,'Refresh the reported shipment discrepancy');
+   const qty=body.quantity;
+   if(typeof qty!=='number'||!Number.isFinite(qty)||qty<=0||qty>transfer.exceptionQuantity||typeof body.evidence!=='string'||body.evidence.trim().length<10||body.evidence.length>2000)return reject(400,'Document unrecoverable quantity and physical investigation evidence');
+   const result=await tx.inventoryTransitLossRequest.create({data:{id:randomUUID(),transferId:id,expectedRevision:transfer.custodyRevision,quantity:qty,condition:transfer.exceptionType,bookValue:qty*transfer.unitCost,evidence:body.evidence.trim(),requestedById:session.userId}});
+   for(const plantId of [transfer.sourcePlantId,transfer.destinationPlantId])await tx.auditLog.create({data:{plantId,userId:session.userId,action:'request_loss_disposition',entityType:'inventory_interplant_transfer',entityId:id,newValues:JSON.stringify({lossRequestId:result.id,quantity:qty,bookValue:result.bookValue})}});
+   return result;
+  }
+  if(typeof body.requestId!=='string'||typeof body.decisionNotes!=='string'||body.decisionNotes.trim().length<10||body.decisionNotes.length>2000)return reject(400,'Document the disposition decision');
+  const loss=await tx.inventoryTransitLossRequest.findFirst({where:{id:body.requestId,transferId:id,status:'pending'}});
+  if(!loss)return reject(409,'Pending loss request not found');
+  if(loss.requestedById===session.userId)return reject(403,'The requester cannot approve or reject their own loss disposition');
+  const approve=action==='approve';
+  if(approve&&(body.confirmFinanceApproval!==true||typeof body.financeReference!=='string'||body.financeReference.trim().length<5||body.financeReference.length>200||transfer.custodyRevision!==loss.expectedRevision||transfer.exceptionType!==loss.condition||transfer.exceptionQuantity<loss.quantity))return reject(409,'Current custody revision and external finance approval reference are required');
+  const reference=approve?String(body.financeReference).trim():null;
+  const claim=await tx.inventoryTransitLossRequest.updateMany({where:{id:loss.id,status:'pending'},data:{status:approve?'approved':'rejected',decidedById:session.userId,decidedAt:new Date(),decisionNotes:body.decisionNotes.trim(),financeReference:reference}});
+  if(claim.count!==1)return reject(409,'Loss request already decided');
+  if(approve){
+   // Use a UUID operation ID for loss requests too; approved request and event
+   // are transactionally linked. No GL entry or physical stock credit.
+   await settleTransit(tx,scope,session,transfer,{action:'writeoff',operationId:loss.id,expectedRevision:loss.expectedRevision,quantity:loss.quantity,reason:'Finance approval '+reference+' — '+body.decisionNotes.trim()});
+  }
+  for(const plantId of [transfer.sourcePlantId,transfer.destinationPlantId])await tx.auditLog.create({data:{plantId,userId:session.userId,action:approve?'approve_loss_disposition':'reject_loss_disposition',entityType:'inventory_interplant_transfer',entityId:id,newValues:JSON.stringify({lossRequestId:loss.id,quantity:loss.quantity,bookValue:loss.bookValue,financeReference:reference})}});
+  return tx.inventoryTransitLossRequest.findUniqueOrThrow({where:{id:loss.id}});
+ },{isolationLevel:'Serializable'});
 }

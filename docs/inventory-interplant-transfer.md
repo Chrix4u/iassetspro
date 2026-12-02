@@ -14,3 +14,6 @@ A dispatched shipment may receive or return part of its outstanding quantity. Ev
 
 ## Documented loss disposition
 A reported unrecoverable missing/damaged quantity can be proposed for permanent subledger write-off. A different administrator must approve with actual external finance authorization reference and notes; stale requests cannot post. The exact original transit value is removed without crediting usable stock, and immutable loss evidence is retained. This is not a general-ledger entry or an automatic accounting policy. Rejection does not change quantities. The external approval reference is attested by the reviewer, not independently validated by an accounting system.
+
+## Finance review and evidence exchange
+The valuation-review endpoint compares recorded source and destination costs without approving any method. The finance-evidence export is scoped to both authorized plants and includes recorded movement references, disposition reference and balanced economic value changes for the inventory subledger; it explicitly does not post a GL journal, choose currency, reconstruct legacy evidence or infer legal entity boundaries. Unequal-cost transfers remain blocked pending an approved accounting policy.

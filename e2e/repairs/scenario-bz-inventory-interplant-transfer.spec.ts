@@ -30,6 +30,9 @@ test('Inter-plant transfer: dual scope, conserved value, approved hold and atomi
   };
   expect((await post(data,{...headers,'X-Plant-ID':a})).status()).toBe(403);
   expect((await post({...data,destinationItemId:wrong.id})).status()).toBe(409);
+  const valuation=await request.post(endpoint+'/valuation-review',{headers,data:{...data,destinationItemId:wrong.id}});
+  expect(valuation.status(),await valuation.text()).toBe(200);
+  expect((await valuation.json()).data).toMatchObject({sourceValue:100,destinationAtExistingCost:120,variance:20,policyRequired:true,postingPermitted:false,currency:null});
   expect((await post({...data,quantity:11})).status()).toBe(409);
   expect((await post({...data,confirmEquivalent:false})).status()).toBe(400);
   const made=await post();expect(made.status(),await made.text()).toBe(201);const record=(await made.json()).data;
@@ -102,6 +105,12 @@ test('Inter-plant transfer: dual scope, conserved value, approved hold and atomi
   expect(await db.stockMovement.count({where:{referenceType:'interplant_settlement',referenceId:lossRecord.id}})).toBe(0);
   await check(2,9,25); // 275 available value + 25 documented permanent loss.
   expect((await request.post(lossUrl,{headers:reviewerHeaders,data:decision})).status()).toBe(409);
+  const exported=await request.get(endpoint+'/'+lid+'/finance-evidence',{headers});
+  expect(exported.status(),await exported.text()).toBe(200);
+  const packet=(await exported.json()).data;
+  expect(packet).toMatchObject({currency:null,ledgerPosted:false,remainingValue:0,totals:{sourceDelta:-25,transitDelta:0,destinationDelta:0,lossDelta:25}});
+  expect(packet.rows).toEqual(expect.arrayContaining([expect.objectContaining({action:'writeoff',financeReference:decision.financeReference,lossDelta:25})]));
+  expect((await request.get(endpoint+'/'+lid+'/finance-evidence',{headers:{...headers,'X-Plant-ID':a}})).status()).toBe(403);
   await expect(db.inventoryTransitLossRequest.update({where:{id:lossRecord.id},data:{decisionNotes:'tamper'}})).rejects.toThrow();
 
   const history=await request.get(endpoint+'/'+pid,{headers});expect(history.status(),await history.text()).toBe(200);expect((await history.json()).data.events).toHaveLength(5);

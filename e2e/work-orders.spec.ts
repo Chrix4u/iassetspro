@@ -35,7 +35,11 @@ test.describe('Work Orders',()=>{
    const table=page.getByRole('table').filter({has:page.getByRole('columnheader',{name:'WO #'})});
    const row=table.locator('tbody tr').filter({has:page.getByRole('button',{name:'Open Work Order',exact:true})}).first();
    await expect(row).toBeVisible();
-   const title=await row.locator('td').nth(1).innerText();
+   const titleCell=row.locator('td').nth(1);
+   const titleElement=titleCell.locator('div[title]');
+   await expect(titleElement).toBeVisible();
+   const title=await titleElement.innerText();
+   await expect(titleElement).toHaveAttribute('title',title);
    expect(title.trim()).not.toBe('');
    await row.getByRole('button',{name:'Open Work Order',exact:true}).click();
    await expect(page.getByRole('main').getByRole('heading',{name:title,exact:true}).first()).toBeVisible({timeout:25_000});

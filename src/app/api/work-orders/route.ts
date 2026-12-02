@@ -1,7 +1,8 @@
+import { assertPmPartTarget,isPreventiveWorkOrder,isRepairWorkOrder,hasPartTarget,MaintenanceTargetError,PM_PART_REQUIRED } from '@/lib/maintenance-target-policy';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession, isAdmin, hasPermission } from '@/lib/auth';
-import { getPlantScope, applyPlantScope } from '@/lib/plant-scope';
+import { getPlantScope, applyPlantScope, canAccessPlantStrict } from '@/lib/plant-scope';
 import { findAssetIdsByLiveLocationSearch, getAssetLiveLocationMap } from '@/lib/functional-location/live-location';
 import { buildMaintenanceLocationSnapshot, getMaintenanceLocationSnapshot, type MaintenanceLocationSnapshotRecord } from '@/lib/functional-location/maintenance-snapshot';
 import { Prisma } from '@prisma/client';
@@ -268,7 +269,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Title is required' }, { status: 400 });
     }
 
-    let sourceMaintenanceRequest: (MaintenanceLocationSnapshotRecord & { assetId?: string | null }) | null = null;
+    let sourceMaintenanceRequest: (MaintenanceLocationSnapshotRecord & { assetId?: string | null; assetName?:string|null; plantId?:string|null }) | null = null;
 
     // ── Validate maintenance request if provided ──
     // We validate the MR exists and is in 'approved' status, but we do NOT change
@@ -284,6 +285,8 @@ export async function POST(request: NextRequest) {
           workflowStatus: true,
           workOrderId: true,
           assetId: true,
+          assetName:true,
+          plantId:true,
           functionalLocationIdSnapshot: true,
           functionalLocationNameSnapshot: true,
           functionalLocationCodeSnapshot: true,
@@ -313,8 +316,21 @@ export async function POST(request: NextRequest) {
       sourceMaintenanceRequest = mr;
     }
 
-    // Resolve plantId (outside transaction — reads user config, no WO data yet)
-    let resolvedPlantId = plantId;
+    const preventive=isPreventiveWorkOrder(type);
+    if(preventive&&sourceMaintenanceRequest)return NextResponse.json({success:false,error:'Repair requests cannot create preventive work orders'},{status:400});
+    if(!preventive&&hasPartTarget(body))return NextResponse.json({success:false,error:'Repair work orders target the asset, not a part; diagnostic component links are separate'},{status:400});
+    if(sourceMaintenanceRequest&&assetId&&assetId!==sourceMaintenanceRequest.assetId)return NextResponse.json({success:false,error:'Work order must inherit the repair request asset'},{status:400});
+    const targetAssetId=sourceMaintenanceRequest?sourceMaintenanceRequest.assetId??null:assetId||null;
+    const targetAsset=targetAssetId?await db.asset.findUnique({where:{id:targetAssetId},select:{id:true,name:true,plantId:true}}):null;
+    if(targetAssetId&&!targetAsset)return NextResponse.json({success:false,error:'Asset not found'},{status:400});
+    const targetAssetName=targetAsset?.name||sourceMaintenanceRequest?.assetName||(typeof assetName==='string'?assetName.trim():null);
+    if(isRepairWorkOrder(type)&&!targetAssetId&&!targetAssetName)return NextResponse.json({success:false,error:'Select the repair asset or enter an unregistered asset name'},{status:400});
+    const selectedScope=await getPlantScope(request,session);
+    if(selectedScope.denyAccess)return NextResponse.json({success:false,error:'Access denied'},{status:403});
+    if(componentIds!==undefined&&(!Array.isArray(componentIds)||componentIds.some((id:unknown)=>typeof id!=='string'||!id.trim())))return NextResponse.json({success:false,error:'Invalid technical component links'},{status:400});
+    const targetComponentIds:string[]=Array.from(new Set<string>(componentIds||[]));
+    if(preventive&&(!targetAssetId||targetComponentIds.length!==1))return NextResponse.json({success:false,error:PM_PART_REQUIRED},{status:400});
+    let resolvedPlantId = plantId||sourceMaintenanceRequest?.plantId||targetAsset?.plantId||(selectedScope.isScoped?selectedScope.plantId:null);
     if (!resolvedPlantId) {
       const userPlant = await db.userPlant.findFirst({
         where: { userId: session.userId, isPrimary: true },
@@ -349,6 +365,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if(resolvedPlantId&&!canAccessPlantStrict(selectedScope,resolvedPlantId))return NextResponse.json({success:false,error:'Access denied'},{status:403});
+    if((targetAsset&&targetAsset.plantId!==resolvedPlantId)||(sourceMaintenanceRequest?.plantId&&sourceMaintenanceRequest.plantId!==resolvedPlantId))return NextResponse.json({success:false,error:'Asset, repair request and work order must belong to the same plant'},{status:400});
     // Validate team members if provided
     if (teamMembers && Array.isArray(teamMembers)) {
       for (const member of teamMembers) {
@@ -361,7 +379,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const snapshotAssetId = sourceMaintenanceRequest?.assetId || assetId || null;
+    const snapshotAssetId = targetAssetId;
     const liveLocationMap = snapshotAssetId ? await getAssetLiveLocationMap([snapshotAssetId]) : new Map();
     const liveLocation = snapshotAssetId ? liveLocationMap.get(snapshotAssetId) ?? null : null;
     const inheritedLocation = sourceMaintenanceRequest
@@ -379,6 +397,11 @@ export async function POST(request: NextRequest) {
     // components created without a valid WO, or WO created without materials).
     // ═══════════════════════════════════════════════════════════════════════
     const wo = await db.$transaction(async (tx) => {
+      if(targetComponentIds.length){
+        const components=await tx.componentRegistry.findMany({where:{id:{in:targetComponentIds}},select:{id:true,assetId:true,componentType:true,lifecycleStatus:true}});
+        if(!targetAssetId||components.length!==targetComponentIds.length||components.some(c=>c.assetId!==targetAssetId))throw new MaintenanceTargetError('Technical links must belong to the work order asset');
+        if(preventive)assertPmPartTarget(targetAssetId,components[0]);
+      }
       // ── WO number generation (inside tx to prevent race conditions) ──
       const woNumber = await generateWoNumber(tx);
 
@@ -390,8 +413,8 @@ export async function POST(request: NextRequest) {
           description: description || technicalDescription || null,
           type: type || 'corrective',
           priority: priority || 'medium',
-          assetId: assetId || null,
-          assetName: assetName || null,
+          assetId: targetAssetId,
+          assetName: targetAssetName,
           ...maintenanceLocationSnapshot,
           departmentId: departmentId || null,
           plantId: resolvedPlantId,
@@ -650,24 +673,9 @@ export async function POST(request: NextRequest) {
         });
       }
 
-      // ── Link components if provided ──
-      if (componentIds && Array.isArray(componentIds) && componentIds.length > 0) {
-        // Validate all component IDs exist and belong to the asset
-        const components = await tx.componentRegistry.findMany({
-          where: { id: { in: componentIds } },
-          select: { id: true },
-        });
-        const validIds = components.map(c => c.id);
-        const validComponentIds = componentIds.filter((id: string) => validIds.includes(id));
-
-        if (validComponentIds.length > 0) {
-          await tx.workOrderComponent.createMany({
-            data: validComponentIds.map((cid: string) => ({
-              workOrderId: createdWo.id,
-              componentRegistryId: cid,
-            })),
-          });
-        }
+      // Repairs: diagnostic evidence; PM: the single coded part target.
+      if(targetComponentIds.length){
+        await tx.workOrderComponent.createMany({data:targetComponentIds.map(componentRegistryId=>({workOrderId:createdWo.id,componentRegistryId,notes:preventive?'PM part target':'Repair diagnostic link'}))});
       }
 
       // ── Create audit log ──
@@ -687,6 +695,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ success: true, data: wo }, { status: 201 });
   } catch (error: unknown) {
+    if(error instanceof MaintenanceTargetError)return NextResponse.json({success:false,error:error.message},{status:400});
     const message = error instanceof Error ? error.message : 'Failed to create work order';
     return NextResponse.json({ success: false, error: message }, { status: 500 });
   }

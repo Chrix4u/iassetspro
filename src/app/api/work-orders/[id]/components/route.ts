@@ -1,3 +1,4 @@
+import { isPreventiveWorkOrder } from '@/lib/maintenance-target-policy';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession, hasPermission, isAdmin } from '@/lib/auth';
@@ -98,6 +99,7 @@ export async function PUT(
       select: {
         id: true,
         assetId: true,
+        type:true,
         isLocked: true,
         status: true,
         assignedSupervisorId: true,
@@ -122,6 +124,7 @@ export async function PUT(
       );
     }
 
+    if(isPreventiveWorkOrder(wo.type))return NextResponse.json({success:false,error:'PM part target is immutable on an issued work order. Correct the PM schedule before generating another work order.'},{status:409});
     const uniqueComponentIds = Array.from(new Set(componentIds));
     if (uniqueComponentIds.length > 0) {
       if (!wo.assetId) {

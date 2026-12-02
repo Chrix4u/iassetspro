@@ -1,3 +1,4 @@
+import { isPreventiveWorkOrder } from '@/lib/maintenance-target-policy';
 /**
  * @file Repair Planning Service — Canonical MR→WO conversion domain service
  *
@@ -197,6 +198,7 @@ export async function convertMRToWorkOrder(
     return { success: false, error: 'Maintenance request not found' };
   }
 
+  if (isPreventiveWorkOrder(payload.workOrderType)) return { success:false,error:'Repair requests convert to asset-level repair work orders. Create preventive work through PM on a registered part.' };
   if (mr.status !== 'approved') {
     return {
       success: false,
@@ -400,6 +402,7 @@ export async function convertMRToWorkOrder(
               status: woStatus,
               maintenanceRequestId: mr.id,
               assetId: mr.assetId,
+              assetName: mr.assetName,
               ...maintenanceLocationSnapshot,
               departmentId: mr.departmentId,
               plantId: mr.plantId,

@@ -5861,4 +5861,3 @@ model InventoryAllocationRetirement {
   @@index([locationId, createdAt])
   @@map("inventory_allocation_retirements")
 }
-

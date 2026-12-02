@@ -128,7 +128,7 @@ test('UAT-17: purchased spare is received, requested from a repair, reserved, pi
 
   await test.step('Store buyer creates and approves a spare-part PO through the frontend', async () => {
     await inventoryPage.goto('/#/inventory-purchase-orders');
-    await expect(inventoryPage.getByRole('heading', { name: 'Purchase Orders' })).toBeVisible();
+    await expect(inventoryPage.getByRole('main').getByRole('heading', { name: 'Purchase Orders', exact: true })).toBeVisible();
     await inventoryPage.getByRole('button', { name: /New PO/i }).click();
     const dialog = inventoryPage.getByRole('dialog');
     await chooseSearchable(inventoryPage, /Select supplier/i, /Search suppliers/i, supplierName);

@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { authenticateAs } from './helpers/auth';
 import { apiCall, getToken, lookupAssetId } from './helpers/api';
 
-test('Frontend creates component-targeted work order and preserves hierarchy links', async ({ page, context }) => {
+test('Frontend creates asset-targeted repair and preserves diagnostic hierarchy links', async ({ page, context }) => {
   const plannerToken = await getToken('planner');
   const assetId = await lookupAssetId(plannerToken, 'UAT-PUMP-001');
 
@@ -43,7 +43,7 @@ test('Frontend creates component-targeted work order and preserves hierarchy lin
   await assetSearch.fill('UAT-PUMP-001');
   await page.getByText('UAT Test Pump [UAT-PUMP-001]', { exact: true }).click();
 
-  await expect(page.getByText('Components / Parts (optional)', { exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('Diagnostic component links (optional)', { exact: true })).toBeVisible({ timeout: 15_000 });
   const assemblyLabel = page.locator('label').filter({ hasText: assembly!.componentCode }).first();
   const partLabel = page.locator('label').filter({ hasText: part!.componentCode }).first();
   await expect(assemblyLabel).toBeVisible();
@@ -64,6 +64,8 @@ test('Frontend creates component-targeted work order and preserves hierarchy lin
   const rows = Array.isArray(searchResp.data.data) ? searchResp.data.data : [];
   const created = rows.find((row: any) => row.title === title);
   expect(created?.id).toBeTruthy();
+  expect(created.assetId).toBe(assetId);
+  expect(created.maintenanceTarget?.kind).toBe('asset');
 
   const linkedResp = await apiCall(plannerToken, 'GET', `/api/work-orders/${created.id}/components`);
   expect(linkedResp.status).toBe(200);

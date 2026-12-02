@@ -287,3 +287,10 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [x] #785 and #786 both passed 13 checks; #786 includes complete #785 changes and was merged as 616e327c with exact tested tree f7568b2e. #785 closed as redundant, not lost. Final main CI 46761756150 pending.
 - [x] Add transactionally synchronized single-location allocation projection, explicit unassigned bucket, reject independent ordinary writes and stale projection, plant-scoped readiness queue and ledger validation. No historical quantity correction or physical verification; see docs/inventory-allocation-readiness.md. Isolated acceptance added.
 - [ ] CI and release verification; implement authoritative split allocation mutation contract and migrate all custody/receipt/issue/return/count paths before enabling partial/interplant transfers. Independent physical reconciliation remains required.
+
+### Location-bound stock writer contract — 2026-12-01
+- [x] Combined #785/#786 main CI 46761756150 and deploy 46763730994 passed; live 616e327c healthy. #787 passed all 13 checks and merged f5f79f84, exact tree a62d9889; main CI 46769011527 running.
+- [x] Convert all seven existing available-stock update paths to shared plant/location/unit/revision claim. Add non-inferred movement location metadata, reject invalid opening quantity, prevent stale same-quantity relocation races; isolated regression and unit checks. See docs/inventory-location-writer-contract.md.
+- [ ] CI and release verification. Explicit bucket selection, multi-location persistence/custody migration, partial/interplant transfers and physical acceptance remain open.
+
+- [x] #787 main CI 46769011527 and deploy 46771379989 passed; production f5f79f84 verified healthy. #788 initial CI 46769432866 reported 11 failed unit tests: old fixture lacks active and location/unit/revision fields and static assertions expect replaced inline claims. Update fixtures and assertions to validate the stronger exact snapshot contract without relaxing stock guards. Correct error wording for inactive/invalid balances; retest all gates.

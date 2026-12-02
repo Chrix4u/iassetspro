@@ -1258,18 +1258,21 @@ model InventoryBalanceEvent {
 }
 
 model StockMovement {
-  id            String   @id @default(cuid())
-  itemId        String
-  type          String // in, out, adjustment, transfer
-  quantity      Float
-  previousStock Float
-  newStock      Float
-  reason        String?
-  referenceType String? // work_order, requisition, return, audit
-  referenceId   String?
-  performedById String
-  notes         String?
-  createdAt     DateTime @default(now())
+  id                   String   @id @default(cuid())
+  itemId               String
+  type                 String // in, out, adjustment, transfer
+  quantity             Float
+  previousStock        Float
+  newStock             Float
+  reason               String?
+  referenceType        String? // work_order, requisition, return, audit
+  referenceId          String?
+  performedById        String
+  notes                String?
+  createdAt            DateTime @default(now())
+  allocationPlantId    String?
+  allocationLocationId String?
+  allocationUnit       String?
 
   item        InventoryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
   performedBy User          @relation(fields: [performedById], references: [id])

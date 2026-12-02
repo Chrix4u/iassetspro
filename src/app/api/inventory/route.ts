@@ -181,6 +181,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Plant not found' }, { status: 400 });
     }
 
+    if (currentStock != null && (typeof currentStock !== 'number' || !Number.isFinite(currentStock) || currentStock < 0)) return NextResponse.json({success:false,error:'Opening available stock must be a finite non-negative number'},{status:400});
     if (locationId !== undefined && locationId !== null && typeof locationId !== 'string') return NextResponse.json({success:false,error:'Invalid registered location'},{status:400});
     const item = await db.$transaction(async tx => {
       const registered = locationId ? await registeredInventoryLocation(tx,locationId,plantId) : null;

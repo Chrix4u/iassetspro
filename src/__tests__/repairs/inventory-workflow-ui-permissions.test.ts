@@ -18,7 +18,8 @@ describe('inventory workflow UI permission alignment', () => {
     expect(adjustmentCreateRoute).toMatch(/hasPermission\(session,\s*'inventory_adjustments\.create'\)/);
     expect(adjustmentUpdateRoute).toMatch(/hasPermission\(session,\s*'inventory_adjustments\.approve'\)/);
     expect(adjustmentUpdateRoute).toContain("canWriteInventoryPlant(scope,session,item.plantId)");
-    expect(adjustmentUpdateRoute).toContain("currentStock:record.countedStock");
+    expect(adjustmentUpdateRoute).toContain("inventoryAvailableClaim(item,record.countedStock)");
+    expect(adjustmentUpdateRoute).toContain("item.currentStock!==record.expectedStock");
     expect(adjustmentUpdateRoute).not.toContain("body.type");
     expect(ui).toContain("hasPermission('inventory_adjustments.create')");
     expect(ui).toContain("hasPermission('inventory_adjustments.approve')");

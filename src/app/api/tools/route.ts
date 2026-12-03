@@ -64,34 +64,36 @@ export async function GET(request: NextRequest) {
 
     Object.assign(where, plantFilter);
 
+    const paging = {
+      where: Object.keys(where).length > 1 || where.OR ? where : undefined,
+      orderBy: { createdAt: 'desc' as const },
+      skip: (page - 1) * limit,
+      take: limit,
+    };
     const [tools, total] = await Promise.all([
-      db.tool.findMany({
-        where: Object.keys(where).length > 1 || where.OR ? where : undefined,
-        ...(isLookup
-          ? {
-              select: {
-                id: true,
-                toolCode: true,
-                name: true,
-                category: true,
-                status: true,
-                condition: true,
-                quantity: true,
-                assignedToId: true,
-                plantId: true,
-              },
-            }
-          : {
-              include: {
-                assignedTo: { select: { id: true, fullName: true, username: true } },
-                createdBy: { select: { id: true, fullName: true, username: true } },
-                _count: { select: { transactions: true } },
-              },
-            }),
-        orderBy: { createdAt: 'desc' },
-        skip: (page - 1) * limit,
-        take: limit,
-      }),
+      isLookup
+        ? db.tool.findMany({
+            ...paging,
+            select: {
+              id: true,
+              toolCode: true,
+              name: true,
+              category: true,
+              status: true,
+              condition: true,
+              quantity: true,
+              assignedToId: true,
+              plantId: true,
+            },
+          })
+        : db.tool.findMany({
+            ...paging,
+            include: {
+              assignedTo: { select: { id: true, fullName: true, username: true } },
+              createdBy: { select: { id: true, fullName: true, username: true } },
+              _count: { select: { transactions: true } },
+            },
+          }),
       db.tool.count({
         where: Object.keys(where).length > 1 || where.OR ? where : { isActive: true },
       }),

@@ -29,7 +29,11 @@ def allowed_member(member):
     p = pathlib.PurePosixPath(member.name)
     if p.is_absolute() or ".." in p.parts or "\\" in member.name or not (member.isdir() or member.isfile()):
         raise ValueError("unsafe archive member")
-    if any(x.lower() in FORBIDDEN or x.lower().startswith(".env") for x in p.parts):
+    parts = [x.lower() for x in p.parts]
+    # "credentials" is also a legitimate application API route segment
+    # (src/app/api/ai/config/credentials). Block private storage anywhere,
+    # but block credential/secrets payload directories only at archive root.
+    if ".git" in parts or "private-iassetspro-cad" in parts or (parts and parts[0] in {"credentials","secrets"}) or any(x.startswith(".env") for x in parts):
         raise ValueError("credential/config path in runtime: "+str(p))
     if p.suffix.lower() in DATA_SUFFIXES or p.parts[:1] in [("db",),("backups",),("storage",),("uploads",),("private",)]:
         raise ValueError("database or operational storage in runtime")

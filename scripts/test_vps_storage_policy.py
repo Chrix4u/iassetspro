@@ -1,7 +1,7 @@
 import hashlib, pathlib, tempfile, tarfile, io, unittest, importlib.util, sys, os
 from unittest.mock import patch
 sys.path.insert(0,str(pathlib.Path(__file__).parent))
-from verify_runtime_archive import inspect_archive
+from verify_runtime_archive import inspect_archive, allowed_member
 spec=importlib.util.spec_from_file_location("vps_storage_maintenance",pathlib.Path(__file__).parent/"vps-storage-maintenance.py")
 maintenance=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(maintenance)
@@ -27,6 +27,12 @@ class StoragePolicyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             p,c,sha=self.fixture(d);c.write_text("0"*64+"  "+p.name+"\n")
             with self.assertRaises(ValueError):inspect_archive(p,c,sha)
+    def test_legitimate_credentials_api_route_is_allowed_but_root_secret_payloads_are_not(self):
+        route=tarfile.TarInfo("src/app/api/ai/config/credentials/route.ts")
+        self.assertEqual(allowed_member(route),"src/app/api/ai/config/credentials/route.ts")
+        for name in ("credentials/production.json","secrets/provider-key.json"):
+            with self.subTest(name=name),self.assertRaises(ValueError):
+                allowed_member(tarfile.TarInfo(name))
     def test_retention_is_after_final_health(self):
         core=(pathlib.Path(__file__).parent/"deploy-production-artifact-core.sh").read_text()
         self.assertGreater(core.index("vps-storage-maintenance.py"),core.index("final public health failed"))

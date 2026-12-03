@@ -91,8 +91,8 @@ export const bomEngineeringService = {
     return db.bomRevision.findMany({
       where: { bomId },
       include: {
-        createdBy: { select: { id: true, name: true, fullName: true } },
-        approvedBy: { select: { id: true, name: true, fullName: true } },
+        createdBy: { select: { id: true, fullName: true } },
+        approvedBy: { select: { id: true, fullName: true } },
         _count: { select: { items: true } },
       },
       orderBy: { createdAt: 'desc' },
@@ -112,7 +112,7 @@ export const bomEngineeringService = {
           },
           orderBy: [{ assemblySequence: 'asc' }, { itemNumber: 'asc' }],
         },
-        createdBy: { select: { id: true, name: true, fullName: true } },
+        createdBy: { select: { id: true, fullName: true } },
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -131,7 +131,7 @@ export const bomEngineeringService = {
       where: { primaryPartId: componentId, isActive: true },
       include: {
         alternatePart: { include: { asset: true } },
-        approvedBy: { select: { id: true, name: true, fullName: true } },
+        approvedBy: { select: { id: true, fullName: true } },
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -175,9 +175,9 @@ export const bomEngineeringService = {
     return ecrRepo.findManyPaginated({
       where,
       include: {
-        requestedBy: { select: { id: true, name: true, fullName: true } },
-        reviewedBy: { select: { id: true, name: true, fullName: true } },
-        approvedBy: { select: { id: true, name: true, fullName: true } },
+        requestedBy: { select: { id: true, fullName: true } },
+        reviewedBy: { select: { id: true, fullName: true } },
+        approvedBy: { select: { id: true, fullName: true } },
         asset: { select: { id: true, name: true } },
         plant: { select: { id: true, name: true } },
       },
@@ -190,9 +190,9 @@ export const bomEngineeringService = {
   async getECR(id: string) {
     return ecrRepo.findByIdOrFail(id, {
       include: {
-        requestedBy: { select: { id: true, name: true, fullName: true } },
-        reviewedBy: { select: { id: true, name: true, fullName: true } },
-        approvedBy: { select: { id: true, name: true, fullName: true } },
+        requestedBy: { select: { id: true, fullName: true } },
+        reviewedBy: { select: { id: true, fullName: true } },
+        approvedBy: { select: { id: true, fullName: true } },
         asset: { select: { id: true, name: true } },
         plant: { select: { id: true, name: true } },
         bom: { select: { id: true } },
@@ -246,7 +246,7 @@ export const bomEngineeringService = {
     const component = await db.componentRegistry.findUnique({
       where: { id: componentId },
       include: {
-        sparePartLinks: { include: { sparePart: true } },
+        sparePartLinks: true,
         failureRecords: { orderBy: { detectedAt: 'desc' }, take: 20 },
       },
     });
@@ -281,7 +281,7 @@ export const bomEngineeringService = {
       where: { componentId },
       include: {
         component: { select: { id: true, componentCode: true, name: true, componentType: true, criticality: true, lifecycleStatus: true } },
-        analyzedBy: { select: { id: true, name: true, fullName: true } },
+        analyzedBy: { select: { id: true, fullName: true } },
       },
     });
   },

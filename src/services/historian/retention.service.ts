@@ -192,38 +192,20 @@ export const retentionService = {
       throw new Error(`Template '${templateName}' not found. Available: ${RETENTION_TEMPLATES.map(t => t.name).join(', ')}`);
     }
 
-    // Create one policy for raw data and one for each downsampled tier
-    const policies = [];
-
-    // Raw data policy
-    policies.push(await this.createPolicy({
-      name: `${template.name} — Raw`,
-      description: `${template.description} (raw data)`,
-      sourceId,
-      keepDays: template.rawKeepDays,
-      createdById,
-    }));
-
-    // Downsampled tier policies
-    const tiers = [
-      { interval: '1m', days: template.minuteKeepDays },
-      { interval: '5m', days: template.hourlyKeepDays },
-      { interval: '1h', days: template.hourlyKeepDays },
-      { interval: '1d', days: template.dailyKeepDays },
-      { interval: '1w', days: template.weeklyKeepDays },
-    ] as const;
-
-    for (const tier of tiers) {
-      policies.push(await this.createPolicy({
-        name: `${template.name} — ${tier.interval}`,
-        description: `${template.description} (${tier.interval} downsampled)`,
-        sourceId,
-        keepDays: tier.days,
-        createdById,
-      }));
-    }
-
-    return policies;
+    // The current schema supports a single aggregate retention horizon, not
+    // per-interval policies. Separate legacy rows each delete every interval.
+    // Use the longest requested aggregate horizon; require operator review
+    // before activating this newly generated draft.
+    const policy=await db.retentionPolicy.create({data:{
+      name:template.name+' — Review draft',
+      description:template.description+'; shared aggregate horizon, pending operator approval',
+      sourceId:sourceId??null,
+      keepDays:template.rawKeepDays,
+      aggregationKeepDays:Math.max(template.minuteKeepDays,template.hourlyKeepDays,template.dailyKeepDays,template.weeklyKeepDays),
+      isActive:false,totalDeleted:0,createdById,
+    }});
+    cache.deleteByPrefix('retention:');
+    return [policy];
   },
 
   // ── Cleanup Execution ───────────────────────────────────────────────
@@ -252,6 +234,14 @@ export const retentionService = {
       };
     }
 
+    // Historical template generation created overlapping broad deletion rules.
+    // Do not execute those rules without reauthoring an approved retention policy.
+    const legacyTemplate=RETENTION_TEMPLATES.some(template=>
+      ['Raw','1m','5m','1h','1d','1w'].some(tier=>policy.name===template.name+' — '+tier));
+    if(legacyTemplate)throw new Error('Legacy tier retention requires operator reconciliation before cleanup');
+    if(!Number.isSafeInteger(policy.keepDays)||policy.keepDays<1||
+      (policy.aggregationKeepDays!==null&&(!Number.isSafeInteger(policy.aggregationKeepDays)||policy.aggregationKeepDays<policy.keepDays)))
+      throw new Error('Invalid retention duration; cleanup blocked');
     const cutoff = new Date();
     cutoff.setDate(cutoff.getDate() - policy.keepDays);
 

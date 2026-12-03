@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {beforeEach,describe,expect,it,vi} from 'vitest';
 import {NextRequest} from 'next/server';
 const m=vi.hoisted(()=>({session:vi.fn(),admin:vi.fn(),scope:vi.fn()}));
@@ -19,7 +20,7 @@ describe('operator-managed recovery safety',()=>{
     m.admin.mockReturnValue(true);m.scope.mockResolvedValue({isSystemWide:false,isScoped:true,plantId:'a'});expect((await inspect(request())).status).toBe(403);
   });
   it('allows bounded read-only inspection but rejects live execution',async()=>{
-    const res=await inspect(request());expect(res.status).toBe(200);
+    const res=await inspect(request());expect(res.status,await res.clone().text()).toBe(200);
     expect((await res.json()).data).toMatchObject({preview:true,restoreSupported:false,tables:{assets:{count:1,conflicts:null}},totals:{records:2,conflicts:null,ignoredTables:1}});
     expect((await inspect(request(payload,true))).status).toBe(409);
     expect((await inspect(request({...payload,tables:{assets:'not a table'}}))).status).toBe(400);

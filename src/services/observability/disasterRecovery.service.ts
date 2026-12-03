@@ -3,7 +3,6 @@
 // ============================================================================
 
 import { createLogger } from '@/lib/logger';
-import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -154,9 +153,6 @@ function generateId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-function computeChecksum(data: Buffer | string): string {
-  return crypto.createHash('sha256').update(data).digest('hex');
-}
 
 // ── Disaster Recovery Service ───────────────────────────────────────────────
 
@@ -192,54 +188,14 @@ export const DisasterRecoveryService = {
     backups.set(id, record);
     logger.info(`Backup started`, { id, type: params.type });
 
-    // Simulate backup operation
-    try {
-      // Check if database file exists
-      const dbPath = path.join(process.cwd(), 'prisma', 'custom.db');
-      let sizeBytes = 0;
-      let checksum = '';
-      const metadata: BackupRecord['metadata'] = { compressionAlgorithm: 'gzip' };
-
-      if (fs.existsSync(dbPath)) {
-        const stats = fs.statSync(dbPath);
-        sizeBytes = stats.size;
-        const fileBuffer = fs.readFileSync(dbPath);
-        checksum = computeChecksum(fileBuffer);
-        metadata.databaseVersion = 'sqlite3';
-        metadata.recordCounts = {
-          // Placeholder - in production would query actual counts
-          totalRecords: 0,
-        };
-      }
-
-      // Ensure backup directory exists
-      const backupDir = path.dirname(storagePath);
-      if (!fs.existsSync(backupDir)) {
-        fs.mkdirSync(backupDir, { recursive: true });
-      }
-
-      // Copy database file as backup
-      if (fs.existsSync(dbPath)) {
-        fs.copyFileSync(dbPath, storagePath);
-      }
-
-      const completedAt = new Date().toISOString();
-      record.status = 'completed';
-      record.completedAt = completedAt;
-      record.durationMs = new Date(completedAt).getTime() - new Date(record.startedAt).getTime();
-      record.sizeBytes = sizeBytes;
-      record.checksum = checksum;
-      record.metadata = metadata;
-
-      backups.set(id, record);
-      logger.info(`Backup completed`, { id, sizeBytes, durationMs: record.durationMs });
-    } catch (error) {
-      record.status = 'failed';
-      record.completedAt = new Date().toISOString();
-      record.error = error instanceof Error ? error.message : String(error);
-      backups.set(id, record);
-      logger.error(`Backup failed`, { id, error: record.error });
-    }
+    // A PostgreSQL installation cannot be backed up by copying an obsolete
+    // SQLite file or by recording a synthetic success.
+    record.status='failed';
+    record.completedAt=new Date().toISOString();
+    record.error='Operator-managed PostgreSQL backup evidence is required';
+    record.durationMs=0;
+    backups.set(id,record);
+    logger.warn('Legacy backup adapter unavailable',{id});
 
     return record;
   },
@@ -272,35 +228,14 @@ export const DisasterRecoveryService = {
 
     restoreTests.set(testId, result);
 
-    try {
-      // Check file existence and checksum
-      if (fs.existsSync(backup.storagePath)) {
-        const buffer = fs.readFileSync(backup.storagePath);
-        const computedChecksum = computeChecksum(buffer);
-        result.checks.integrity = computedChecksum === backup.checksum;
-        result.checks.recordCount = buffer.length > 0;
-        result.checks.schemaValidation = buffer.length > 0; // simplified
-        result.checks.dataSample = buffer.length > 0; // simplified
-      } else {
-        result.checks.integrity = false;
-      }
-
-      const completedAt = new Date().toISOString();
-      result.status = Object.values(result.checks).every(v => v) ? 'success' : 'failure';
-      result.completedAt = completedAt;
-      result.durationMs = new Date(completedAt).getTime() - new Date(result.startedAt).getTime();
-
-      backup.verifiedAt = completedAt;
-      backup.verificationResult = result.status === 'success' ? 'pass' : 'fail';
-      backup.status = 'completed';
-      backups.set(backupId, backup);
-    } catch (error) {
-      result.status = 'failure';
-      result.completedAt = new Date().toISOString();
-      result.notes = error instanceof Error ? error.message : String(error);
-      backup.status = 'failed';
-      backups.set(backupId, backup);
-    }
+    // A file checksum is not a PostgreSQL restore, schema or record test.
+    result.status='failure';
+    result.completedAt=new Date().toISOString();
+    result.notes='No verified operator-managed restore evidence is connected';
+    backup.verifiedAt=result.completedAt;
+    backup.verificationResult='fail';
+    backup.status='failed';
+    backups.set(backupId,backup);
 
     restoreTests.set(testId, result);
     logger.info(`Backup verification completed`, { backupId, result: result.status });
@@ -426,12 +361,7 @@ export const DisasterRecoveryService = {
    * Start the backup scheduler
    */
   startScheduler(): void {
-    if (schedulerTimer) return;
-    schedulerTimer = setInterval(() => {
-      this.checkSchedules();
-    }, 60_000);
-    if (schedulerTimer.unref) schedulerTimer.unref();
-    logger.info('Backup scheduler started');
+    logger.warn('Legacy backup scheduler disabled; use the operator-managed PostgreSQL backup schedule');
   },
 
   /**

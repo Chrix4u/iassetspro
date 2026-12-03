@@ -6,7 +6,7 @@ const mocks=vi.hoisted(()=>({
   cadRoot:vi.fn(),cadReady:vi.fn(),
   getPlantScope:vi.fn(),canAccessPlantStrict:vi.fn(),
   asset:vi.fn(),location:vi.fn(),component:vi.fn(),
-  meters:vi.fn(),photos:vi.fn(),models:vi.fn(),pm:vi.fn(),
+  meters:vi.fn(),photos:vi.fn(),models:vi.fn(),pm:vi.fn(),schedules:vi.fn(),
   plans:vi.fn(),records:vi.fn(),componentPoints:vi.fn(),
 }));
 
@@ -27,6 +27,7 @@ vi.mock('@/lib/db',()=>({db:{
   componentVisual:{findMany:mocks.photos},
   assetModel:{findMany:mocks.models},
   pmScheduleTask:{findMany:mocks.pm},
+  pmSchedule:{findMany:mocks.schedules},
   productionShiftPlan:{count:mocks.plans},
   productionShiftRecord:{count:mocks.records},
   componentInspectionPoint:{findMany:mocks.componentPoints},
@@ -73,8 +74,10 @@ beforeEach(()=>{
       imageUrl:'https://example.com/generated.jpg'},
   ]);
   mocks.models.mockResolvedValue([{isActive:false},{isActive:true}]);
-  mocks.pm.mockResolvedValue([{basis:'calendar',pmType:'tbm',pmTaskId:'task-1'},
-    {basis:'meter',pmType:'ubm',pmTaskId:'task-2'}]);
+  const component={id:'part-1',assetId:machine,componentType:'part',lifecycleStatus:'operational'};
+  mocks.pm.mockResolvedValue([{basis:'calendar',pmType:'tbm',pmTaskId:'task-1',component,schedule:null},
+    {basis:'meter',pmType:'ubm',pmTaskId:'task-2',component,schedule:null}]);
+  mocks.schedules.mockResolvedValue([]);
   mocks.plans.mockResolvedValueOnce(2).mockResolvedValueOnce(1);
   mocks.records.mockResolvedValue(0);
   mocks.componentPoints.mockResolvedValue([{inspectionType:'visual',description:'OEM manual',normalRange:null}]);
@@ -121,6 +124,22 @@ describe('plant-scoped live machine commissioning readiness API',()=>{
     expect(row('production').state).toBe('missing');
     expect(body.data.physicalAcceptanceComplete).toBe(false);
     expect(response.headers.get('cache-control')).toContain('no-store');
+  });
+  it('never counts invalid part targets or mismatched parent schedules as ready',async()=>{
+    const part={id:'part-1',assetId:machine,componentType:'part',lifecycleStatus:'operational'};
+    mocks.pm.mockResolvedValue([
+      {basis:'calendar',component:part,schedule:null},
+      {basis:'meter',component:{...part,componentType:'assembly'},schedule:null},
+      {basis:'calendar',component:part,schedule:{assetId:machine,isActive:true,componentId:'other'}},
+      {basis:'condition',component:part,schedule:null},
+    ]);
+    mocks.schedules.mockResolvedValue([{component:null}]);
+    const response=await GET(request(),params);
+    expect(response.status).toBe(200);
+    const row=(await response.json()).data.checks.find((c:{key:string})=>c.key==='pm');
+    expect(row.state).toBe('review');
+    expect(row.detail).toContain('1 calendar/time and 0 meter/usage');
+    expect(row.detail).toContain('4 active task or schedule records');
   });
   it('identifies disabled storage without exposing internal paths',async()=>{
     mocks.cadRoot.mockReturnValue(null);
@@ -211,7 +230,8 @@ describe('plant-scoped live machine commissioning readiness API',()=>{
     }));
     expect(mocks.pm).toHaveBeenCalledWith(expect.objectContaining({
       where:{assetId:machine,isActive:true},
-      select:{basis:true,pmType:true,pmTaskId:true},
+      select:{basis:true,pmType:true,pmTaskId:true,component:{select:{id:true,assetId:true,componentType:true,lifecycleStatus:true}},
+        schedule:{select:{assetId:true,isActive:true,componentId:true}}},
     }));
     expect(mocks.plans).toHaveBeenCalledTimes(2);
     const eligibleUser={status:'active',plantAccess:{some:{plantId:'plant-a'}}};

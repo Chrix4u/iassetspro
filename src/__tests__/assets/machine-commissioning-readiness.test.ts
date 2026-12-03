@@ -105,6 +105,11 @@ describe('witnessed machine commissioning preflight semantics',()=>{
     expect(state({...configured,calendarPm:0,meterPm:1},'pm').state).toBe('configured');
     expect(state({...configured,calendarPm:1,meterPm:0},'pm').state).toBe('configured');
   });
+  it('flags unresolved active PM records even if some part-level tasks are valid',()=>{
+    expect(state({...configured,pmTargetsNeedingReview:2},'pm').state).toBe('review');
+    expect(state({...empty,pmTargetsNeedingReview:1},'pm').state).toBe('review');
+    expect(evaluateMachineCommissioningReadiness({...configured,pmTargetsNeedingReview:2}).softwarePreflightComplete).toBe(false);
+  });
   it('does not misrepresent even a fully configured software model as physical acceptance',()=>{
     const all=evaluateMachineCommissioningReadiness(configured);
     expect(all.configuredCount).toBe(all.totalChecks);

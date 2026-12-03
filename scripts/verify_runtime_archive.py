@@ -30,7 +30,7 @@ def allowed_member(member):
     if p.is_absolute() or ".." in p.parts or "\\" in member.name or not (member.isdir() or member.isfile()):
         raise ValueError("unsafe archive member")
     if any(x.lower() in FORBIDDEN or x.lower().startswith(".env") for x in p.parts):
-        raise ValueError("credential/config path in runtime")
+        raise ValueError("credential/config path in runtime: "+str(p))
     if p.suffix.lower() in DATA_SUFFIXES or p.parts[:1] in [("db",),("backups",),("storage",),("uploads",),("private",)]:
         raise ValueError("database or operational storage in runtime")
     if p.parts[:2] in [("public","uploads"),("public","generated-assets")]:

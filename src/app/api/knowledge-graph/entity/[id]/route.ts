@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSession } from '@/lib/auth';
+import { authorizeKnowledgeGraph } from '@/lib/knowledge-graph-access';
 import { KnowledgeGraphService } from '@/services/knowledgeGraph.service';
 
 export async function GET(
@@ -7,19 +7,15 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = getSession(request);
-    if (!session) {
-      return NextResponse.json({ success: false, error: 'Not authenticated' }, { status: 401 });
-    }
+    const access=await authorizeKnowledgeGraph(request);
+    if(!access.ok)return access.response;
 
     const { id } = await params;
-    const { searchParams } = new URL(request.url);
-    const plantId = searchParams.get('plantId') || undefined;
-    const depth = parseInt(searchParams.get('depth') || '1', 10);
+    const plantId=access.plantId;
 
     const details = await KnowledgeGraphService.getEntityDetails(id, plantId);
 
-    return NextResponse.json({ success: true, data: details });
+    return NextResponse.json({ success: true, data: details },{headers:{'Cache-Control':'private, no-store'}});
   } catch (error: unknown) {
     return NextResponse.json({ success: false, error: 'Entity lookup failed' }, { status: 500 });
   }

@@ -1,18 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSession } from '@/lib/auth';
+import { authorizeKnowledgeGraph } from '@/lib/knowledge-graph-access';
 import { KnowledgeGraphService } from '@/services/knowledgeGraph.service';
 
 export async function GET(request: NextRequest) {
   try {
-    const session = getSession(request);
-    if (!session) {
-      return NextResponse.json({ success: false, error: 'Not authenticated' }, { status: 401 });
-    }
+    const access=await authorizeKnowledgeGraph(request);
+    if(!access.ok)return access.response;
 
     const { searchParams } = new URL(request.url);
     const fromId = searchParams.get('from');
     const toId = searchParams.get('to');
-    const plantId = searchParams.get('plantId') || undefined;
+    const plantId=access.plantId;
 
     if (!fromId || !toId) {
       return NextResponse.json({ success: false, error: 'from and to are required' }, { status: 400 });
@@ -24,7 +22,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'No path found between entities' }, { status: 404 });
     }
 
-    return NextResponse.json({ success: true, data: path });
+    return NextResponse.json({ success: true, data: path },{headers:{'Cache-Control':'private, no-store'}});
   } catch (error: unknown) {
     return NextResponse.json({ success: false, error: 'Path finding failed' }, { status: 500 });
   }

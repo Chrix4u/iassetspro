@@ -58,6 +58,7 @@ export class TimeSeriesService {
 
       // Invalidate cache
       cache.deleteByPrefix(`ts:${sourceId}`);
+      cache.deleteByPrefix('ts:sources:');
     } catch (error) {
       logger.error('Failed to write time-series point', { sourceId, error: error instanceof Error ? error.message : String(error) });
     }
@@ -85,6 +86,7 @@ export class TimeSeriesService {
       for (const id of sourceIds) {
         cache.deleteByPrefix(`ts:${id}`);
       }
+      cache.deleteByPrefix('ts:sources:');
 
       return result.count;
     } catch (error) {
@@ -263,6 +265,7 @@ export class TimeSeriesService {
 
       logger.info('Time-series retention applied', { sourceId, keepDays, deleted: result.count });
       cache.deleteByPrefix(`ts:${sourceId}`);
+      cache.deleteByPrefix('ts:sources:');
       return result.count;
     } catch (error) {
       logger.error('Retention policy failed', { sourceId, keepDays });
@@ -279,22 +282,35 @@ export class TimeSeriesService {
     latestTimestamp: string | null;
     count: number;
   }>> {
-    const cacheKey = `ts:sources:${limit}`;
+    const boundedLimit=Number.isFinite(limit)?Math.min(500,Math.max(1,Math.floor(limit))):100;
+    const cacheKey = `ts:sources:${boundedLimit}`;
 
     return cache.getOrSet(cacheKey, async () => {
-      const recent = await db.telemetryReading.groupBy({
-        by: ['sourceId'],
-        orderBy: { timestamp: 'desc' },
-        take: limit,
-        _count: { id: true },
-        _max: { timestamp: true },
-      });
-
-      return recent.map(r => ({
-        sourceId: r.sourceId,
-        latestValue: null,
-        latestTimestamp: r._max.timestamp?.toISOString() || null,
-        count: r._count.id,
+      // Select the latest value for each grouped source in the same SQL snapshot.
+      // Ordering by the aggregate, not an ungrouped timestamp, is valid PostgreSQL.
+      const recent=await db.$queryRaw<Array<{
+        sourceId:string;latestValue:number|null;latestTimestamp:Date|null;count:bigint;
+      }>>`
+        SELECT recent."sourceId", recent."latestTimestamp", recent.count, latest.value AS "latestValue"
+        FROM (
+          SELECT "sourceId",max(timestamp) AS "latestTimestamp",count(*)::bigint AS count
+          FROM telemetry_readings
+          GROUP BY "sourceId"
+          ORDER BY max(timestamp) DESC,"sourceId"
+          LIMIT ${boundedLimit}
+        ) recent
+        LEFT JOIN LATERAL (
+          SELECT value FROM telemetry_readings r
+          WHERE r."sourceId"=recent."sourceId" AND r.timestamp=recent."latestTimestamp"
+          ORDER BY r.id DESC LIMIT 1
+        ) latest ON true
+        ORDER BY recent."latestTimestamp" DESC,recent."sourceId"
+      `;
+      return recent.map(r=>({
+        sourceId:r.sourceId,
+        latestValue:r.latestValue,
+        latestTimestamp:r.latestTimestamp?.toISOString()??null,
+        count:Number(r.count),
       }));
     }, CACHE_TTL.MEDIUM);
   }

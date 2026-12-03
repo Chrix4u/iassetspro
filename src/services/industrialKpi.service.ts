@@ -102,7 +102,7 @@ export class IndustrialKpiService {
 
       // Failure records
       const failureCount = await db.failureRecord.count({
-        where: { detectedAt: { gte: since } },
+        where: { detectedAt: { gte: since }, ...(plantId?{component:{asset:{plantId}},OR:[{assetId:null},{asset:{plantId}}]}:{}) },
       });
 
       // Work orders with failure description
@@ -194,6 +194,7 @@ export class IndustrialKpiService {
           estimatedHours: true,
           actualHours: true,
           actualStart: true,
+          assignedTo: true,
           plannedEnd: true,
           status: true,
         },
@@ -204,7 +205,7 @@ export class IndustrialKpiService {
       const byPriority: Record<string, number> = {};
       const byAge: Record<string, number> = {};
       let totalEstimated = 0;
-      let oldestDate: string | null = null;
+      let oldestDate: Date | null = null;
 
       for (const wo of openWOs) {
         byPriority[wo.priority || 'medium'] = (byPriority[wo.priority || 'medium'] || 0) + 1;
@@ -216,7 +217,7 @@ export class IndustrialKpiService {
 
         totalEstimated += wo.estimatedHours || 4;
 
-        if (!oldestDate || wo.createdAt < oldestDate) {
+        if (!wo.assignedTo && (!oldestDate || wo.createdAt < oldestDate)) {
           oldestDate = wo.createdAt;
         }
       }
@@ -249,7 +250,7 @@ export class IndustrialKpiService {
         totalOpen: openWOs.length,
         byPriority,
         byAge,
-        oldestUnassigned: oldestDate,
+        oldestUnassigned: oldestDate?.toISOString()??null,
         estimatedHours: totalEstimated,
         averageResolutionHours: avgResolutionHours,
         overdueCount: overdue.length,

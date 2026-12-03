@@ -71,6 +71,17 @@ export class KnowledgeGraphService {
           });
         }
 
+        const assetIds=assets.map(asset=>asset.id);
+        const components=await db.componentRegistry.findMany({
+          where:{assetId:{in:assetIds}},
+          select:{id:true,assetId:true,parentId:true,name:true,componentCode:true,componentType:true},
+          take:2000,orderBy:{id:'asc'},
+        });
+        for(const part of components){
+          nodes.push({id:part.id,type:'component',label:part.name,properties:{componentCode:part.componentCode,componentType:part.componentType}});
+          if(part.assetId)edges.push({source:part.id,target:part.assetId,type:'installed_on',weight:1});
+          if(part.parentId)edges.push({source:part.id,target:part.parentId,type:'belongs_to',weight:1});
+        }
         // === WORK ORDERS ===
         const workOrders = await db.workOrder.findMany({
           where: Object.keys(where).length > 0 ? where : undefined,
@@ -96,6 +107,7 @@ export class KnowledgeGraphService {
 
         // === FAILURE RECORDS ===
         const failures = await db.failureRecord.findMany({
+          where:{component:{assetId:{in:assetIds}},OR:[{assetId:null},{assetId:{in:assetIds}}]},
           select: { id: true, failureMode: true, failureSeverity: true, assetId: true, detectedAt: true },
           take: 200,
         });
@@ -115,7 +127,7 @@ export class KnowledgeGraphService {
 
         // === USERS/TECHNICIANS ===
         const users = await db.user.findMany({
-          where: { status: 'active' },
+          where: { status: 'active', ...(plantId?{plantAccess:{some:{plantId}}}:{}) },
           select: { id: true, fullName: true, username: true },
           take: 200,
         });
@@ -131,6 +143,7 @@ export class KnowledgeGraphService {
 
         // === INVENTORY ITEMS (Spare Parts) ===
         const inventory = await db.inventoryItem.findMany({
+          where,
           select: { id: true, name: true, itemCode: true, category: true, currentStock: true },
           take: 300,
         });
@@ -145,7 +158,8 @@ export class KnowledgeGraphService {
         }
 
         // === TELEMETRY SOURCES (Sensors) ===
-        const sensors = await db.telemetrySource.findMany({
+        const sensors = await db.telemetryDataSource.findMany({
+          where,
           select: { id: true, name: true, sourceType: true, status: true, plantId: true },
           take: 200,
         });
@@ -161,6 +175,7 @@ export class KnowledgeGraphService {
 
         // === WORK INSTRUCTIONS ===
         const instructions = await db.workInstruction.findMany({
+          where:{assetId:{in:assetIds},componentId:{in:components.map(part=>part.id)}},
           select: { id: true, title: true, maintenanceType: true, componentId: true, assetId: true },
           take: 200,
         });
@@ -184,9 +199,12 @@ export class KnowledgeGraphService {
         logger.info('Knowledge graph built', { nodes: nodes.length, edges: edges.length });
       } catch (error) {
         logger.error('Failed to build knowledge graph', error);
+        throw error;
       }
 
-      return { nodes, edges };
+      // Never expose dangling links to an entity outside the selected/loaded graph.
+      const visible=new Set(nodes.map(node=>node.id));
+      return {nodes,edges:edges.filter(edge=>visible.has(edge.source)&&visible.has(edge.target))};
     }, CACHE_TTL.LONG);
   }
 
@@ -197,6 +215,7 @@ export class KnowledgeGraphService {
     const { nodes, edges } = await this.buildGraph(plantId);
 
     const nodeMap = new Map(nodes.map(n => [n.id, n]));
+    if(!nodeMap.has(fromId)||!nodeMap.has(toId))return null;
 
     // BFS
     const visited = new Set<string>();

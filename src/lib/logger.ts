@@ -51,12 +51,14 @@ class Logger {
 
   error(
     message: string,
-    error?: Error | Record<string, unknown>,
+    error?: unknown,
     data?: Record<string, unknown>,
   ) {
     const errData = error instanceof Error
       ? { message: error.message, stack: error.stack, code: (error as unknown as Record<string, unknown>).code }
-      : error;
+      : error == null ? undefined
+        : typeof error === 'object' && !Array.isArray(error) ? error as Record<string, unknown>
+          : { thrownType: typeof error };
 
     if (data) {
       this.log('error', message, {

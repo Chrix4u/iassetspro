@@ -116,12 +116,13 @@ export class PredictiveEngine {
       // Failure history factor
       try {
         const recentFailures = await db.failureRecord.count({
-          where: { assetId, createdAt: { gte: new Date(Date.now() - 365 * 86400000) } },
+          where: { assetId, detectedAt: { gte: new Date(Date.now() - 365 * 86400000) } },
         });
         const failureScore = Math.max(0, 100 - (recentFailures * 15));
         factors.push({ name: 'Failure History', weight: 0.2, score: failureScore, description: `${recentFailures} failures in last year` });
       } catch {
-        factors.push({ name: 'Failure History', weight: 0.2, score: 80, description: 'No failure data' });
+        // A failed query is not evidence that a machine has had no failures.
+        logger.warn('Failure history unavailable',{assetId});
       }
 
       // Calculate weighted composite score

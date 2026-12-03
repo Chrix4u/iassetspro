@@ -257,6 +257,10 @@ test('UAT-17: purchased spare is received, requested from a repair, reserved, pi
     const stillPicking=await apiCall(storeToken,'GET','/api/repairs/material-requests/'+materialRequestId);
     expect(stillPicking.data.data.status).toBe('picking');
     expect(Number(stillPicking.data.data.quantityIssued)).toBe(0);
+    const pickedReport=await apiCall(plannerToken,'GET','/api/repairs/material-requests/reconciliation-report?itemName='+encodeURIComponent(spareName));
+    expect(pickedReport.status,JSON.stringify(pickedReport.data)).toBe(200);
+    expect(pickedReport.data.data.summary).toMatchObject({totalIssued:0,totalReturned:0,totalCost:0,unissuedCount:1});
+    expect(pickedReport.data.data.details).toEqual(expect.arrayContaining([expect.objectContaining({id:materialRequestId,issuedQty:0,returnedQty:0,isReconciled:false})]));
     expect(await inventoryStock(inventoryToken,plantId,spareCode,spareItem.id)).toBe(1);
 
     await expect(materialRow()).toContainText('Picking');
@@ -268,6 +272,10 @@ test('UAT-17: purchased spare is received, requested from a repair, reserved, pi
     expect(issued.status).toBe(200);
     expect(issued.data.data.status).toBe('issued');
     expect(Number(issued.data.data.quantityIssued)).toBe(2);
+    const issuedReport=await apiCall(plannerToken,'GET','/api/repairs/material-requests/reconciliation-report?itemName='+encodeURIComponent(spareName));
+    expect(issuedReport.status,JSON.stringify(issuedReport.data)).toBe(200);
+    expect(issuedReport.data.data.summary).toMatchObject({totalIssued:2,totalReturned:0,totalOutstanding:2,pendingReconciliationCount:1});
+    expect(issuedReport.data.data.details).toEqual(expect.arrayContaining([expect.objectContaining({id:materialRequestId,issuedQty:2,returnedQty:0,outstandingQty:2,isReconciled:false})]));
     expect(await inventoryStock(inventoryToken, plantId, spareCode, spareItem.id)).toBe(1);
     await expect(materialRow()).toContainText('Issued');
   });
@@ -303,6 +311,10 @@ test('UAT-17: purchased spare is received, requested from a repair, reserved, pi
     expect(await inventoryStock(inventoryToken,plantId,spareCode,spareItem.id)).toBe(1);
     const finalState=await apiCall(storeToken,'GET','/api/repairs/material-requests/'+materialRequestId);
     expect(finalState.data.data).toMatchObject({status:'closed',consumedQty:2,quantityReturned:0});
+    const closedReport=await apiCall(plannerToken,'GET','/api/repairs/material-requests/reconciliation-report?itemName='+encodeURIComponent(spareName));
+    expect(closedReport.status,JSON.stringify(closedReport.data)).toBe(200);
+    expect(closedReport.data.data.summary).toMatchObject({totalIssued:2,totalConsumed:2,totalReturned:0,totalOutstanding:0,reconciledCount:1,completionRate:100});
+    expect(closedReport.data.data.details).toEqual(expect.arrayContaining([expect.objectContaining({id:materialRequestId,reconciliationRate:100,isReconciled:true})]));
 
   });
 

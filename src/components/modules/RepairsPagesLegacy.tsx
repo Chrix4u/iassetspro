@@ -4547,47 +4547,59 @@ export function RepairAnalyticsPage() {
               <>
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                   <div className="bg-violet-50 border border-violet-200 rounded-lg p-4 text-center">
-                    <p className="text-3xl font-bold text-violet-700">{reconReport.summary.totalRecords}</p>
-                    <p className="text-xs text-muted-foreground">Total Issued</p>
+                    <p className="text-3xl font-bold text-violet-700">{reconReport.summary.issuedCount}</p>
+                    <p className="text-xs text-muted-foreground">Issued requests</p>
                   </div>
                   <div className="bg-teal-50 border border-teal-200 rounded-lg p-4 text-center">
-                    <p className="text-3xl font-bold text-teal-700">{reconReport.summary.overallReconciliationRate}%</p>
+                    <p className="text-3xl font-bold text-teal-700">{reconReport.summary.overallReconciliationRate == null ? '—' : `${reconReport.summary.overallReconciliationRate}%`}</p>
                     <p className="text-xs text-muted-foreground">Reconciliation Rate</p>
                   </div>
                   <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-center">
-                    <p className="text-3xl font-bold text-red-600">{reconReport.summary.overallWasteRate}%</p>
+                    <p className="text-3xl font-bold text-red-600">{reconReport.summary.overallWasteRate == null ? '—' : `${reconReport.summary.overallWasteRate}%`}</p>
                     <p className="text-xs text-muted-foreground">Waste Rate</p>
                   </div>
                   <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-4 text-center">
                     <p className="text-3xl font-bold text-emerald-700">{reconReport.summary.completionRate}%</p>
-                    <p className="text-xs text-muted-foreground">Reported</p>
+                    <p className="text-xs text-muted-foreground">Fully accounted</p>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-                  <StatsCard icon={PackageOpen} count={reconReport.summary.totalRequested} label="Total Requested" color="text-slate-600" bgColor="bg-slate-50" />
-                  <StatsCard icon={PackageCheck} count={reconReport.summary.totalIssued} label="Total Issued" color="text-emerald-600" bgColor="bg-emerald-50" />
-                  <StatsCard icon={ClipboardList} count={reconReport.summary.totalConsumed} label="Total Consumed" color="text-teal-600" bgColor="bg-teal-50" />
-                  <StatsCard icon={AlertTriangle} count={reconReport.summary.totalWasted} label="Total Wasted" color="text-red-600" bgColor="bg-red-50" />
-                  <StatsCard icon={RotateCcw} count={reconReport.summary.totalReturned} label="Total Returned" color="text-amber-600" bgColor="bg-amber-50" />
-                </div>
+                {reconReport.summary.excludedForReview > 0 && (
+                  <div role="status" className="rounded-md border border-amber-300 p-3 text-sm">
+                    {reconReport.summary.excludedForReview} historical record(s) require integrity review and are excluded from totals. Their recorded quantities remain visible below; no stock is changed.
+                  </div>
+                )}
+                {reconReport.summary.missingCostCount > 0 && <p className="text-sm text-muted-foreground">Recorded cost totals exclude {reconReport.summary.missingCostCount} issued request(s) without a valid unit cost.</p>}
+                <p className="text-xs text-muted-foreground">Returns are recorded custody, including quality holds; they do not establish usable stock or realized savings. {reconReport.summary.unissuedCount} picked request(s) have not been issued.</p>
+                <Card>
+                  <CardHeader><CardTitle>Quantity reconciliation by unit</CardTitle></CardHeader>
+                  <CardContent className="overflow-x-auto">
+                    <Table>
+                      <TableHeader><TableRow>{['Unit','Requested','Issued','Consumed','Wasted','Returned','Outstanding'].map(label=><TableHead key={label}>{label}</TableHead>)}</TableRow></TableHeader>
+                      <TableBody>{reconReport.unitBreakdown.map((row:any)=><TableRow key={row.unit}>
+                        <TableCell>{row.unit}</TableCell><TableCell>{row.totalRequested}</TableCell><TableCell>{row.totalIssued}</TableCell><TableCell>{row.totalConsumed}</TableCell><TableCell>{row.totalWasted}</TableCell><TableCell>{row.totalReturned}</TableCell><TableCell>{row.totalOutstanding}</TableCell>
+                      </TableRow>)}</TableBody>
+                    </Table>
+                    {reconReport.unitBreakdown.length===0&&<p className="text-sm text-muted-foreground p-3">No verified quantities to summarize.</p>}
+                  </CardContent>
+                </Card>
 
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <StatsCard icon={DollarSign} count={formatCurrency(reconReport.summary.totalCost)} label="Total Issued Cost" color="text-sky-600" bgColor="bg-sky-50" />
                   <StatsCard icon={DollarSign} count={formatCurrency(reconReport.summary.totalWastedCost)} label="Total Waste Cost" color="text-red-600" bgColor="bg-red-50" />
-                  <StatsCard icon={TrendingUp} count={formatCurrency(reconReport.summary.savingsFromReturns)} label="Savings from Returns" color="text-emerald-600" bgColor="bg-emerald-50" />
+                  <StatsCard icon={TrendingUp} count={formatCurrency(reconReport.summary.recordedReturnValue)} label="Recorded Return Value" color="text-emerald-600" bgColor="bg-emerald-50" />
                 </div>
 
                 {reconReport.itemBreakdown && reconReport.itemBreakdown.length > 0 && (
                   <Card>
-                    <CardHeader><CardTitle className="flex items-center gap-2"><AlertTriangle className="h-5 w-5 text-red-500" /> Top Wasteful Items</CardTitle></CardHeader>
+                    <CardHeader><CardTitle className="flex items-center gap-2"><AlertTriangle className="h-5 w-5 text-red-500" /> Recorded waste by item and unit</CardTitle></CardHeader>
                     <CardContent className="p-0">
                       <Table>
                         <TableHeader><TableRow><TableHead>Item</TableHead><TableHead className="text-right">Total Issued</TableHead><TableHead className="text-right">Wasted</TableHead><TableHead className="text-right">Waste Rate</TableHead></TableRow></TableHeader>
                         <TableBody>
                           {reconReport.itemBreakdown.slice(0, 5).map((item: any) => (
-                            <TableRow key={item.itemName}>
-                              <TableCell className="font-medium">{item.itemName}</TableCell>
+                            <TableRow key={JSON.stringify([item.itemName,item.unit])}>
+                              <TableCell className="font-medium">{item.itemName} ({item.unit})</TableCell>
                               <TableCell className="text-right">{item.totalIssued}</TableCell>
                               <TableCell className="text-right text-red-600">{item.totalWasted}</TableCell>
                               <TableCell className="text-right">
@@ -4608,16 +4620,17 @@ export function RepairAnalyticsPage() {
                   <CardContent className="p-0">
                     <div className="max-h-96 overflow-y-auto">
                       <Table>
-                        <TableHeader><TableRow><TableHead>Item</TableHead><TableHead>WO #</TableHead><TableHead className="text-right">Issued</TableHead><TableHead className="text-right">Consumed</TableHead><TableHead className="text-right">Wasted</TableHead><TableHead className="text-right">Returned</TableHead><TableHead className="text-right">Rate</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
+                        <TableHeader><TableRow><TableHead>Item</TableHead><TableHead>WO #</TableHead><TableHead className="text-right">Issued</TableHead><TableHead className="text-right">Consumed</TableHead><TableHead className="text-right">Wasted</TableHead><TableHead className="text-right">Returned</TableHead><TableHead className="text-right">Outstanding</TableHead><TableHead className="text-right">Accounted %</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
                         <TableBody>
                           {reconReport.details.map((d: any) => (
                             <TableRow key={d.id}>
-                              <TableCell className="font-medium text-sm">{d.itemName}</TableCell>
+                              <TableCell className="font-medium text-sm">{d.itemName} ({d.unit})</TableCell>
                               <TableCell><Badge variant="outline" className="font-mono text-xs">{d.woNumber}</Badge></TableCell>
                               <TableCell className="text-right">{d.issuedQty}</TableCell>
                               <TableCell className="text-right text-teal-600">{d.consumedQty}</TableCell>
                               <TableCell className="text-right text-red-500">{d.wastedQty}</TableCell>
                               <TableCell className="text-right text-amber-600">{d.returnedQty}</TableCell>
+                              <TableCell className="text-right">{d.outstandingQty ?? '—'}</TableCell>
                               <TableCell className="text-right">
                                 {d.reconciliationRate !== null ? (
                                   <Badge variant="outline" className={d.reconciliationRate >= 90 ? 'bg-emerald-100 text-emerald-700' : d.reconciliationRate >= 70 ? 'bg-amber-100 text-amber-700' : 'bg-red-100 text-red-700'}>
@@ -4625,7 +4638,7 @@ export function RepairAnalyticsPage() {
                                   </Badge>
                                 ) : <span className="text-xs text-muted-foreground">Pending</span>}
                               </TableCell>
-                              <TableCell>{d.isReconciled ? <CheckCircle2 className="h-4 w-4 text-emerald-500" /> : <Clock className="h-4 w-4 text-amber-500" />}</TableCell>
+                              <TableCell>{d.reviewReason ? <span className="text-xs text-amber-700">{d.reviewReason}</span> : d.isReconciled ? <Badge variant="outline">Accounted</Badge> : <Badge variant="outline">{d.issuedQty>0?'Outstanding review':'Not issued'}</Badge>}</TableCell>
                             </TableRow>
                           ))}
                         </TableBody>

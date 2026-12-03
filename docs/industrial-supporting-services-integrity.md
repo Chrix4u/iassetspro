@@ -9,3 +9,5 @@ This correction addresses concrete implementation and compiler failures, not a n
 - Structured error logging accepts unknown thrown values safely; non-object primitive exceptions are represented by type instead of emitting arbitrary thrown strings.
 
 Regression tests exercise these service contracts using synthetic fixtures. No live sensor, inventory, or production record was changed.
+
+The cross-domain path and entity APIs now require a system administrator and honor the selected plant. Ordinary asset/work-order readers cannot enumerate the combined employee, stock and telemetry graph. A future role-specific graph must explicitly project permitted domains; no general operational role is granted this aggregate access by implication.

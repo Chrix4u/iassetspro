@@ -34,6 +34,9 @@ export interface CopilotChatRequest {
   message: string;
   sessionId: string;             // conversation session ID (UUID)
   technicianId: string;
+  // Trusted server context, never accepted directly from request JSON.
+  plantId?: string;
+  allowAssetHistory?: boolean;
   assetId?: string;
   workOrderId?: string;
   language?: string;             // ISO 639-1, e.g. 'en', 'es', 'zh'
@@ -500,15 +503,13 @@ export class MaintenanceCopilotService {
       );
 
       // --- 3. Fetch asset and equipment context from DB ---
-      const assetContext = await fetchAssetContext(request.assetId);
-      const woContext = await fetchWorkOrderContext(request.workOrderId);
+      const assetContext = await fetchAssetContext(request.assetId,request.plantId,request.allowAssetHistory===true);
+      const woContext = await fetchWorkOrderContext(request.workOrderId,request.plantId);
 
       // --- 4. Find similar historical cases ---
-      const similarCases = await findSimilarCases(
-        request.assetId,
-        bestRule?.failureMode,
-        request.context?.equipmentType,
-      );
+      const similarCases = request.allowAssetHistory===true && request.assetId && request.plantId
+        ? await findSimilarCases(request.assetId,request.plantId,bestRule?.failureMode)
+        : [];
 
       // --- 5. Build response ---
       if (bestRule) {
@@ -766,7 +767,7 @@ function calculateMatchConfidence(rule: KnowledgeRule, symptoms: string[]): numb
 /**
  * Fetch asset context from the database for richer responses.
  */
-async function fetchAssetContext(assetId?: string): Promise<{
+async function fetchAssetContext(assetId?: string,plantId?:string,allowHistory=false): Promise<{
   name: string;
   assetTag: string;
   condition: string;
@@ -775,11 +776,11 @@ async function fetchAssetContext(assetId?: string): Promise<{
   recentWOCount: number;
   recentFailureCount: number;
 } | null> {
-  if (!assetId) return null;
+  if (!assetId||!plantId) return null;
 
   try {
-    const asset = await db.asset.findUnique({
-      where: { id: assetId },
+    const asset = await db.asset.findFirst({
+      where: { id: assetId,plantId },
       select: {
         name: true,
         assetTag: true,
@@ -794,10 +795,10 @@ async function fetchAssetContext(assetId?: string): Promise<{
     const ninetyDaysAgo = new Date(Date.now() - 90 * 86400000);
     const oneYearAgo = new Date(Date.now() - 365 * 86400000);
 
-    const [recentWOCount, recentFailureCount] = await Promise.all([
-      db.workOrder.count({ where: { assetId, createdAt: { gte: ninetyDaysAgo } } }),
-      db.failureRecord.count({ where: { assetId, createdAt: { gte: oneYearAgo } } }),
-    ]);
+    const [recentWOCount, recentFailureCount] = allowHistory?await Promise.all([
+      db.workOrder.count({ where: { assetId,plantId, createdAt: { gte: ninetyDaysAgo } } }),
+      db.failureRecord.count({ where: { assetId,component:{assetId}, detectedAt: { gte: oneYearAgo } } }),
+    ]):[0,0];
 
     return {
       name: asset.name,
@@ -816,18 +817,18 @@ async function fetchAssetContext(assetId?: string): Promise<{
 /**
  * Fetch work order context for richer responses.
  */
-async function fetchWorkOrderContext(workOrderId?: string): Promise<{
+async function fetchWorkOrderContext(workOrderId?: string,plantId?:string): Promise<{
   title: string;
   status: string;
   priority: string;
   type: string;
   description?: string;
 } | null> {
-  if (!workOrderId) return null;
+  if (!workOrderId||!plantId) return null;
 
   try {
-    const wo = await db.workOrder.findUnique({
-      where: { id: workOrderId },
+    const wo = await db.workOrder.findFirst({
+      where: { id: workOrderId,plantId },
       select: { title: true, status: true, priority: true, type: true, description: true },
     });
 
@@ -854,11 +855,10 @@ async function fetchWorkOrderContext(workOrderId?: string): Promise<{
  * bonus for recency (cases < 90 days get +0.1, < 30 days get +0.2).
  */
 async function findSimilarCases(
-  assetId?: string,
+  assetId: string,
+  plantId: string,
   failureMode?: string,
-  equipmentType?: string,
 ): Promise<SimilarCase[]> {
-  if (!assetId && !failureMode && !equipmentType) return [];
 
   try {
     const thirtyDaysAgo = new Date(Date.now() - 30 * 86400000);
@@ -869,12 +869,9 @@ async function findSimilarCases(
     const recentWOs = assetId
       ? await db.workOrder.findMany({
           where: {
-            assetId,
+            assetId,plantId,
             status: { in: ['completed', 'closed'] },
             createdAt: { gte: oneYearAgo },
-          },
-          include: {
-            asset: { select: { name: true } },
           },
           orderBy: { createdAt: 'desc' },
           take: 5,
@@ -885,14 +882,14 @@ async function findSimilarCases(
     const failures = failureMode
       ? await db.failureRecord.findMany({
           where: {
+            assetId,component:{assetId},
             failureMode: { contains: failureMode, mode: 'insensitive' },
-            createdAt: { gte: oneYearAgo },
+            detectedAt: { gte: oneYearAgo },
           },
           include: {
             asset: { select: { name: true } },
-            workOrder: { select: { id: true, woNumber: true } },
           },
-          orderBy: { createdAt: 'desc' },
+          orderBy: { detectedAt: 'desc' },
           take: 5,
         })
       : [];
@@ -912,9 +909,9 @@ async function findSimilarCases(
 
       cases.push({
         workOrderId: wo.id,
-        assetName: wo.asset?.name || 'Unknown',
+        assetName: wo.assetName || 'Unknown',
         failureMode: wo.title || 'Unknown',
-        resolution: wo.description || 'Completed',
+        resolution: 'Completed work order; verified resolution not recorded here',
         daysAgo,
         relevanceScore: Math.min(1, relevance),
       });
@@ -923,7 +920,7 @@ async function findSimilarCases(
     for (const f of failures) {
       if (f.workOrderId && cases.some(c => c.workOrderId === f.workOrderId)) continue;
 
-      const daysAgo = Math.floor((Date.now() - f.createdAt.getTime()) / 86400000);
+      const daysAgo = Math.floor((Date.now() - f.detectedAt.getTime()) / 86400000);
       let relevance = 0.7; // Same failure mode → higher base relevance
       if (daysAgo < 30) relevance += 0.2;
       else if (daysAgo < 90) relevance += 0.1;
@@ -932,7 +929,7 @@ async function findSimilarCases(
         workOrderId: f.workOrderId || f.id,
         assetName: f.asset?.name || 'Unknown',
         failureMode: f.failureMode || 'Unknown',
-        resolution: f.correctiveAction || f.rootCause || 'Resolved',
+        resolution: f.correctiveAction || 'Corrective action not recorded',
         daysAgo,
         relevanceScore: Math.min(1, relevance),
       });

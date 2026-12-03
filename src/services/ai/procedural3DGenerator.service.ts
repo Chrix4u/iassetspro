@@ -229,7 +229,7 @@ Remember:
 
   logger.info('Calling LLM to generate 3D geometry spec', { machineName });
 
-  const response: Record<string, unknown> = await aiChatCompletion({
+  const response = await aiChatCompletion({
     messages: [
       { role: 'system', content: GEOMETRY_SPEC_SYSTEM_PROMPT },
       { role: 'user', content: userPrompt },
@@ -239,7 +239,7 @@ Remember:
   });
 
   const content = response.choices?.[0]?.message?.content;
-  if (!content) {
+  if (typeof content!=='string'||!content.trim()) {
     throw new Error('LLM returned empty response when generating geometry spec');
   }
 

@@ -379,3 +379,7 @@ This is the public-safe engineering execution ledger. Do not include customer id
 ### Primary functional location review — 2026-12-03
 - [x] #803 checkpoint main CI 47026029247 and deployment 47027463923 succeeded; live 17447082 healthy. Add plant-scoped primary functional location gap filter to the Asset Setup Review. Count only current active primary assignments with matching plant/system and an active assignable level. Never infer locations from legacy free text. Add isolated acceptance; no production mutation.
 - [ ] Candidate CI and deployment, actual location/path validation by authorized engineers.
+
+### Final PM review privacy correction — 2026-12-03
+- [x] #804 main CI 47077848160 and deploy 47080263725 passed; live b8e1c92e. Redact foreign-asset component metadata from historical invalid-target review rows while preserving the actionable mismatch reason. Add isolated UAT regression. No production data changes. GitHub-hosted CI remains authoritative.
+- [ ] Verify candidate and deployment. Physical engineering and inventory acceptance remain separate.

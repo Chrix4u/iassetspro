@@ -35,6 +35,20 @@ test('Repair asset target and strict PM part target are separate',async()=>{
   expect((await apiCall(token,'POST','/api/pm-schedules',{...schedule,componentId:assembly.id})).status).toBe(400);
   const saved=await apiCall(token,'POST','/api/pm-schedules',{...schedule,componentId:part.id});expect(saved.status,JSON.stringify(saved.data)).toBe(201);
   expect(saved.data.data.componentId).toBe(part.id);
+  // Simulate a historical invalid foreign part reference in isolated CI only.
+  const foreignAsset=await db.asset.findFirstOrThrow({where:{plantId:{not:asset.plantId},isActive:true}});
+  const foreignPart=await db.componentRegistry.create({data:{assetId:foreignAsset.id,componentCode:key+'-FOREIGN',name:'Private foreign plant part '+key,componentType:'part'}});
+  const scheduleId=saved.data.data.id;
+  await db.pmSchedule.update({where:{id:scheduleId},data:{componentId:foreignPart.id}});
+  try{
+   const scoped=await fetch(process.env.PLAYWRIGHT_BASE_URL+'/api/pm-schedules/target-readiness',{headers:{Authorization:'Bearer '+token,'X-Plant-ID':asset.plantId!}});
+   expect(scoped.status,await scoped.clone().text()).toBe(200);
+   const body=(await scoped.json()).data;
+   expect(body.rows).toEqual(expect.arrayContaining([expect.objectContaining({id:scheduleId,reason:'Part belongs to another asset',targetName:null,targetCode:null,targetType:null})]));
+   expect(JSON.stringify(body)).not.toContain(foreignPart.name);
+   expect(JSON.stringify(body)).not.toContain(foreignPart.componentCode);
+  }finally{await db.pmSchedule.update({where:{id:scheduleId},data:{componentId:part.id}});}
+
   const legacy=await db.workOrder.create({data:{woNumber:key+'-LEGACY',title:key+' legacy PM',type:'preventive',status:'draft',assetId,plantId:asset.plantId}});
   const review=await apiCall(token,'GET','/api/pm-schedules/target-readiness');expect(review.status,JSON.stringify(review.data)).toBe(200);
   // Isolated UAT only: use a dedicated administrator with the seeded test hash.

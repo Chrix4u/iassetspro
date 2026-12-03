@@ -3,7 +3,7 @@ const m=vi.hoisted(()=>({doc:vi.fn(),grant:vi.fn(),scope:vi.fn(),asset:vi.fn(),l
 vi.mock('@/lib/db',()=>({db:{
   engineeringDocument:{findUnique:m.doc,update:m.docUpdate},userPlant:{findFirst:m.grant},asset:{findFirst:m.asset},
   pidTagLink:{findMany:m.links,update:m.update,create:m.create},
-  $transaction:async(fn:Function)=>fn({engineeringDocument:{findUnique:m.doc},asset:{findFirst:m.asset},pidTagLink:{findMany:m.links,update:m.update,create:m.create},$queryRaw:m.raw}),
+  $transaction:async(fn:(tx:unknown)=>Promise<unknown>)=>fn({engineeringDocument:{findUnique:m.doc},asset:{findFirst:m.asset},pidTagLink:{findMany:m.links,update:m.update,create:m.create},$queryRaw:m.raw}),
 }}));
 vi.mock('@/lib/auth',()=>({isAdmin:()=>false}));
 vi.mock('@/lib/plant-scope',()=>({getPlantScope:m.scope,canAccessPlantStrict:(scope:{accessiblePlantIds:string[]},id:string)=>scope.accessiblePlantIds.includes(id)}));

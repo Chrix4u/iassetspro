@@ -84,7 +84,7 @@ export async function DELETE(
     await requireDocument(await documentScope(request,session),session,id,true);
     const result = await EdmsService.deleteDocument(id);
 
-    return NextResponse.json({ success: true, ...result });
+    return NextResponse.json(result);
   } catch (error: unknown) {
     const denied=documentAccessFailure(error);if(denied)return denied;
     const message = error instanceof Error ? error.message : 'Failed to delete document';

@@ -341,7 +341,7 @@ export class PidLinkingService {
 
     // Get asset names for linked tags
     const assetIds = links.filter(l => l.assetId).map(l => l.assetId!);
-    const assets = assetIds.length > 0
+    const assets = document.plantId && assetIds.length > 0
       ? await db.asset.findMany({
           where: { id: { in: assetIds },plantId:document.plantId,isActive:true },
           select: { id: true, name: true, assetTag: true },
@@ -440,7 +440,7 @@ export class PidLinkingService {
 
     // Get affected assets
     const affectedAssets: AffectedAsset[] = [];
-    if (assetIds.length > 0) {
+    if (document.plantId && assetIds.length > 0) {
       const assets = await db.asset.findMany({
         where: { id: { in: assetIds },plantId:document.plantId,isActive:true },
         select: { id: true, name: true, assetTag: true },

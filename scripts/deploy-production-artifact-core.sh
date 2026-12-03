@@ -283,22 +283,12 @@ if ! health_check "${PUBLIC_URL}/api/health" /tmp/iassetspro-public-health.json 
 fi
 pm2 save
 
-echo "[8/10] Retain active + immediate rollback only"
-while IFS= read -r -d '' dir; do
-  real="$(readlink -f "$dir")"
-  [[ "$real" == "$NEW_RELEASE" || "$real" == "$OLD_RELEASE" ]] && continue
-  case "$real" in "$RELEASES_DIR"/iassetspro-*) rm -rf --one-file-system "$real" ;; esac
-done < <(find "$RELEASES_DIR" -mindepth 1 -maxdepth 1 -type d -name 'iassetspro-*' -print0)
-for release in "$NEW_RELEASE" "$OLD_RELEASE"; do
-  rm -rf "$release/.next/cache" "$release/playwright-report" "$release/test-results" "$release/coverage" 2>/dev/null || true
-done
-
-echo "[9/10] Verify release retention"
+echo "[8/10] Verify active and rollback identity before final health"
 ACTIVE="$(readlink -f "$APP_LINK")"
 [[ "$ACTIVE" == "$NEW_RELEASE" ]] || { echo "STOP: active symlink mismatch"; exit 1; }
-[[ "$(tr -d '\r\n' < "$ACTIVE/RELEASE_SHA")" == "$SHA" ]] || { echo "STOP: active SHA mismatch"; exit 1; }
-RELEASE_COUNT="$(find "$RELEASES_DIR" -mindepth 1 -maxdepth 1 -type d -name 'iassetspro-*' | wc -l)"
-[[ "$RELEASE_COUNT" -eq 2 ]] || { echo "STOP: expected 2 releases, found $RELEASE_COUNT"; exit 1; }
+[[ "$(tr -d '\\r\\n' < "$ACTIVE/RELEASE_SHA")" == "$SHA" ]] || { echo "STOP: active SHA mismatch"; exit 1; }
+test -d "$OLD_RELEASE"
+echo "[9/10] Defer superseded-release removal until final health and durable recovery checks"
 
 echo "[10/10] Final health and inbox cleanup"
 if ! health_check "http://127.0.0.1:${PROD_PORT}/api/health" /tmp/iassetspro-final-local.json 3 2; then
@@ -313,7 +303,16 @@ if ! health_check "${PUBLIC_URL}/api/health" /tmp/iassetspro-final-public.json 3
 fi
 pm2 status "$PM2_NAME"
 pm2 save
-rm -rf -- "$(dirname "$ARTIFACT")"
+# The root deploy lock is inherited. A retention exception must not roll back
+# a healthy release; the restricted audit records why older copies are held.
+if ! python3 "$NEW_RELEASE/scripts/vps-storage-maintenance.py" --apply --lock-fd 9 --cutover "$NEW_RELEASE" "$OLD_RELEASE"; then
+  echo "RETENTION HOLD: maintenance could not establish safe recovery; older releases preserved" >&2
+fi
+# Remove only the two exact successfully consumed inbox files, not its contents.
+if [[ "$(readlink -f "$ARTIFACT")" == "$INBOX_ROOT/$SHA/iassetspro-release-$SHA.tar.gz" && "$(readlink -f "$CHECKSUM")" == "$INBOX_ROOT/$SHA/iassetspro-release-$SHA.tar.gz.sha256" ]]; then
+  rm -- "$ARTIFACT" "$CHECKSUM"
+  rmdir -- "$INBOX_ROOT/$SHA" 2>/dev/null || true
+fi
 df -h /
 
 echo "============================================================"

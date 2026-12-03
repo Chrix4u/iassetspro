@@ -18,7 +18,7 @@ on:
 
 permissions:
   actions: read
-  contents: read
+  contents: write
   pull-requests: read
 
 concurrency:
@@ -125,6 +125,33 @@ jobs:
           (cd release-artifact && sha256sum -c "$(basename "$CHECKSUM")")
           EMBEDDED_SHA="$(tar -xOf "$ARTIFACT" ./RELEASE_SHA | tr -d '\r\n')"
           test "$EMBEDDED_SHA" = "$RELEASE_SHA"
+
+      - name: Publish and independently download durable tested runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="runtime-${RELEASE_SHA}"
+          file="iassetspro-release-${RELEASE_SHA}.tar.gz"
+          python3 scripts/verify_runtime_archive.py "release-artifact/$file" "release-artifact/$file.sha256" "$RELEASE_SHA"
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" "release-artifact/$file" "release-artifact/$file.sha256" \
+              --repo "$GITHUB_REPOSITORY" --target "$RELEASE_SHA" --draft \
+              --title "iAssetsPro runtime ${RELEASE_SHA}" \
+              --notes "Exact successful main CI run ${CI_RUN_ID}; application runtime only. Database and private engineering recovery are separate."
+          fi
+          # Never replace an existing release artifact. A mismatch blocks deploy.
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq '.object.sha')" = "$RELEASE_SHA"
+          mkdir -p durable-readback
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$file" --pattern "$file.sha256" --dir durable-readback
+          cmp "release-artifact/$file.sha256" "durable-readback/$file.sha256"
+          python3 scripts/verify_runtime_archive.py "durable-readback/$file" "durable-readback/$file.sha256" "$RELEASE_SHA"
+          if [ "$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')" = true ]; then
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false
+          fi
+          test "$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')" = false
+          echo "- Durable recovery: https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Validate deployment credentials
         env:

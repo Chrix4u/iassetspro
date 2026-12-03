@@ -37,7 +37,13 @@ test('Repair asset target and strict PM part target are separate',async()=>{
   expect(saved.data.data.componentId).toBe(part.id);
   const legacy=await db.workOrder.create({data:{woNumber:key+'-LEGACY',title:key+' legacy PM',type:'preventive',status:'draft',assetId,plantId:asset.plantId}});
   const review=await apiCall(token,'GET','/api/pm-schedules/target-readiness');expect(review.status,JSON.stringify(review.data)).toBe(200);
-  const admin=await getToken('admin');
+  // Isolated UAT only: use a dedicated administrator with the seeded test hash.
+  const seeded=await db.user.findUniqueOrThrow({where:{username:'uat_planner'},select:{passwordHash:true}});
+  const adminRole=await db.role.upsert({where:{slug:'admin'},update:{},create:{slug:'admin',name:'Administrator',isSystem:true}});
+  const reviewer=await db.user.create({data:{username:key+'-reviewer',email:key+'-reviewer@example.test',fullName:'CI PM Reviewer',passwordHash:seeded.passwordHash,status:'active',userRoles:{create:{roleId:adminRole.id}}}});
+  const login=await fetch(process.env.PLAYWRIGHT_BASE_URL+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:reviewer.username,password:'TestPass123!'})});
+  expect(login.status).toBe(200);
+  const admin=(await login.json()).data.token as string;
   const privileged=await apiCall(admin,'GET','/api/pm-schedules/target-readiness');
   expect(privileged.status,JSON.stringify(privileged.data)).toBe(200);
   const queue=privileged.data.data.workOrderReview;

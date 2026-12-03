@@ -10,7 +10,7 @@ vi.mock('@/services/ai/schedulingOptimizer.service',()=>({SchedulingOptimizerSer
 import {POST as chat} from '@/app/api/ai/copilot/route';
 import {POST as optimize} from '@/app/api/ai/schedule/optimize/route';
 const req=(path:string,body:unknown)=>new NextRequest('http://localhost'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-beforeEach(()=>{vi.resetAllMocks();m.session.mockReturnValue({userId:'actor'});m.scope.mockResolvedValue({plantId:'a'});m.asset.mockResolvedValue({id:'asset',plantId:'a'});m.wo.mockResolvedValue({id:'wo',assetId:'asset',plantId:'a'});m.chat.mockResolvedValue({reply:'fixture'});m.view.mockReturnValue(true);});
+beforeEach(()=>{vi.resetAllMocks();m.session.mockReturnValue({userId:'actor'});m.scope.mockResolvedValue({plantId:'a'});m.asset.mockResolvedValue({id:'asset',plantId:'a'});m.wo.mockResolvedValue({id:'wo',assetId:'asset',plantId:'a'});m.chat.mockResolvedValue({reply:'fixture'});m.view.mockReturnValue(true);m.override.mockReturnValue(false);m.optimize.mockResolvedValue({summary:{}});});
 describe('AI maintenance scope',()=>{
   it('denies foreign assets and inaccessible work orders',async()=>{
     m.asset.mockResolvedValue({id:'asset',plantId:'b'});

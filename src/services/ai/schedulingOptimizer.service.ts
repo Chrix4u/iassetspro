@@ -237,12 +237,13 @@ export class SchedulingOptimizerService {
           );
 
           const prediction = await PredictiveEngine.predictFailure(health.assetId).catch(() => null);
+          if(!prediction||!Number.isFinite(prediction.probability))continue;
 
           predictiveActions.push({
             assetId: health.assetId,
             assetName: assetMap.get(health.assetId)?.name || 'Unknown',
             healthScore: health.score,
-            failureProbability: prediction?.probability ?? 0,
+            failureProbability: prediction.probability,
             suggestedScheduleDate: suggestedDate.toISOString().split('T')[0],
             suggestedPriority: health.score < 30 ? 10 : health.score < 40 ? 8 : 6,
             reasoning: `Health score ${health.score}/100 (${health.level}) — ${prediction?.predictedFailureMode || 'degradation detected'}`,

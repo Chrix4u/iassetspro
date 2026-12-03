@@ -408,3 +408,22 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [ ] #809 recovery boundary: first CI caught a multipart fixture environment failure, corrected using native Node web APIs. Candidate validation pending. No actual recovery executed, operator backups unchanged.
 - [x] Correct BOM relation projections, historian JSON persistence and unconfirmed/confirmed result typing, avoid caching nonexistent downsampling checkpoints. Prevent new retention templates from creating overlapping broad deletion rules: single inactive draft with longest aggregate horizon. Reject obsolete generated tier policies and invalid durations before deletion. Add synthetic regressions. No production cleanup executed.
 - [ ] Candidate CI and deployment, remaining TypeScript and supporting-module functional verification, owner-approved retention migration, physical and financial acceptance, independent recovery evidence, and unique-workspace reconciliation remain open.
+
+### Permanent storage retention — 2026-12-03
+- [x] Audit project roots and deployment policy; identify absent durable releases and unexpected obsolete SQLite in historical CI runtime. Do not publish those historical artifacts or retire local recovery copies without verified safe replacements. Combined #809–810 main CI 47167150246 and deployment 47169616007 passed.
+- [x] Add VPS_STORAGE_POLICY.md, GitHub permanent artifact publication/readback, packaging privacy gate, root-only lock-coordinated retention with known-good marker and archive/content/reference verification. Add synthetic policy tests; preserve existing monitor/timer and protected records.
+- [ ] Validate candidate exact-head CI, merge and install matching root deployer, verify permanent GitHub release and runtime retention. Complete legacy artifact review and safe historical workspace consolidation with operator evidence. Resume #811 and #812 validation after storage controls are established. No blanket cleanup or backup expiration.
+
+
+### VPS storage cleanup and permanent release retention — 2026-12-03
+
+- [x] Scope the audit to iAssetsPro resources; inspect production/staging references, PM2, process/file references, mounts, systemd/cron, Nginx/Webuzo configuration, Git worktrees, timers, backups and storage monitoring before classifying cleanup candidates.
+- [x] Remove only verified ignored/regenerable dependency caches while both deployment locks were held. Preserve dirty worktrees, unpushed commits, ignored evidence/configuration, private CAD, uploads, database backups and unknown directories.
+- [x] Add root-only, default-dry-run release maintenance with exact release SHA/path checks, process and service dependency guards, permanent GitHub asset download/checksum/runtime comparison, two-release known-good retention, restricted audit records, rotated-log compression and verified expired-inbox cleanup.
+- [x] Add publish-only recovery workflow so historical successful main CI artifacts can be made permanent without rebuilding or deploying old code.
+- [ ] Pass exact-head CI, merge the retention implementation and verify combined main CI.
+- [ ] Backfill current and previous production runtime artifacts from CI runs 47167150246 and 47164088431; verify immutable tags, non-draft releases, GitHub asset digests and independent read-back.
+- [ ] Restore the production deploy setting only after release backfill and exact-head gates; deploy the retention-enabled artifact through GitHub CI.
+- [ ] Verify the known-good marker, two retained production releases, restricted cleanup report, local/public health, PostgreSQL/Redis, PM2 workers, timers, authentication and private media.
+- [ ] Complete an independent off-host PostgreSQL plus private-CAD restore drill. A readable local dump and private backup timer are not proof of independent disaster recovery.
+- [ ] Review remaining divergent/dirty worktrees and old temporary development directories individually; no force-removal or broad recursive deletion.

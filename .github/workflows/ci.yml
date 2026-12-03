@@ -54,6 +54,11 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Validate storage maintenance contracts
+        run: |
+          bash -n scripts/deploy-production-artifact.sh
+          bash -n scripts/deploy-production-artifact-core.sh
+          python3 -m unittest discover -s scripts -p 'test_vps_storage_policy.py'
       - name: Run ESLint
         run: bun run lint
 
@@ -208,7 +213,7 @@ jobs:
         run: |
           set -euo pipefail
           test -f .next/standalone/server.js
-          tar -C .next/standalone -czf build-output.tar.gz .
+          tar --exclude='./db' -C .next/standalone -czf build-output.tar.gz .
           test -s build-output.tar.gz
           tar -tzf build-output.tar.gz ./server.js >/dev/null
 
@@ -228,12 +233,16 @@ jobs:
           mkdir -p .release-bundle/prisma .release-bundle/scripts .release-bundle/src/lib .release-tools
 
           cp -a .next/standalone/. .release-bundle/
+          # Obsolete source-bundled SQLite is not part of PostgreSQL runtime.
+          # Do not publish any database file in the public runtime artifact.
+          if [ -d .release-bundle/db ]; then rm -rf -- .release-bundle/db; fi
           cp -a prisma/migrations .release-bundle/prisma/
           cp prisma/schema.prisma .release-bundle/prisma/schema.prisma
           cp prisma/seed-constants.ts prisma/seed-reference-data.ts prisma/seed-permissions-only.ts prisma/seed-trades.ts .release-bundle/prisma/
           cp prisma.config.ts package.json bun.lock .release-bundle/
           cp scripts/seed-transitions.ts scripts/bootstrap-postgresql-staging.sh scripts/production-redis-preflight.mjs scripts/iassetspro-pm-cron.sh scripts/install-iassetspro-pm-cron.sh .release-bundle/scripts/
           cp src/lib/create-postgres-adapter.ts .release-bundle/src/lib/create-postgres-adapter.ts
+          cp scripts/verify_runtime_archive.py scripts/vps-storage-maintenance.py .release-bundle/scripts/
           chmod 755 .release-bundle/scripts/bootstrap-postgresql-staging.sh .release-bundle/scripts/iassetspro-pm-cron.sh .release-bundle/scripts/install-iassetspro-pm-cron.sh
           printf '%s\n' "${GITHUB_SHA}" > .release-bundle/RELEASE_SHA
 
@@ -264,6 +273,7 @@ jobs:
           ARTIFACT="iassetspro-release-${GITHUB_SHA}.tar.gz"
           tar --dereference --hard-dereference -C .release-bundle -czf "$ARTIFACT" .
           sha256sum "$ARTIFACT" > "${ARTIFACT}.sha256"
+          python3 scripts/verify_runtime_archive.py "$ARTIFACT" "${ARTIFACT}.sha256" "$GITHUB_SHA"
           test "$(tar -xOf "$ARTIFACT" ./RELEASE_SHA | tr -d '\r\n')" = "$GITHUB_SHA"
           tar -tvzf "$ARTIFACT" | awk '
             substr($1,1,1) == "l" || substr($1,1,1) == "h" {

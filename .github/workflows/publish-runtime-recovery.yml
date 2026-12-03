@@ -59,7 +59,7 @@ jobs:
       - name: Checkout exact tested commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ inputs.release_sha }}
+          ref: main # Use the current reviewed verifier, not historical release source
           persist-credentials: false
 
       - name: Download exact production-release CI artifact

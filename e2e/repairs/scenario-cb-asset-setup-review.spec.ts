@@ -1,0 +1,20 @@
+import { test,expect } from '@playwright/test';
+import { getToken,apiCall } from './helpers/api';
+test('Asset setup review is scoped, read-only and validates pagination',async({request})=>{
+ const isolated=process.env.CI==='true'&&process.env.DATABASE_URL?.includes('/repairs_uat?schema=public')&&process.env.PLAYWRIGHT_BASE_URL==='http://127.0.0.1:3000';
+ if(process.env.CI==='true'&&!isolated)throw Error('Requires isolated Repairs UAT database');
+ test.skip(!isolated,'Use isolated UAT environment only');
+ expect((await request.get('/api/assets/setup-review')).status()).toBe(401);
+ const planner=await getToken('planner');
+ const result=await apiCall(planner,'GET','/api/assets/setup-review?filter=all');
+ expect(result.status,JSON.stringify(result.data)).toBe(200);
+ expect(result.data.data.physicalAcceptanceCertified).toBe(false);
+ expect(result.data.data.rows.length).toBeLessThanOrEqual(25);
+ expect(result.data.data.summary.total).toBe(result.data.data.total);
+ expect((await apiCall(planner,'GET','/api/assets/setup-review?page=0')).status).toBe(400);
+ expect((await apiCall(planner,'GET','/api/assets/setup-review?filter=invalid')).status).toBe(400);
+ const subset=await apiCall(planner,'GET','/api/assets/setup-review?filter=identity');
+ expect(subset.status).toBe(200);
+ expect(subset.data.data.total).toBe(result.data.data.summary.total-result.data.data.summary.identityRecorded);
+ expect(subset.data.data.rows.every((r:{identityRecorded:boolean})=>!r.identityRecorded)).toBe(true);
+});

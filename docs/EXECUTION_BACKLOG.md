@@ -364,3 +364,8 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [x] #800 candidate 82195181 passed all 11 CI gates; merged 4551e14c, identical tree. Main CI 47003657110 pending. Reconciled historical PR file hashes without closing non-identical drafts.
 - [x] Align machine commissioning PM check with the deployed strict part-target policy; reject missing, wrong-asset, non-part, uncommissioned/decommissioned and mismatched schedule targets from ready counts. Report held active task/schedule records and unsupported recurrence separately. Add route and evaluator regressions. No production mutation or physical certification.
 - [ ] Complete candidate CI and release verification, witnessed engineering and inventory evidence.
+
+### Plant-scoped asset setup review — 2026-12-03
+- [x] Commissioning PM correction #801 passed all 11 gates and merged at 78817e8c; final main CI 47007179498 running.
+- [x] Add paginated configuration-gap review to asset register, with recorded nameplate, operational part and optional private model filters; scope all counts and rows by authorized plants, no physical certification or data mutation. Isolated acceptance added; CI pending.
+- [ ] Witness actual asset data and verify release. Do not publish production asset records in public GitHub.

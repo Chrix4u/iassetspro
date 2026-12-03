@@ -55,7 +55,8 @@ test('Repair asset target and strict PM part target are separate',async()=>{
 
   // Prove the same target/cadence review includes malformed historical headers
   // and linked tasks, without exposing a foreign target or changing normal data.
-  const task=await db.pmTask.findFirstOrThrow({where:{plantId:asset.plantId!,description:'Inspect CI part'}});
+  const highest=(await db.pmTask.aggregate({where:{plantId:asset.plantId!},_max:{taskNumber:true}}))._max.taskNumber??0;
+  const task=await db.pmTask.create({data:{plantId:asset.plantId!,taskNumber:highest+1,description:key+' review test',taskType:'inspect',createdById:asset.createdById}});
   const linked=await db.pmScheduleTask.create({data:{
     scheduleId,assetId,componentId:part.id,pmTaskId:task.id,
     maintenanceMode:'cbm',pmType:'cbm',basis:null,equipmentState:'running',

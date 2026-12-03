@@ -1,5 +1,7 @@
 import { test,expect } from '@playwright/test';
-import { getToken,apiCall } from './helpers/api';
+import { getToken,apiCall,lookupPlantId } from './helpers/api';
+import { PrismaClient } from '@prisma/client';
+import { createAdapter } from '../../src/lib/create-postgres-adapter';
 test('Asset setup review is scoped, read-only and validates pagination',async({request})=>{
  const isolated=process.env.CI==='true'&&process.env.DATABASE_URL?.includes('/repairs_uat?schema=public')&&process.env.PLAYWRIGHT_BASE_URL==='http://127.0.0.1:3000';
  if(process.env.CI==='true'&&!isolated)throw Error('Requires isolated Repairs UAT database');
@@ -17,4 +19,22 @@ test('Asset setup review is scoped, read-only and validates pagination',async({r
  expect(subset.status).toBe(200);
  expect(subset.data.data.total).toBe(result.data.data.summary.total-result.data.data.summary.identityRecorded);
  expect(subset.data.data.rows.every((r:{identityRecorded:boolean})=>!r.identityRecorded)).toBe(true);
+ const plantA=await lookupPlantId(planner,'PLANT-A'),plantB=await lookupPlantId(planner,'PLANT-B');
+ const scopedToken=await getToken('planner_plant_a');
+ const scopedHeaders={Authorization:'Bearer '+scopedToken,'X-Plant-ID':plantA};
+ const scoped=await request.get('/api/assets/setup-review?filter=all',{headers:scopedHeaders});
+ expect(scoped.status(),await scoped.text()).toBe(200);
+ const view=(await scoped.json()).data;
+ const db=new PrismaClient({adapter:createAdapter(process.env.DATABASE_URL!)});
+ try{
+  expect(view.summary.total).toBe(await db.asset.count({where:{isActive:true,plantId:plantA}}));
+  const expected=await db.asset.findMany({where:{isActive:true,plantId:plantA},orderBy:[{assetTag:'asc'},{id:'asc'}],select:{id:true},take:25});
+  expect(view.rows.map((r:{id:string})=>r.id)).toEqual(expected.map(r=>r.id));
+ }finally{await db.$disconnect();}
+ const denied=await request.get('/api/assets/setup-review?filter=all',{headers:{...scopedHeaders,'X-Plant-ID':plantB}});
+ expect(denied.status()).toBe(403);
+ const implicit=await apiCall(scopedToken,'GET','/api/assets/setup-review?filter=all');
+ expect(implicit.status).toBe(200);
+ expect(implicit.data.data.summary.total).toBe(view.summary.total);
+ expect(implicit.data.data.rows.map((r:{id:string})=>r.id)).toEqual(view.rows.map((r:{id:string})=>r.id));
 });

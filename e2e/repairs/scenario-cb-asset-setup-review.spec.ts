@@ -19,6 +19,10 @@ test('Asset setup review is scoped, read-only and validates pagination',async({r
  expect(subset.status).toBe(200);
  expect(subset.data.data.total).toBe(result.data.data.summary.total-result.data.data.summary.identityRecorded);
  expect(subset.data.data.rows.every((r:{identityRecorded:boolean})=>!r.identityRecorded)).toBe(true);
+ const location=await apiCall(planner,'GET','/api/assets/setup-review?filter=location');
+ expect(location.status).toBe(200);
+ expect(location.data.data.total).toBe(result.data.data.summary.total-result.data.data.summary.hasPrimaryLocation);
+ expect(location.data.data.rows.every((r:{hasPrimaryLocation:boolean})=>!r.hasPrimaryLocation)).toBe(true);
  const plantA=await lookupPlantId(planner,'PLANT-A'),plantB=await lookupPlantId(planner,'PLANT-B');
  const scopedToken=await getToken('planner_plant_a');
  const scopedHeaders={Authorization:'Bearer '+scopedToken,'X-Plant-ID':plantA};
@@ -28,6 +32,8 @@ test('Asset setup review is scoped, read-only and validates pagination',async({r
  const db=new PrismaClient({adapter:createAdapter(process.env.DATABASE_URL!)});
  try{
   expect(view.summary.total).toBe(await db.asset.count({where:{isActive:true,plantId:plantA}}));
+  const [actualLocationCount]=await db.$queryRaw<{count:number}[]>`SELECT count(*)::int count FROM assets a WHERE a."isActive" AND a."plantId"=${plantA} AND EXISTS(SELECT 1 FROM asset_functional_location_assignments x JOIN functional_locations l ON l.id=x."functionalLocationId" JOIN hierarchy_systems s ON s.id=l."hierarchySystemId" JOIN hierarchy_levels h ON h.id=l."hierarchyLevelId" WHERE x."assetId"=a.id AND x."endedAt" IS NULL AND l."plantId"=a."plantId" AND l.status='active' AND s."isPrimary" AND s."isActive" AND h."isActive" AND h."allowAssetAssignment" AND x."hierarchySystemId"=s.id AND h."hierarchySystemId"=s.id)`;
+  expect(view.summary.hasPrimaryLocation).toBe(actualLocationCount.count);
   const expected=await db.asset.findMany({where:{isActive:true,plantId:plantA},orderBy:[{assetTag:'asc'},{id:'asc'}],select:{id:true},take:25});
   expect(view.rows.map((r:{id:string})=>r.id)).toEqual(expected.map(r=>r.id));
  }finally{await db.$disconnect();}

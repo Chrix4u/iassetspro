@@ -47,14 +47,19 @@ export async function GET(request:NextRequest,{params}:{params:Promise<{id:strin
       locationAssignments,registeredComponents,uncommissionedComponents,
       meters,photos,models,pm,legacySchedules,scheduledShifts,shiftsWithLeader,approvedProductionShifts,componentPoints,
     ]=await Promise.all([
-      db.assetFunctionalLocationAssignment.count({where:{
+      db.assetFunctionalLocationAssignment.findMany({where:{
         assetId:id,endedAt:null,
         functionalLocation:{
           status:'active',plantId:asset.plantId,
           hierarchySystem:{isActive:true,isPrimary:true},
           hierarchyLevel:{isActive:true,allowAssetAssignment:true},
         },
-      }}),
+      },select:{hierarchySystemId:true,functionalLocation:{select:{
+        hierarchySystemId:true,hierarchyLevel:{select:{hierarchySystemId:true}},
+      }}}}).then(rows=>rows.filter(row=>
+        row.hierarchySystemId===row.functionalLocation.hierarchySystemId &&
+        row.functionalLocation.hierarchyLevel.hierarchySystemId===row.functionalLocation.hierarchySystemId
+      ).length),
       db.componentRegistry.count({where:{assetId:id}}),
       db.componentRegistry.count({where:{assetId:id,lifecycleStatus:'uncommissioned'}}),
       db.assetMeter.findMany({where:{assetId:id,isActive:true},

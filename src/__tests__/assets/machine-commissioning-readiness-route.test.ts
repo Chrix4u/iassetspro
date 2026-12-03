@@ -21,7 +21,7 @@ vi.mock('@/lib/smart-anatomy/private-cad-storage',()=>({
 }));
 vi.mock('@/lib/db',()=>({db:{
   asset:{findUnique:mocks.asset},
-  assetFunctionalLocationAssignment:{count:mocks.location},
+  assetFunctionalLocationAssignment:{findMany:mocks.location},
   componentRegistry:{count:mocks.component},
   assetMeter:{findMany:mocks.meters},
   componentVisual:{findMany:mocks.photos},
@@ -58,7 +58,7 @@ beforeEach(()=>{
       unit:'rpm',min:500,max:1500,reference:'OEM document',
     }]}),
   });
-  mocks.location.mockResolvedValue(1);
+  mocks.location.mockResolvedValue([{hierarchySystemId:'primary',functionalLocation:{hierarchySystemId:'primary',hierarchyLevel:{hierarchySystemId:'primary'}}}]);
   mocks.component.mockResolvedValueOnce(2).mockResolvedValueOnce(0);
   mocks.meters.mockResolvedValue([{
     meterType:'production',unit:'tonne',lastReadingAt:null,
@@ -205,7 +205,17 @@ describe('plant-scoped live machine commissioning readiness API',()=>{
     expect(row.detail).toContain('0/1 output meters and 0/1 runtime meters');
   });
   it('does not mark location configured without a current primary assignment',async()=>{
-    mocks.location.mockResolvedValueOnce(0);
+    mocks.location.mockResolvedValueOnce([]);
+    const response=await GET(request(),params);
+    expect(response.status).toBe(200);
+    const body=await response.json();
+    expect(body.data.checks.find((c:{key:string})=>c.key==='location').state).toBe('missing');
+  });
+  it('rejects mismatched assignment and level hierarchy systems',async()=>{
+    mocks.location.mockResolvedValueOnce([
+      {hierarchySystemId:'foreign',functionalLocation:{hierarchySystemId:'primary',hierarchyLevel:{hierarchySystemId:'primary'}}},
+      {hierarchySystemId:'primary',functionalLocation:{hierarchySystemId:'primary',hierarchyLevel:{hierarchySystemId:'foreign'}}},
+    ]);
     const response=await GET(request(),params);
     expect(response.status).toBe(200);
     const body=await response.json();
@@ -220,7 +230,9 @@ describe('plant-scoped live machine commissioning readiness API',()=>{
         hierarchySystem:{isActive:true,isPrimary:true},
         hierarchyLevel:{isActive:true,allowAssetAssignment:true},
       },
-    }});
+    },select:{hierarchySystemId:true,functionalLocation:{select:{
+      hierarchySystemId:true,hierarchyLevel:{select:{hierarchySystemId:true}},
+    }}}});
     expect(mocks.component).toHaveBeenCalledWith({where:{assetId:machine,lifecycleStatus:'uncommissioned'}});
     expect(mocks.photos).toHaveBeenCalledWith(expect.objectContaining({
       where:{assetId:machine,visualType:'photo',isActive:true},

@@ -23,7 +23,7 @@ beforeEach(()=>{
 describe('supporting industrial services use recorded evidence',()=>{
   it('returns recorded latest telemetry including a legitimate zero and stable bounded query',async()=>{
     const date=new Date('2026-01-01T00:00:00Z');
-    m.raw.mockResolvedValue([{sourceId:'source-a',latestTimestamp:date,latestValue:0,count:12n}]);
+    m.raw.mockResolvedValue([{sourceId:'source-a',latestTimestamp:date,latestValue:0,count:BigInt(12)}]);
     expect(await TimeSeriesService.listSources(10000)).toEqual([{sourceId:'source-a',latestTimestamp:date.toISOString(),latestValue:0,count:12}]);
     expect(m.raw).toHaveBeenCalledTimes(1);
     const [strings,limit]=m.raw.mock.calls[0];

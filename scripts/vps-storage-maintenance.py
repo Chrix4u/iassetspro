@@ -86,15 +86,22 @@ def dependency_reference(path):
     for p in entries:
         e=p.get("pm2_env",{})
         if any(isinstance(e.get(k),str) and (e[k]==target or e[k].startswith(target+"/")) for k in ("pm_cwd","pm_exec_path")):return True
-    for root in [P("/home/lightworld/webapps"),P("/etc/systemd/system"),P("/etc/cron.d"),P("/var/spool/cron"),P("/etc/nginx"),P("/usr/local/apps/nginx/etc"),P("/usr/local/webuzo/conf")]:
+    # Do not recursively traverse other applications or their dependencies.
+    for f in P("/home/lightworld/webapps").iterdir():
+        if f.is_symlink():
+            resolved=str(f.resolve())
+            if resolved==target or resolved.startswith(target+"/"):return True
+    for root in [P("/etc/systemd/system"),P("/etc/cron.d"),P("/var/spool/cron"),P("/etc/nginx"),P("/usr/local/apps/nginx/etc"),P("/usr/local/webuzo/conf")]:
         if not root.exists():continue
-        for f in root.rglob("*"):
-            if f.is_symlink():
-                resolved=str(f.resolve())
-                if resolved==target or resolved.startswith(target+"/"):return True
-                continue
-            if root.name=="webapps":continue
-            if f.is_file() and f.stat().st_size<=1024**2 and target.encode() in f.read_bytes():return True
+        for base,dirs,files in os.walk(root,followlinks=False):
+            if len(P(base).relative_to(root).parts)>=4:dirs[:]=[]
+            dirs[:]=[d for d in dirs if d not in ("node_modules",".git","vendor","cache","logs")]
+            for name in files:
+                f=P(base)/name
+                if f.is_symlink():
+                    resolved=str(f.resolve())
+                    if resolved==target or resolved.startswith(target+"/"):return True
+                elif f.is_file() and f.stat().st_size<=1024**2 and target.encode() in f.read_bytes():return True
     return False
 
 def get_json(url):
@@ -215,6 +222,16 @@ def main():
         sha_for(current);sha_for(previous)
         if current!=ACTIVE.resolve() or current==previous:raise SystemExit("known-good state is stale")
     report={"time":datetime.datetime.now(datetime.timezone.utc).isoformat(),"apply":args.apply,"free_before":free(),"retained":[str(current),str(previous)],"removed":[],"held":[]}
+    if args.lock_fd is not None:
+        # Deployment already owns its own lock. Acquire the shared lock
+        # nonblocking, avoiding lock-order deadlock with central maintenance.
+        try:held.append(lock(HEAVY))
+        except BlockingIOError:
+            report["held"].append({"reason":"Shared maintenance/deployment lock occupied"})
+            report["free_after"]=free()
+            write_json(OPS/"last-apply.json",report)
+            print(json.dumps(report,indent=2))
+            return
     for path in sorted(ROOT.glob("iassetspro-*")):
         if path in (current,previous):continue
         try:

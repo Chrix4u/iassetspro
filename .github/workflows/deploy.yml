@@ -135,9 +135,15 @@ jobs:
           tag="runtime-${RELEASE_SHA}"
           file="iassetspro-release-${RELEASE_SHA}.tar.gz"
           python3 scripts/verify_runtime_archive.py "release-artifact/$file" "release-artifact/$file.sha256" "$RELEASE_SHA"
+          # Draft release creation does not necessarily create the ref. Create
+          # the exact immutable tag first; never move an existing tag.
+          if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$tag" -f "sha=$RELEASE_SHA" >/dev/null
+          fi
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq '.object.sha')" = "$RELEASE_SHA"
           if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$tag" "release-artifact/$file" "release-artifact/$file.sha256" \
-              --repo "$GITHUB_REPOSITORY" --target "$RELEASE_SHA" --draft \
+              --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
               --title "iAssetsPro runtime ${RELEASE_SHA}" \
               --notes "Exact successful main CI run ${CI_RUN_ID}; application runtime only. Database and private engineering recovery are separate."
           fi

@@ -35,6 +35,16 @@ test('Repair asset target and strict PM part target are separate',async()=>{
   expect((await apiCall(token,'POST','/api/pm-schedules',{...schedule,componentId:assembly.id})).status).toBe(400);
   const saved=await apiCall(token,'POST','/api/pm-schedules',{...schedule,componentId:part.id});expect(saved.status,JSON.stringify(saved.data)).toBe(201);
   expect(saved.data.data.componentId).toBe(part.id);
+  const legacy=await db.workOrder.create({data:{woNumber:key+'-LEGACY',title:key+' legacy PM',type:'preventive',status:'draft',assetId,plantId:asset.plantId}});
   const review=await apiCall(token,'GET','/api/pm-schedules/target-readiness');expect(review.status,JSON.stringify(review.data)).toBe(200);
+  const admin=await getToken('admin');
+  const privileged=await apiCall(admin,'GET','/api/pm-schedules/target-readiness');
+  expect(privileged.status,JSON.stringify(privileged.data)).toBe(200);
+  const queue=privileged.data.data.workOrderReview;
+  expect(queue.total).toBeGreaterThan(0);
+  expect(queue.startBlocked).toBeGreaterThan(0);
+  expect(queue.rows).toEqual(expect.arrayContaining([expect.objectContaining({id:legacy.id,startBlocked:true})]));
+  expect(queue.rows).not.toEqual(expect.arrayContaining([expect.objectContaining({id:pm.data.data.id})]));
+  expect((await apiCall(admin,'GET','/api/pm-schedules/target-readiness?workOrderPage=0')).status).toBe(400);
  }finally{await db.$disconnect();}
 });

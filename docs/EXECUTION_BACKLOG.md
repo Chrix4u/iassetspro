@@ -354,3 +354,8 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [ ] Verify corrected exact-head CI, integrated Repairs/PM UAT and deployment; review historical nonconforming targets without automatic retargeting.
 
 - [x] #798 exact candidate a79983b5 passed all 11 reported checks and merged 6a2bfe43; main CI 46993511889 running. #799 passed 9/11 checks including Repairs UAT, TypeScript and unit tests; browser work-order title assertion captured the new asset subtitle. Corrected test to assert exact actual title and navigation, retaining strict assertions (558402e3). Combined candidate must pass all gates before merge.
+
+### Legacy work-order exception review — 2026-12-03
+- [x] #799 exact-head and combined main CI passed all 11 gates; deployment 46998706579 succeeded. Active release 275a83f4 healthy; both protected endpoints reject anonymous access. Repairs UAT 63 scenarios passed. Two production releases retained.
+- [x] Add read-only, paginated open PM work-order exceptions with plant and explicit work-order view-all/management scope, missing/multiple/invalid target reasons, start-block versus already-started execution distinction, and direct work-order navigation. Preserve all historical records; no auto-cancellation or reassignment. Isolated acceptance added; CI pending.
+- [ ] Obtain engineer-confirmed mappings and carry out authorized replacement/retirement and physical inventory/OEM acceptance. Unequal-cost finance policy remains an external decision. Do not infer physical evidence.

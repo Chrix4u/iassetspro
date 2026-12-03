@@ -38,10 +38,17 @@ def free():
 def sha_for(path):
     if path.parent != ROOT or path.is_symlink() or path.resolve()!=path or not path.is_dir():
         raise ValueError("not a canonical release path")
+    root_owner=ROOT.stat().st_uid
+    release_stat=path.stat()
+    if release_stat.st_uid!=root_owner or release_stat.st_mode&0o022:
+        raise ValueError("release directory ownership or permissions are unsafe")
     m=PATTERN.fullmatch(path.name)
     f=path/"RELEASE_SHA"
     if not m or f.is_symlink() or not f.is_file():
         raise ValueError("unrecognized release")
+    identity_stat=f.stat()
+    if identity_stat.st_uid!=root_owner or identity_stat.st_nlink!=1 or identity_stat.st_size>128 or identity_stat.st_mode&0o022:
+        raise ValueError("release identity file ownership or permissions are unsafe")
     sha=f.read_text().strip()
     if not re.fullmatch(r"[0-9a-f]{40}",sha) or not sha.startswith(m[1]):
         raise ValueError("release identity mismatch")
@@ -68,7 +75,7 @@ def process_reference(path):
                     target=os.readlink(proc/name)
                     if target==prefix or target.startswith(prefix+"/") or target==prefix+" (deleted)":return True
                 except (FileNotFoundError,ProcessLookupError):pass
-            for name in ("cmdline","maps"):
+            for name in ("cmdline","maps","environ"):
                 try:
                     if prefix.encode() in (proc/name).read_bytes():return True
                 except (FileNotFoundError,ProcessLookupError):pass
@@ -91,11 +98,17 @@ def dependency_reference(path):
         if f.is_symlink():
             resolved=str(f.resolve())
             if resolved==target or resolved.startswith(target+"/"):return True
-    for root in [P("/etc/systemd/system"),P("/etc/cron.d"),P("/var/spool/cron"),P("/etc/nginx"),P("/usr/local/apps/nginx/etc"),P("/usr/local/webuzo/conf")]:
+    for root in [P("/etc/systemd/system"),P("/usr/lib/systemd/system"),P("/lib/systemd/system"),P("/etc/systemd/user"),P("/root/.config/systemd/user"),P("/home/lightworld/.config/systemd/user"),P("/etc/cron.d"),P("/var/spool/cron"),P("/etc/nginx"),P("/usr/local/apps/nginx/etc"),P("/usr/local/webuzo/conf")]:
         if not root.exists():continue
         for base,dirs,files in os.walk(root,followlinks=False):
             if len(P(base).relative_to(root).parts)>=4:dirs[:]=[]
             dirs[:]=[d for d in dirs if d not in ("node_modules",".git","vendor","cache","logs")]
+            for name in list(dirs):
+                f=P(base)/name
+                if f.is_symlink():
+                    resolved=str(f.resolve())
+                    if resolved==target or resolved.startswith(target+"/"):return True
+                    dirs.remove(name)
             for name in files:
                 f=P(base)/name
                 if f.is_symlink():
@@ -144,18 +157,28 @@ def same_runtime(path,archive,current,previous):
     # disappear. Only the deployed shared generated-assets link and replicated
     # private runtime configuration differ from the GitHub package.
     actual={}
+    owner=path.stat().st_uid
     for base,dirs,files in os.walk(path,followlinks=False):
         for n in dirs+files:
             f=P(base)/n
             rel=str(f.relative_to(path))
             if f.is_symlink():
+                if f.lstat().st_uid!=owner:raise ValueError("runtime link ownership mismatch")
                 if rel=="public/generated-assets" and f.resolve()==SHARED:continue
                 raise ValueError("unexpected runtime link")
-            if f.is_file():actual[rel]=f
-            elif not f.is_dir():raise ValueError("special runtime file")
+            if f.is_file():
+                st=f.stat()
+                if st.st_uid!=owner or st.st_nlink!=1 or st.st_mode&0o022:
+                    raise ValueError("runtime file ownership or permissions are unsafe")
+                actual[rel]=f
+            elif f.is_dir():
+                st=f.stat()
+                if st.st_uid!=owner or st.st_mode&0o022:
+                    raise ValueError("runtime directory ownership or permissions are unsafe")
+            else:raise ValueError("special runtime file")
     env=actual.pop(".env",None)
-    if env is None or not any((x/".env").is_file() and not(x/".env").is_symlink() and digest(x/".env")==digest(env) for x in (current,previous)):
-        raise ValueError("unique or missing runtime configuration")
+    if env is None or env.stat().st_uid!=owner or env.stat().st_nlink!=1 or env.stat().st_mode&0o022 or not any((x/".env").is_file() and not(x/".env").is_symlink() and digest(x/".env")==digest(env) for x in (current,previous)):
+        raise ValueError("unique, unsafe or missing runtime configuration")
     with tarfile.open(archive,"r:gz") as t:
         for m in t:
             n=allowed_member(m)
@@ -190,9 +213,48 @@ def record_config(env,sha):
         os.chmod(dst,0o600)
     if digest(dst)!=digest(env):raise ValueError("private config copy verification failed")
 
+
+def cleanup_inbox(report,args):
+    if not INBOX.exists():return
+    if INBOX.is_symlink() or INBOX.resolve()!=INBOX or not INBOX.is_dir():
+        report["held"].append({"path":str(INBOX),"reason":"UnsafeInboxRoot"})
+        return
+    owner=INBOX.stat().st_uid
+    for folder in sorted(INBOX.iterdir()):
+        if not re.fullmatch(r"[0-9a-f]{40}",folder.name):continue
+        try:
+            if folder.is_symlink() or not folder.is_dir() or folder.stat().st_uid!=owner or folder.stat().st_mode&0o022:
+                raise ValueError("unsafe inbox directory")
+            if time.time()-folder.stat().st_mtime<7*86400:continue
+            if dependency_reference(folder):raise ValueError("active inbox dependency")
+            sha=folder.name
+            name=f"iassetspro-release-{sha}.tar.gz"
+            artifact=folder/name
+            manifest=folder/(name+".sha256")
+            if {x.name for x in folder.iterdir()}!={name,name+".sha256"}:
+                raise ValueError("unexpected inbox contents")
+            for f in (artifact,manifest):
+                st=f.lstat()
+                if f.is_symlink() or not f.is_file() or st.st_uid!=owner or st.st_nlink!=1 or st.st_mode&0o022:
+                    raise ValueError("unsafe inbox artifact")
+            with tempfile.TemporaryDirectory(prefix="inbox-check-",dir=OPS) as tmp:
+                durable=recovery_package(sha,P(tmp))
+                if digest(artifact)!=digest(durable) or manifest.read_bytes()!=(P(tmp)/(name+".sha256")).read_bytes():
+                    raise ValueError("inbox artifact differs from permanent recovery")
+            amount=artifact.stat().st_size+manifest.stat().st_size
+            if args.apply:
+                artifact.unlink()
+                manifest.unlink()
+                folder.rmdir()
+            report["removed"].append({"path":str(folder),"bytes":amount,"kind":"expired-inbox","dry_run":not args.apply})
+        except Exception as e:
+            report["held"].append({"path":str(folder),"reason":type(e).__name__})
+
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument("--apply",action="store_true")
+    mode=parser.add_mutually_exclusive_group()
+    mode.add_argument("--apply",action="store_true")
+    mode.add_argument("--dry-run",action="store_true",help="Report safe candidates without deleting anything (the default)")
     parser.add_argument("--cutover",nargs=2,metavar=("CURRENT","PREVIOUS"))
     parser.add_argument("--lock-fd",type=int)
     args=parser.parse_args()
@@ -251,6 +313,9 @@ def main():
         except Exception as e:
             # Do not print remote response bodies, credentials or private names.
             report["held"].append({"path":str(path),"reason":type(e).__name__})
+    # Expired inbox artifacts are removable only when their exact contents
+    # match a separately downloadable permanent GitHub recovery release.
+    cleanup_inbox(report,args)
     # Compress inactive rotated application logs, preserving contents; never
     # truncate active files or delete audit logs. No new shared logrotate job.
     for path in sorted(LOGS.glob("iassetspro-*.log")):

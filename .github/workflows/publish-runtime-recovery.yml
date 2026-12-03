@@ -1,0 +1,130 @@
+name: Publish Runtime Recovery
+
+on:
+  workflow_dispatch:
+    inputs:
+      ci_run_id:
+        description: Exact successful main CI run that produced production-release
+        required: true
+        type: string
+      release_sha:
+        description: Exact 40-character main commit SHA from that CI run
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: runtime-recovery-${{ inputs.release_sha }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish tested runtime without deploying
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Validate exact successful main CI provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_RUN_ID: ${{ inputs.ci_run_id }}
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$CI_RUN_ID" =~ ^[0-9]+$ ]] || { echo "Invalid CI run ID" >&2; exit 1; }
+          [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid release SHA" >&2; exit 1; }
+          RUN="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN_ID")"
+          test "$(jq -r '.id | tostring' <<<"$RUN")" = "$CI_RUN_ID"
+          test "$(jq -r '.name' <<<"$RUN")" = "CI"
+          test "$(jq -r '.path' <<<"$RUN")" = ".github/workflows/ci.yml"
+          test "$(jq -r '.head_branch' <<<"$RUN")" = "main"
+          test "$(jq -r '.head_sha' <<<"$RUN")" = "$RELEASE_SHA"
+          test "$(jq -r '.status' <<<"$RUN")" = "completed"
+          test "$(jq -r '.conclusion' <<<"$RUN")" = "success"
+          [[ "$(jq -r '.event' <<<"$RUN")" =~ ^(push|workflow_dispatch)$ ]]
+          COMPARE="$(gh api "repos/$GITHUB_REPOSITORY/compare/$RELEASE_SHA...main")"
+          STATUS="$(jq -r '.status' <<<"$COMPARE")"
+          [[ "$STATUS" == "ahead" || "$STATUS" == "identical" ]] || {
+            echo "Refusing recovery publication for a commit no longer contained in main." >&2
+            exit 1
+          }
+          PRS="$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_SHA/pulls")"
+          COUNT="$(jq --arg sha "$RELEASE_SHA" '[.[] | select(.merged_at != null and .base.ref == "main" and .merge_commit_sha == $sha)] | length' <<<"$PRS")"
+          (( COUNT > 0 )) || { echo "Refusing publication: exact commit is not a merged PR result targeting main." >&2; exit 1; }
+
+      - name: Checkout exact tested commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ inputs.release_sha }}
+          persist-credentials: false
+
+      - name: Download exact production-release CI artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: production-release
+          path: release-artifact
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.ci_run_id }}
+
+      - name: Verify tested runtime and checksum
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          file="iassetspro-release-${RELEASE_SHA}.tar.gz"
+          test -s "release-artifact/$file"
+          test -s "release-artifact/$file.sha256"
+          (cd release-artifact && sha256sum -c "$file.sha256")
+          python3 scripts/verify_runtime_archive.py "release-artifact/$file" "release-artifact/$file.sha256" "$RELEASE_SHA"
+          test "$(tar -xOf "release-artifact/$file" ./RELEASE_SHA | tr -d '\r\n')" = "$RELEASE_SHA"
+
+      - name: Publish immutable recovery release and independently verify read-back
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="runtime-${RELEASE_SHA}"
+          file="iassetspro-release-${RELEASE_SHA}.tar.gz"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
+            REF="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag")"
+            test "$(jq -r '.object.type' <<<"$REF")" = "commit"
+            test "$(jq -r '.object.sha' <<<"$REF")" = "$RELEASE_SHA"
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f "ref=refs/tags/$tag" -f "sha=$RELEASE_SHA" >/dev/null
+          fi
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" "release-artifact/$file" "release-artifact/$file.sha256" \
+              --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+              --title "iAssetsPro runtime ${RELEASE_SHA}" \
+              --notes "Exact successful main CI run ${{ inputs.ci_run_id }}; application runtime only. No database, customer records, credentials or private engineering files."
+          fi
+          mkdir -p durable-readback
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" \
+            --pattern "$file" --pattern "$file.sha256" --dir durable-readback
+          cmp "release-artifact/$file.sha256" "durable-readback/$file.sha256"
+          python3 scripts/verify_runtime_archive.py "durable-readback/$file" "durable-readback/$file.sha256" "$RELEASE_SHA"
+          RELEASE="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag")"
+          test "$(jq -r '.tag_name' <<<"$RELEASE")" = "$tag"
+          TAR_DIGEST="$(jq -r --arg n "$file" '.assets[]|select(.name==$n)|.digest // empty' <<<"$RELEASE")"
+          SUM_DIGEST="$(jq -r --arg n "$file.sha256" '.assets[]|select(.name==$n)|.digest // empty' <<<"$RELEASE")"
+          test "$TAR_DIGEST" = "sha256:$(sha256sum "release-artifact/$file" | awk '{print $1}')"
+          test "$SUM_DIGEST" = "sha256:$(sha256sum "release-artifact/$file.sha256" | awk '{print $1}')"
+          if [[ "$(jq -r '.draft' <<<"$RELEASE")" == "true" ]]; then
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false
+          fi
+          test "$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')" = "false"
+          echo "## Permanent runtime recovery published" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Commit: `$RELEASE_SHA`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- CI run: `${{ inputs.ci_run_id }}`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Independent download, SHA-256 manifest and runtime validation: **passed**" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Production deployment: **not performed**" >> "$GITHUB_STEP_SUMMARY"

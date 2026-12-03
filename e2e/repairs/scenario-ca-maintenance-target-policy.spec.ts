@@ -36,7 +36,11 @@ test('Repair asset target and strict PM part target are separate',async()=>{
   const saved=await apiCall(token,'POST','/api/pm-schedules',{...schedule,componentId:part.id});expect(saved.status,JSON.stringify(saved.data)).toBe(201);
   expect(saved.data.data.componentId).toBe(part.id);
   // Simulate a historical invalid foreign part reference in isolated CI only.
-  const foreignAsset=await db.asset.findFirstOrThrow({where:{plantId:{not:asset.plantId},isActive:true}});
+  const foreignPlant=await db.plant.findFirstOrThrow({where:{id:{not:asset.plantId}}});
+  const foreignAsset=await db.asset.create({data:{
+   name:key+' foreign asset',assetTag:key+'-FOREIGN-ASSET',categoryId:asset.categoryId,
+   plantId:foreignPlant.id,createdById:asset.createdById,specification:'{}',
+  }});
   const foreignPart=await db.componentRegistry.create({data:{assetId:foreignAsset.id,componentCode:key+'-FOREIGN',name:'Private foreign plant part '+key,componentType:'part'}});
   const scheduleId=saved.data.data.id;
   await db.pmSchedule.update({where:{id:scheduleId},data:{componentId:foreignPart.id}});

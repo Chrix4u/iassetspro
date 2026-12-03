@@ -57,6 +57,16 @@ test('UAT-27: damaged tool quantity stays quarantined until store/QC acceptance'
       expect(toolCreate.data.success).toBe(true);
       toolId = toolCreate.data.data.id;
       expect(toolId).toBeTruthy();
+      // A second allocation must not reuse TL-0001 in the presence of
+      // pre-existing legacy tool codes. Keep both records in isolated UAT.
+      const second = await apiCall(toolsToken, 'POST', '/api/tools', {
+        name: 'UAT-27 tool allocation probe', category: 'hand_tools',
+        condition: 'good', status: 'available', quantity: 1, plantId,
+      });
+      expect(second.status, JSON.stringify(second.data)).toBe(201);
+      expect(second.data.data.toolCode).not.toBe(toolCreate.data.data.toolCode);
+      expect(second.data.data.toolCode).toMatch(/^TL-\d{4,}$/);
+
 
       const mr = await createMR(requesterToken, {
         title: 'UAT-27 damaged tool repair custody',
@@ -166,7 +176,7 @@ test('UAT-27: damaged tool quantity stays quarantined until store/QC acceptance'
       await authenticateAs(context, 'storekeeper');
       const page = await context.newPage();
       await page.goto('/#/repairs-damaged-tools');
-      await expect(page.getByRole('heading', { name: 'Damaged Tool Reports' })).toBeVisible({ timeout: 20_000 });
+      await expect(page.getByRole('main').getByRole('heading', { name: 'Damaged Tool Reports', exact: true })).toBeVisible({ timeout: 20_000 });
 
       const row = page.locator('tr').filter({ hasText: damageReportNumber });
       await expect(row).toBeVisible({ timeout: 20_000 });

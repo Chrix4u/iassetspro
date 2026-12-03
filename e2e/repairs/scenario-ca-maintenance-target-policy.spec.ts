@@ -53,6 +53,30 @@ test('Repair asset target and strict PM part target are separate',async()=>{
    expect(JSON.stringify(body)).not.toContain(foreignPart.componentCode);
   }finally{await db.pmSchedule.update({where:{id:scheduleId},data:{componentId:part.id}});}
 
+  // Prove the same target/cadence review includes malformed historical headers
+  // and linked tasks, without exposing a foreign target or changing normal data.
+  const highest=(await db.pmTask.aggregate({where:{plantId:asset.plantId!},_max:{taskNumber:true}}))._max.taskNumber??0;
+  const task=await db.pmTask.create({data:{plantId:asset.plantId!,taskNumber:highest+1,description:key+' review test',taskType:'inspect',createdById:asset.createdById}});
+  const linked=await db.pmScheduleTask.create({data:{
+    scheduleId,assetId,componentId:part.id,pmTaskId:task.id,
+    maintenanceMode:'cbm',pmType:'cbm',basis:null,equipmentState:'running',
+  }});
+  await db.pmSchedule.update({where:{id:scheduleId},data:{frequencyType:'event'}});
+  try{
+    const path='/api/pm-schedules/target-readiness?assetId='+encodeURIComponent(assetId);
+    const review=await apiCall(token,'GET',path);
+    expect(review.status,JSON.stringify(review.data)).toBe(200);
+    expect(review.data.data.rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({id:scheduleId,reason:'Unsupported schedule recurrence'}),
+      expect.objectContaining({id:linked.id,reason:'Unsupported task recurrence'}),
+    ]));
+    expect(review.data.data.rows.every((row:{assetId:string})=>row.assetId===assetId)).toBe(true);
+    const denied=await apiCall(token,'GET','/api/pm-schedules/target-readiness?assetId=');
+    expect(denied.status).toBe(400);
+  }finally{
+    await db.pmSchedule.update({where:{id:scheduleId},data:{frequencyType:'time_day'}});
+    await db.pmScheduleTask.update({where:{id:linked.id},data:{isActive:false}});
+  }
   const legacy=await db.workOrder.create({data:{woNumber:key+'-LEGACY',title:key+' legacy PM',type:'preventive',status:'draft',assetId,plantId:asset.plantId}});
   const review=await apiCall(token,'GET','/api/pm-schedules/target-readiness');expect(review.status,JSON.stringify(review.data)).toBe(200);
   // Isolated UAT only: use a dedicated administrator with the seeded test hash.

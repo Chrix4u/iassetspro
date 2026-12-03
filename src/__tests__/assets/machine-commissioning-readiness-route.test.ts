@@ -141,6 +141,27 @@ describe('plant-scoped live machine commissioning readiness API',()=>{
     expect(row.detail).toContain('1 calendar/time and 0 meter/usage');
     expect(row.detail).toContain('4 active task or schedule records');
   });
+  it('flags unsupported schedule headers and effective legacy/direct cadence without rewriting history',async()=>{
+    const part={id:'part-1',assetId:machine,componentType:'part',lifecycleStatus:'operational'};
+    mocks.pm.mockResolvedValue([
+      {basis:'calendar',maintenanceMode:'cbm',component:part,schedule:null},
+      {basis:null,pmType:'tbm',maintenanceMode:'tbm',component:part,schedule:null},
+      {basis:'calendar',maintenanceMode:'cbm',component:part,schedule:{assetId:machine,isActive:true,componentId:part.id}},
+      {basis:'calendar',maintenanceMode:'ubm',component:part,schedule:{assetId:machine,isActive:true,componentId:part.id}},
+    ]);
+    mocks.schedules.mockResolvedValue([
+      {component:part,recurrenceAuthority:'legacy_header',frequencyType:'event',frequencyValue:1},
+      {component:part,recurrenceAuthority:'legacy_header',frequencyType:'weekly',frequencyValue:0},
+      {component:part,recurrenceAuthority:'task',frequencyType:'time_day',frequencyValue:1},
+      {component:part,recurrenceAuthority:'legacy_header',frequencyType:'meter_based',frequencyValue:5},
+    ]);
+    const response=await GET(request(),params);
+    expect(response.status).toBe(200);
+    const row=(await response.json()).data.checks.find((c:{key:string})=>c.key==='pm');
+    expect(row.state).toBe('review');
+    expect(row.detail).toContain('1 calendar/time and 1 meter/usage');
+    expect(row.detail).toContain('4 active task or schedule records');
+  });
   it('identifies disabled storage without exposing internal paths',async()=>{
     mocks.cadRoot.mockReturnValue(null);
     const response=await GET(request(),params);
@@ -242,7 +263,7 @@ describe('plant-scoped live machine commissioning readiness API',()=>{
     }));
     expect(mocks.pm).toHaveBeenCalledWith(expect.objectContaining({
       where:{assetId:machine,isActive:true},
-      select:{basis:true,pmType:true,pmTaskId:true,component:{select:{id:true,assetId:true,componentType:true,lifecycleStatus:true}},
+      select:{basis:true,maintenanceMode:true,pmType:true,pmTaskId:true,component:{select:{id:true,assetId:true,componentType:true,lifecycleStatus:true}},
         schedule:{select:{assetId:true,isActive:true,componentId:true}}},
     }));
     expect(mocks.plans).toHaveBeenCalledTimes(2);

@@ -1,33 +1,65 @@
 # iAssetsPro VPS storage policy
 
 ## Ownership and boundaries
-Canonical GitHub source: Chrix4u/iassetspro. Preserve repository visibility.
-Production uses the immutable runtime symlink under /home/lightworld/webapps/iassetspro.
-Releases are under /home/lightworld/releases, limited to the exact iassetspro release naming convention. Staging/UAT environments are separate; a UAT database, private CAD, runtime uploads, configuration, backup, shared storage, audit history or another product is never a routine deletion candidate.
 
-GitHub-hosted Actions performs compilation, tests, packaging and release publication. Production consumes the exact successful main CI runtime. Every new deploy publishes a permanent runtime-<40-character-commit> GitHub Release containing the original sanitized tar.gz and sha256 manifest, verifies a downloaded copy and never overwrites a conflicting asset. The obsolete SQLite directory is excluded from the PostgreSQL runtime bundle; the package gate rejects database, credential, and operational storage paths. Never construct a public release from a VPS runtime directory. CI artifact retention alone is not durable recovery. Historical CI bundles containing unexpected database files remain unpublishable until a verified data-free recovery build is available.
+- Canonical source, commit history, CI, and versioned runtime releases live in the existing GitHub repository. Repository visibility is unchanged.
+- Production uses a stable application pointer to immutable, versioned release directories. Staging and UAT workspaces are separately scoped and are not production-release cleanup candidates.
+- The VPS receives verified, ready-to-run artifacts. GitHub-hosted CI performs compilation, type checking, automated tests, security checks, and production packaging wherever supported.
+- A runtime release contains application code and required runtime dependencies only. It must exclude databases, customer or financial records, credentials, environment files, private engineering files, uploaded media, and backups.
+- Every release archive must pass the runtime allowlist verifier and SHA-256 manifest check. A temporary CI artifact alone is not a recovery copy.
 
-## Retention and maintenance
-Keep current and immediate verified prior production runtime, separately for each active environment. The deployer records the known-good pair only after local/public health and cutover. The maintenance procedure defaults to dry run (`--dry-run` is explicit); `--apply` requires root and project/shared deployment locks (or the already-held verified deploy descriptor). It checks canonical release directories, process command lines/environments/open file references, mounts, PM2 definitions, service/cron/web configuration and the expected shared media link. Expired inbox artifacts are removed only after their exact contents match a separately downloadable permanent GitHub release. Never infer rollback from timestamps. Before deleting a superseded release, verify its exact name and embedded SHA, no active processes/file references, mounts, PM2 definitions or service/config links, download the permanent GitHub release/checksum, validate contents, compare its files with the local runtime, and preserve the private .env in restricted storage only if recoverable against a retained configuration. Any unknown file, missing artifact, changed runtime, access failure or ambiguous dependency blocks deletion. Retention exceptions are deliberate and recorded in a root-only audit; a healthy runtime is not rolled back because old storage must be preserved. No production database backup is expired by this procedure.
+## Release publication and retention
 
-The post-deploy cleanup removes only the exact consumed artifact and checksum. Incomplete/unknown inbox directories and unrelated temporary files require review; do not recursively purge them. Rotated application logs older than 14 days may be compressed only after content checksum and inactivity validation; never truncate active logs or erase database audit trails. Keep the existing project development-cache prune timer, private-CAD backup timer and central lightworld-storage-watch advisory monitor; do not create conflicting server-wide jobs. The post-deploy maintenance procedure is integrated into the verified GitHub artifact deployer, rather than adding a second competing cleanup timer. Operator manual audits use both locks. Dirty worktrees, divergent branches, shared Git common directories, protected ignored files and unclassified archives remain until reviewed; use git worktree remove without force for clean recoverable checkouts. Source and release backups never contain customer or private operational data on GitHub.
+- Each successful production deployment publishes an immutable `runtime-<full-commit-sha>` Git tag and a permanent GitHub Release containing the runtime archive and its SHA-256 manifest.
+- The deployer verifies the exact commit provenance, immutable tag, release assets, GitHub asset digests, independent download, checksum, and runtime archive before deployment.
+- Retain the currently deployed and immediately previous known-good release for each active deployment environment. Keep an additional release only for a documented active migration, compatibility dependency, or investigation.
+- The private known-good marker records the current and previous release SHAs only after final local and public health checks succeed.
+- Never delete a release merely because it is old or has a familiar name. The cleanup process verifies the canonical release directory, embedded full SHA, permanent GitHub recovery asset, archive checksum, and every runtime file against that asset.
+- Before removal, check running processes, open files, PM2 definitions, mounts, service and scheduled-task definitions, web-server configuration, symlinks, and other dependencies. Preserve a release if any check is inconclusive.
+- Preserve environment configuration. A retired release's environment file may be retained in the restricted operations area only when its content is byte-identical to a currently retained configuration.
 
-## Thresholds
-- below 65% healthy
-- 65 to below 75% monitor
-- 75 to below 85% warning and proactive cleanup
-- 85 to below 90% mandatory verified cleanup
-- at or above 90% critical; defer discretionary VPS builds. Never sacrifice protected data.
+## Automated maintenance
 
-## Installation and verification
-After exact candidate CI passes and merge is confirmed, install the reviewed root-owned deployment core using the existing privileged attestation procedure, under the project deployment lock. Do not weaken hash attestation. The maintenance and archive-verification Python scripts are included in the verified runtime package. After cutover, confirm both runtime health endpoints and PostgreSQL/Redis, PM2 workers and schedules, anonymous authentication boundary, protected media paths, latest CI acceptance, backup job and exact retained rollback release. An operational recovery drill must independently verify database and matching private-file restoration; do not equate a checksum or a local backup with independent recovery. Keep sensitive inventories and cleanup reports in restricted operator storage, not this public repository.
+The project maintenance procedure is `scripts/vps-storage-maintenance.py`, included in the verified runtime package.
 
+- Dry-run is the default; `--dry-run` is explicit. Mutation requires root and both project/shared deployment coordination locks, or the already-held verified deployment lock descriptor.
+- The deployer invokes maintenance only after the new release passes final health checks. A failed deployment does not advance the known-good marker or remove releases.
+- Superseded releases are removed only after permanent GitHub recovery assets have been independently downloaded and verified against the exact runtime tree.
+- Expired incoming deployment artifacts are eligible only after seven days, with no active references, exact expected contents, and byte-for-byte equality to a separately downloadable permanent GitHub release.
+- Rotated application logs are compressed only after the retention age, content-integrity, and inactive-file checks pass. Existing log rotation remains authoritative.
+- Keep the existing project-specific development-cache maintenance, encrypted private-engineering backup schedule, and central VPS storage monitoring. Do not create competing server-wide cleanup timers or prune shared dependencies.
 
-## Initial durable-release bootstrap — 2026-12-03
+## Storage utilization thresholds
 
-The production and previous-known-good commits both have successful main CI runs and unexpired `production-release` artifacts, but the repository had no published permanent runtime releases at audit time. The publish-only recovery workflow backfills these exact tested artifacts without deploying or rebuilding old source. Required commits and CI runs:
+| Filesystem use | Status | Required response |
+|---|---|---|
+| Below 65% | Healthy | Normal monitoring |
+| 65% to below 75% | Monitor | Review growth trends |
+| 75% to below 85% | Warning | Proactive, verified project cleanup |
+| 85% to below 90% | Mandatory cleanup | Prioritize verified obsolete releases and regenerable caches |
+| 90% and above | Critical | Treat as a storage incident and escalate |
+
+These thresholds do not authorize deletion of protected data. Do not reduce database-backup retention to meet a utilization target.
+
+## Protected resources
+
+Never include the following in routine release cleanup:
+
+- Production and staging databases, transaction history, customer data, financial records, audit trails, and backups
+- Uploaded documents, images, videos, and generated media
+- Private CAD/engineering source, required models, datasets, and encrypted backups
+- Active application configuration, credentials, API keys, and SSL certificates
+- Active dependencies, mounted volumes, shared package stores, and shared application resources
+- Dirty worktrees, unpushed commits, untracked source, ignored evidence, and unique local development work
+- Quarantine material and recovered-worktree evidence
+
+Backups must not be expired or removed until integrity and recovery capability are established. Local backups on the same filesystem are not off-host disaster recovery.
+
+## Bootstrap of permanent recovery releases — 2026-12-03
+
+The current and previous known-good production commits have successful main-branch CI runs with unexpired `production-release` artifacts. Use the publish-only recovery workflow to convert those exact tested artifacts into permanent GitHub Releases without rebuilding or deploying old code:
 
 - Current known-good: `ad30e4acd1d202d29b477ef0545a7099a3daf5dc`, CI run `47167150246`.
 - Previous known-good: `7253e406a73ce00a355d0bed06f42c8b79140251`, CI run `47164088431`.
 
-Do not remove either local release until its corresponding non-draft GitHub Release, exact immutable commit tag, archive SHA-256, manifest and independent read-back are verified. The production deploy kill switch remains a temporary safeguard until this bootstrap and the retention deployer have passed CI and installation verification.
+Do not remove either local release until its exact immutable tag, non-draft GitHub Release, archive, checksum manifest, asset digests, and independent read-back have all been verified. The first deployment using this policy must publish both retained recovery releases before applying the new two-release retention policy.

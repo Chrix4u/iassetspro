@@ -384,3 +384,5 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [x] #804 main CI 47077848160 and deploy 47080263725 passed; live b8e1c92e. Redact foreign-asset component metadata from historical invalid-target review rows while preserving the actionable mismatch reason. Add isolated UAT regression. No production data changes. GitHub-hosted CI remains authoritative.
 - [ ] Verify candidate and deployment. Physical engineering and inventory acceptance remain separate.
 - [x] #805 second CI 47101328750: PM privacy acceptance passed; unrelated damaged-tool UI test matched duplicate headings and retries exposed legacy tool-code allocation collision. Scope heading to main content and allocate numeric TL sequence under transaction-scoped advisory lock with atomic audit. Add second creation assertion; fresh CI required.
+
+- [x] CI 47104344062 caught malformed allocator edit (replacement-string expansion of SQL regex dollar anchor). Reconstruct transaction block and align unit-test mock for transaction/query; preserve audit and browser coverage. Fresh CI required.

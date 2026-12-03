@@ -197,97 +197,51 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Access denied' }, { status: 403 });
     }
 
-    // Serialize automatic allocation across plants, including inactive tools.
-    // Legacy nonnumeric codes must not influence the numeric sequence.
+    // Serialize numeric allocation across plants, including inactive tools.
+    // Legacy nonnumeric codes do not participate in the numeric sequence.
     const tool = await db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT 1::int AS locked FROM pg_advisory_xact_lock(18124017, 1)`;
       const [row] = await tx.$queryRaw<{ max: string }[]>`
         SELECT coalesce(max(substring("toolCode" from 4)::numeric),0)::text AS max
-        FROM tools WHERE "toolCode" ~ '^TL-[0-9]+
-      data: {
-        toolCode,
-        name,
-        description: description || null,
-        category,
-        serialNumber: serialNumber || null,
-        condition: condition || 'good',
-        status: 'available',
-        location: location || null,
-        purchaseDate: purchaseDate ? new Date(purchaseDate) : null,
-        purchaseCost: purchaseCost || null,
-        currentValue: currentValue || null,
-        manufacturer: manufacturer || null,
-        model: model || null,
-        assignedToId: null,
-        quantity: quantity || 1,
-        createdById: session.userId,
-        plantId: resolvedPlantId,
-      },
-      include: {
-        assignedTo: { select: { id: true, fullName: true, username: true } },
-        createdBy: { select: { id: true, fullName: true, username: true } },
-      },
-    });
-
-    // Create audit log
-      await tx.auditLog.create({
-      data: {
-        userId: session.userId,
-        action: 'create',
-        entityType: 'tool',
-        entityId: created.id,
-        newValues: JSON.stringify({ toolCode, name, category }),
-      },
-    });
-
-      return created;
-    }, { isolationLevel: 'ReadCommitted' });
-    return NextResponse.json({ success: true, data: tool }, { status: 201 });
-  } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Failed to create tool';
-    return NextResponse.json({ success: false, error: message }, { status: 500 });
-  }
-}
-
+        FROM tools WHERE "toolCode" ~ '^TL-[0-9]+$'
       `;
       const toolCode = 'TL-' + (BigInt(row.max) + BigInt(1)).toString().padStart(4, '0');
       const created = await tx.tool.create({
-      data: {
-        toolCode,
-        name,
-        description: description || null,
-        category,
-        serialNumber: serialNumber || null,
-        condition: condition || 'good',
-        status: 'available',
-        location: location || null,
-        purchaseDate: purchaseDate ? new Date(purchaseDate) : null,
-        purchaseCost: purchaseCost || null,
-        currentValue: currentValue || null,
-        manufacturer: manufacturer || null,
-        model: model || null,
-        assignedToId: null,
-        quantity: quantity || 1,
-        createdById: session.userId,
-        plantId: resolvedPlantId,
-      },
-      include: {
-        assignedTo: { select: { id: true, fullName: true, username: true } },
-        createdBy: { select: { id: true, fullName: true, username: true } },
-      },
-    });
-
-    // Create audit log
-    await db.auditLog.create({
-      data: {
-        userId: session.userId,
-        action: 'create',
-        entityType: 'tool',
-        entityId: tool.id,
-        newValues: JSON.stringify({ toolCode, name, category }),
-      },
-    });
-
+        data: {
+          toolCode,
+          name,
+          description: description || null,
+          category,
+          serialNumber: serialNumber || null,
+          condition: condition || 'good',
+          status: 'available',
+          location: location || null,
+          purchaseDate: purchaseDate ? new Date(purchaseDate) : null,
+          purchaseCost: purchaseCost || null,
+          currentValue: currentValue || null,
+          manufacturer: manufacturer || null,
+          model: model || null,
+          assignedToId: null,
+          quantity: quantity || 1,
+          createdById: session.userId,
+          plantId: resolvedPlantId,
+        },
+        include: {
+          assignedTo: { select: { id: true, fullName: true, username: true } },
+          createdBy: { select: { id: true, fullName: true, username: true } },
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          userId: session.userId,
+          action: 'create',
+          entityType: 'tool',
+          entityId: created.id,
+          newValues: JSON.stringify({ toolCode, name, category }),
+        },
+      });
+      return created;
+    }, { isolationLevel: 'ReadCommitted' });
     return NextResponse.json({ success: true, data: tool }, { status: 201 });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to create tool';

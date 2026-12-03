@@ -4,7 +4,9 @@ import type { Mock } from 'vitest';
 
 const { mockDb, mockCanAccessPlantStrict } = vi.hoisted(() => ({
   mockDb: {
-    tool: { findFirst: vi.fn(), create: vi.fn() },
+    tool: { create: vi.fn() },
+    $transaction: vi.fn(),
+    $queryRaw: vi.fn(),
     auditLog: { create: vi.fn() },
   },
   mockCanAccessPlantStrict: vi.fn(() => true),
@@ -35,7 +37,8 @@ describe('tool registration custody boundary', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockCanAccessPlantStrict.mockReturnValue(true);
-    (mockDb.tool.findFirst as Mock).mockResolvedValue({ toolCode: 'TL-0009' });
+    mockDb.$transaction.mockImplementation(async (callback) => callback(mockDb));
+    mockDb.$queryRaw.mockReset().mockResolvedValueOnce([{locked:1}]).mockResolvedValueOnce([{max:'9'}]);
     (mockDb.tool.create as Mock).mockResolvedValue({ id: 'tool-1', toolCode: 'TL-0010', status: 'available', assignedToId: null, quantity: 3 });
     (mockDb.auditLog.create as Mock).mockResolvedValue({});
   });
@@ -63,7 +66,15 @@ describe('tool registration custody boundary', () => {
     const response = await POST(request({ name: 'Torque Wrench', category: 'Hand Tool', condition: 'good', quantity: 3, plantId: 'plant-a' }));
     expect(response.status).toBe(201);
     expect(mockDb.tool.create).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ status: 'available', assignedToId: null, quantity: 3, plantId: 'plant-a' }),
+      data: expect.objectContaining({ toolCode:'TL-0010', status: 'available', assignedToId: null, quantity: 3, plantId: 'plant-a' }),
     }));
+  });
+  it('allocates after the highest numeric code beyond four digits and audits inside the transaction', async () => {
+    mockDb.$queryRaw.mockReset().mockResolvedValueOnce([{locked:1}]).mockResolvedValueOnce([{max:'10000'}]);
+    const response = await POST(request({name:'Wrench',category:'Hand Tool',plantId:'plant-a'}));
+    expect(response.status).toBe(201);
+    expect(mockDb.$transaction).toHaveBeenCalledWith(expect.any(Function),{isolationLevel:'ReadCommitted'});
+    expect(mockDb.tool.create).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({toolCode:'TL-10001'})}));
+    expect(mockDb.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({entityId:'tool-1',action:'create'})}));
   });
 });

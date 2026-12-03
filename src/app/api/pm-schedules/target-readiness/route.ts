@@ -18,12 +18,12 @@ export async function GET(request:NextRequest){
   const ids=scope.isScoped&&scope.plantId?[scope.plantId]:scope.accessiblePlantIds;
   const filter=scope.isSystemWide?Prisma.empty:ids.length?Prisma.sql`AND a."plantId" IN (${Prisma.join(ids)})`:Prisma.sql`AND FALSE`;
   const cte=Prisma.sql`WITH review AS (
-    SELECT s.id,'schedule'::text kind,s."assetId",a.name AS "assetName",a."assetTag",c.name AS "targetName",c."componentCode" AS "targetCode",c."componentType" AS "targetType",s.title,
+    SELECT s.id,'schedule'::text kind,s."assetId",a.name AS "assetName",a."assetTag",CASE WHEN c."assetId"=s."assetId" THEN c.name END AS "targetName",CASE WHEN c."assetId"=s."assetId" THEN c."componentCode" END AS "targetCode",CASE WHEN c."assetId"=s."assetId" THEN c."componentType" END AS "targetType",s.title,
     CASE WHEN c.id IS NULL THEN 'Missing registered part' WHEN c."assetId" IS DISTINCT FROM s."assetId" THEN 'Part belongs to another asset' WHEN c."componentType"<>'part' THEN 'Non-part target' WHEN c."lifecycleStatus"='uncommissioned' THEN 'Uncommissioned AI/draft part' ELSE 'Decommissioned part' END reason
     FROM pm_schedules s JOIN assets a ON a.id=s."assetId" LEFT JOIN component_registry c ON c.id=s."componentId"
     WHERE s."isActive" AND (c.id IS NULL OR c."assetId" IS DISTINCT FROM s."assetId" OR c."componentType"<>'part' OR c."lifecycleStatus" IN ('decommissioned','uncommissioned')) ${filter}
     UNION ALL
-    SELECT t.id,'assignment'::text kind,t."assetId",a.name AS "assetName",a."assetTag",c.name AS "targetName",c."componentCode" AS "targetCode",c."componentType" AS "targetType",coalesce(p.description,'PM assignment') title,
+    SELECT t.id,'assignment'::text kind,t."assetId",a.name AS "assetName",a."assetTag",CASE WHEN c."assetId"=t."assetId" THEN c.name END AS "targetName",CASE WHEN c."assetId"=t."assetId" THEN c."componentCode" END AS "targetCode",CASE WHEN c."assetId"=t."assetId" THEN c."componentType" END AS "targetType",coalesce(p.description,'PM assignment') title,
     CASE WHEN c.id IS NULL THEN 'Missing registered part' WHEN c."assetId" IS DISTINCT FROM t."assetId" THEN 'Part belongs to another asset' WHEN c."componentType"<>'part' THEN 'Non-part target' WHEN c."lifecycleStatus"='uncommissioned' THEN 'Uncommissioned AI/draft part' ELSE 'Decommissioned part' END reason
     FROM pm_schedule_tasks t JOIN assets a ON a.id=t."assetId" LEFT JOIN component_registry c ON c.id=t."componentId" LEFT JOIN pm_tasks p ON p.id=t."pmTaskId"
     WHERE t."scheduleId" IS NULL AND t."isActive" AND (c.id IS NULL OR c."assetId" IS DISTINCT FROM t."assetId" OR c."componentType"<>'part' OR c."lifecycleStatus" IN ('decommissioned','uncommissioned')) ${filter}

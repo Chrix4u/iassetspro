@@ -3,23 +3,6 @@ import { db } from '@/lib/db';
 import { getSession, hasPermission, hasAnyPermission, isAdmin } from '@/lib/auth';
 import { getPlantScope, getPlantFilterWhere, canAccessPlantStrict } from '@/lib/plant-scope';
 
-// Helper: generate tool code TL-NNNN
-async function generateToolCode(): Promise<string> {
-  const latest = await db.tool.findFirst({
-    orderBy: { toolCode: 'desc' },
-    select: { toolCode: true },
-  });
-
-  let nextNum = 1;
-  if (latest) {
-    const parts = latest.toolCode.split('-');
-    const lastNum = parseInt(parts[parts.length - 1], 10);
-    if (!isNaN(lastNum)) nextNum = lastNum + 1;
-  }
-
-  return `TL-${String(nextNum).padStart(4, '0')}`;
-}
-
 export async function GET(request: NextRequest) {
   try {
     const session = getSession(request);
@@ -81,34 +64,36 @@ export async function GET(request: NextRequest) {
 
     Object.assign(where, plantFilter);
 
+    const paging = {
+      where: Object.keys(where).length > 1 || where.OR ? where : undefined,
+      orderBy: { createdAt: 'desc' as const },
+      skip: (page - 1) * limit,
+      take: limit,
+    };
     const [tools, total] = await Promise.all([
-      db.tool.findMany({
-        where: Object.keys(where).length > 1 || where.OR ? where : undefined,
-        ...(isLookup
-          ? {
-              select: {
-                id: true,
-                toolCode: true,
-                name: true,
-                category: true,
-                status: true,
-                condition: true,
-                quantity: true,
-                assignedToId: true,
-                plantId: true,
-              },
-            }
-          : {
-              include: {
-                assignedTo: { select: { id: true, fullName: true, username: true } },
-                createdBy: { select: { id: true, fullName: true, username: true } },
-                _count: { select: { transactions: true } },
-              },
-            }),
-        orderBy: { createdAt: 'desc' },
-        skip: (page - 1) * limit,
-        take: limit,
-      }),
+      isLookup
+        ? db.tool.findMany({
+            ...paging,
+            select: {
+              id: true,
+              toolCode: true,
+              name: true,
+              category: true,
+              status: true,
+              condition: true,
+              quantity: true,
+              assignedToId: true,
+              plantId: true,
+            },
+          })
+        : db.tool.findMany({
+            ...paging,
+            include: {
+              assignedTo: { select: { id: true, fullName: true, username: true } },
+              createdBy: { select: { id: true, fullName: true, username: true } },
+              _count: { select: { transactions: true } },
+            },
+          }),
       db.tool.count({
         where: Object.keys(where).length > 1 || where.OR ? where : { isActive: true },
       }),
@@ -214,45 +199,51 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Access denied' }, { status: 403 });
     }
 
-    const toolCode = await generateToolCode();
-
-    const tool = await db.tool.create({
-      data: {
-        toolCode,
-        name,
-        description: description || null,
-        category,
-        serialNumber: serialNumber || null,
-        condition: condition || 'good',
-        status: 'available',
-        location: location || null,
-        purchaseDate: purchaseDate ? new Date(purchaseDate) : null,
-        purchaseCost: purchaseCost || null,
-        currentValue: currentValue || null,
-        manufacturer: manufacturer || null,
-        model: model || null,
-        assignedToId: null,
-        quantity: quantity || 1,
-        createdById: session.userId,
-        plantId: resolvedPlantId,
-      },
-      include: {
-        assignedTo: { select: { id: true, fullName: true, username: true } },
-        createdBy: { select: { id: true, fullName: true, username: true } },
-      },
-    });
-
-    // Create audit log
-    await db.auditLog.create({
-      data: {
-        userId: session.userId,
-        action: 'create',
-        entityType: 'tool',
-        entityId: tool.id,
-        newValues: JSON.stringify({ toolCode, name, category }),
-      },
-    });
-
+    // Serialize numeric allocation across plants, including inactive tools.
+    // Legacy nonnumeric codes do not participate in the numeric sequence.
+    const tool = await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1::int AS locked FROM pg_advisory_xact_lock(18124017, 1)`;
+      const [row] = await tx.$queryRaw<{ max: string }[]>`
+        SELECT coalesce(max(substring("toolCode" from 4)::numeric),0)::text AS max
+        FROM tools WHERE "toolCode" ~ '^TL-[0-9]+$'
+      `;
+      const toolCode = 'TL-' + (BigInt(row.max) + BigInt(1)).toString().padStart(4, '0');
+      const created = await tx.tool.create({
+        data: {
+          toolCode,
+          name,
+          description: description || null,
+          category,
+          serialNumber: serialNumber || null,
+          condition: condition || 'good',
+          status: 'available',
+          location: location || null,
+          purchaseDate: purchaseDate ? new Date(purchaseDate) : null,
+          purchaseCost: purchaseCost || null,
+          currentValue: currentValue || null,
+          manufacturer: manufacturer || null,
+          model: model || null,
+          assignedToId: null,
+          quantity: quantity || 1,
+          createdById: session.userId,
+          plantId: resolvedPlantId,
+        },
+        include: {
+          assignedTo: { select: { id: true, fullName: true, username: true } },
+          createdBy: { select: { id: true, fullName: true, username: true } },
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          userId: session.userId,
+          action: 'create',
+          entityType: 'tool',
+          entityId: created.id,
+          newValues: JSON.stringify({ toolCode, name, category }),
+        },
+      });
+      return created;
+    }, { isolationLevel: 'ReadCommitted' });
     return NextResponse.json({ success: true, data: tool }, { status: 201 });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to create tool';

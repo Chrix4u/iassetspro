@@ -5,10 +5,29 @@
 // ============================================================================
 
 import { db } from '@/lib/db';
+import type { Prisma } from '@prisma/client';
 import { createLogger } from '@/lib/logger';
 import { cache, CACHE_TTL } from '@/lib/cache';
 
 const logger = createLogger('historian:anomaly');
+
+// Reject values that cannot be represented faithfully in persisted JSON.
+function jsonObject(value:Record<string,unknown>):Prisma.InputJsonObject {
+  const seen=new Set<object>();
+  function validate(v:unknown):void {
+    if(v===null||typeof v==='string'||typeof v==='boolean')return;
+    if(typeof v==='number'&&Number.isFinite(v))return;
+    if(typeof v!=='object'||v===null||seen.has(v))throw new Error('Invalid anomaly JSON metadata');
+    if(!Array.isArray(v)&&Object.getPrototypeOf(v)!==Object.prototype&&Object.getPrototypeOf(v)!==null)
+      throw new Error('Anomaly JSON metadata must contain plain objects');
+    seen.add(v);
+    for(const child of Object.values(v))validate(child);
+    seen.delete(v);
+  }
+  validate(value);
+  return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonObject;
+}
+
 
 // ---------------------------------------------------------------------------
 // Types
@@ -19,6 +38,7 @@ export type AnomalySeverity = 'low' | 'warning' | 'high' | 'critical';
 
 export interface AnomalyDetectionResult {
   isAnomaly: boolean;
+  confirmed?: boolean;
   score: number;        // 0-100
   severity: AnomalySeverity;
   expectedValue: number;
@@ -357,7 +377,7 @@ export const anomalyPipelineService = {
           threshold: data.threshold ?? existing.threshold,
           cooldownMinutes: data.cooldownMinutes ?? existing.cooldownMinutes,
           confirmationCount: data.confirmationCount ?? existing.confirmationCount,
-          config: data.config ?? existing.config ?? undefined,
+          config: data.config===undefined?undefined:jsonObject(data.config),
         },
       });
     }
@@ -371,7 +391,7 @@ export const anomalyPipelineService = {
         threshold: data.threshold ?? 3,
         cooldownMinutes: data.cooldownMinutes ?? 15,
         confirmationCount: data.confirmationCount ?? 2,
-        config: data.config ?? undefined,
+        config: data.config===undefined?undefined:jsonObject(data.config),
       },
     });
   },
@@ -492,7 +512,7 @@ export const anomalyPipelineService = {
       metadata: result.details,
     });
 
-    return result;
+    return {...result,confirmed:true};
   },
 
   /**
@@ -518,7 +538,7 @@ export const anomalyPipelineService = {
         anomalyScore: data.anomalyScore,
         severity: data.severity,
         confirmed: true,
-        metadata: data.metadata ?? undefined,
+        metadata: data.metadata===undefined?undefined:jsonObject(data.metadata),
       },
     });
 

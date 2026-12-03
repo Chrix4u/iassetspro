@@ -280,6 +280,27 @@ describe('Historian Services', () => {
       expect(db.retentionPolicy.findMany).toHaveBeenCalled();
     });
 
+    it('creates a single inactive template draft with the longest aggregate horizon',async()=>{
+      const {db}=await import('@/lib/db');
+      const {retentionService}=await import('@/services/historian/retention.service');
+      await retentionService.applyTemplate('Standard Industrial','source-a','user-1');
+      expect(db.retentionPolicy.create).toHaveBeenCalledTimes(1);
+      expect(db.retentionPolicy.create).toHaveBeenCalledWith({data:expect.objectContaining({
+        sourceId:'source-a',keepDays:7,aggregationKeepDays:3650,isActive:false,
+      })});
+      expect(db.telemetryReading.deleteMany).not.toHaveBeenCalled();
+      expect(db.downsampledReading.deleteMany).not.toHaveBeenCalled();
+    });
+    it('blocks obsolete overlapping tier policies before any deletion',async()=>{
+      const {db}=await import('@/lib/db');
+      const {retentionService}=await import('@/services/historian/retention.service');
+      vi.mocked(db.retentionPolicy.findUnique).mockResolvedValueOnce({
+        id:'legacy',name:'Standard Industrial — 1m',isActive:true,keepDays:30,aggregationKeepDays:null,sourceId:'a',
+      } as never);
+      await expect(retentionService.executeCleanup('legacy')).rejects.toThrow('Legacy tier retention');
+      expect(db.telemetryReading.deleteMany).not.toHaveBeenCalled();
+      expect(db.downsampledReading.deleteMany).not.toHaveBeenCalled();
+    });
     it('should create a retention policy', async () => {
       const { db } = await import('@/lib/db');
       const { retentionService } = await import('@/services/historian/retention.service');
@@ -289,7 +310,7 @@ describe('Historian Services', () => {
         createdById: 'user-1',
       });
       expect(db.retentionPolicy.create).toHaveBeenCalled();
-      const createArgs = db.retentionPolicy.create.mock.calls[0][0].data;
+      const createArgs = vi.mocked(db.retentionPolicy.create).mock.calls[0][0].data;
       expect(createArgs.name).toBe('Test Policy');
       expect(createArgs.keepDays).toBe(30);
       expect(createArgs.isActive).toBe(true);
@@ -307,6 +328,15 @@ describe('Historian Services', () => {
       expect(result).toBeNull();
     });
 
+    it('does not persist invalid JSON metadata or overwrite an omitted existing config',async()=>{
+      const {db}=await import('@/lib/db');
+      const {anomalyPipelineService}=await import('@/services/historian/anomalyPipeline.service');
+      await expect(anomalyPipelineService.upsertConfig({sourceId:'a',config:{bad:Infinity}})).rejects.toThrow('Invalid anomaly JSON');
+      expect(db.anomalyDetectionConfig.create).not.toHaveBeenCalled();
+      vi.mocked(db.anomalyDetectionConfig.findFirst).mockResolvedValueOnce({id:'old',config:{threshold:2},method:'zscore',windowSize:30,threshold:3,cooldownMinutes:15,confirmationCount:2} as never);
+      await anomalyPipelineService.upsertConfig({sourceId:'a',threshold:4});
+      expect(db.anomalyDetectionConfig.update).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({threshold:4,config:undefined})}));
+    });
     it('should list anomaly configs', async () => {
       const { db } = await import('@/lib/db');
       const { anomalyPipelineService } = await import('@/services/historian/anomalyPipeline.service');
@@ -322,7 +352,7 @@ describe('Historian Services', () => {
         method: 'zscore',
       });
       expect(db.anomalyDetectionConfig.create).toHaveBeenCalled();
-      const createArgs = db.anomalyDetectionConfig.create.mock.calls[0][0].data;
+      const createArgs = vi.mocked(db.anomalyDetectionConfig.create).mock.calls[0][0].data;
       expect(createArgs.method).toBe('zscore');
       expect(createArgs.windowSize).toBe(30);
       expect(createArgs.threshold).toBe(3);
@@ -363,7 +393,7 @@ describe('Historian Services', () => {
         metadata: { zScore: 4.2 },
       });
       expect(db.anomalyRecord.create).toHaveBeenCalled();
-      const createArgs = db.anomalyRecord.create.mock.calls[0][0].data;
+      const createArgs = vi.mocked(db.anomalyRecord.create).mock.calls[0][0].data;
       expect(createArgs.value).toBe(95.5);
       expect(createArgs.expectedValue).toBe(42.3);
       expect(createArgs.anomalyScore).toBe(75.2);
@@ -380,10 +410,10 @@ describe('Historian Services', () => {
         limit: 20,
       });
       expect(db.anomalyRecord.findMany).toHaveBeenCalled();
-      const findManyArgs = db.anomalyRecord.findMany.mock.calls[0][0];
-      expect(findManyArgs.where.sourceId).toBe('src-1');
-      expect(findManyArgs.where.severity).toBe('critical');
-      expect(findManyArgs.take).toBe(20);
+      const findManyArgs = vi.mocked(db.anomalyRecord.findMany).mock.calls[0][0];
+      expect(findManyArgs?.where?.sourceId).toBe('src-1');
+      expect(findManyArgs?.where?.severity).toBe('critical');
+      expect(findManyArgs?.take).toBe(20);
     });
 
     it('should acknowledge anomaly', async () => {
@@ -391,7 +421,7 @@ describe('Historian Services', () => {
       const { anomalyPipelineService } = await import('@/services/historian/anomalyPipeline.service');
       await anomalyPipelineService.acknowledgeAnomaly('anomaly-1', 'user-1');
       expect(db.anomalyRecord.update).toHaveBeenCalled();
-      const updateArgs = db.anomalyRecord.update.mock.calls[0][0];
+      const updateArgs = vi.mocked(db.anomalyRecord.update).mock.calls[0][0];
       expect(updateArgs.where.id).toBe('anomaly-1');
       expect(updateArgs.data.acknowledgedById).toBe('user-1');
     });

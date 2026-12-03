@@ -146,7 +146,8 @@ export const downsamplingService = {
     if (!ltbTracker.has(sourceId)) {
       ltbTracker.set(sourceId, new Map());
     }
-    ltbTracker.get(sourceId)!.set(interval, lastBucket);
+    // A cache miss is not a permanent checkpoint; the database may receive a bucket later.
+    if(lastBucket!==null)ltbTracker.get(sourceId)!.set(interval,lastBucket);
 
     return lastBucket;
   },

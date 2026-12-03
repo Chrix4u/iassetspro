@@ -4229,26 +4229,24 @@ export function SettingsBackupPage() {
   const [restorePreview, setRestorePreview] = useState<{
     preview: true;
     backup: { format: string; version: string; exportedAt: string; systemInfo: Record<string, any> };
-    tables: Record<string, { count: number; conflicts: number }>;
-    totals: { records: number; conflicts: number };
+    restoreSupported: false;
+    warning: string;
+    tables: Record<string, { count: number; conflicts: null }>;
+    totals: { records: number; conflicts: null; ignoredTables: number };
   } | null>(null);
   const [restoring, setRestoring] = useState(false);
-  const [restoreResult, setRestoreResult] = useState<{
-    preview: false;
-    results: Record<string, { created: number; updated: number }>;
-    totals: { created: number; updated: number };
-  } | null>(null);
   const [dragOver, setDragOver] = useState(false);
 
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   // Load backup history
   const loadBackupHistory = useCallback(() => {
+    if(!isUserAdmin()){setLoadingHistory(false);return;}
     api.get('/api/backups').then(res => {
       if (res.success && res.data) setBackupHistory(res.data);
       setLoadingHistory(false);
     }).catch(() => setLoadingHistory(false));
-  }, []);
+  }, [isUserAdmin]);
 
   useEffect(() => {
     loadBackupHistory();
@@ -4259,13 +4257,13 @@ export function SettingsBackupPage() {
 
   const summaryCards = [
     {
-      label: 'Last Backup',
+      label: 'Last JSON export',
       value: lastBackup?.date ? formatUiDateTime(lastBackup.date) : 'Never',
       icon: History,
       color: 'text-emerald-600 bg-emerald-50 dark:bg-emerald-900/30 dark:text-emerald-400',
     },
     {
-      label: 'Total Backups',
+      label: 'JSON exports',
       value: completedBackups.length.toString(),
       icon: Layers,
       color: 'text-violet-600 bg-violet-50 dark:bg-violet-900/30 dark:text-violet-400',
@@ -4314,7 +4312,7 @@ export function SettingsBackupPage() {
       URL.revokeObjectURL(url);
 
       loadBackupHistory();
-      toast.success(`Backup completed — ${parseInt(totalRecords, 10).toLocaleString()} records exported`);
+      toast.success(`JSON export completed — ${parseInt(totalRecords, 10).toLocaleString()} records exported`);
     } catch (err: any) {
       toast.error(err.message || 'Backup failed');
     }
@@ -4342,7 +4340,6 @@ export function SettingsBackupPage() {
     if (file && (file.name.endsWith('.json'))) {
       setRestoreFile(file);
       setRestorePreview(null);
-      setRestoreResult(null);
     } else {
       toast.error('Please upload a .json backup file');
     }
@@ -4353,7 +4350,6 @@ export function SettingsBackupPage() {
     if (file) {
       setRestoreFile(file);
       setRestorePreview(null);
-      setRestoreResult(null);
     }
     if (fileInputRef.current) fileInputRef.current.value = '';
   }, []);
@@ -4363,7 +4359,6 @@ export function SettingsBackupPage() {
     if (!restoreFile) return;
     setRestoring(true);
     setRestorePreview(null);
-    setRestoreResult(null);
     try {
       const formData = new FormData();
       formData.append('file', restoreFile);
@@ -4385,45 +4380,18 @@ export function SettingsBackupPage() {
     setRestoring(false);
   };
 
-  // ── Restore: execute ───────────────────────────────────────────────────
-  const handleExecuteRestore = async () => {
-    if (!restoreFile) return;
-    setRestoring(true);
-    setRestoreResult(null);
-    try {
-      const formData = new FormData();
-      formData.append('file', restoreFile);
-      formData.append('confirm', 'true');
-
-      const res = await apiFetch('/api/backups/restore', {
-        method: 'POST',
-        body: formData,
-      });
-
-      if (res.success && res.data) {
-        setRestoreResult(res.data as typeof restoreResult);
-        toast.success(`Restore complete — ${res.data.totals.created} created, ${res.data.totals.updated} updated`);
-      } else {
-        toast.error(res.error || 'Restore failed');
-      }
-    } catch (err: any) {
-      toast.error(err.message || 'Restore failed');
-    }
-    setRestoring(false);
-  };
-
   // ── Reset restore state ────────────────────────────────────────────────
   const resetRestore = useCallback(() => {
     setRestoreFile(null);
     setRestorePreview(null);
-    setRestoreResult(null);
   }, []);
 
+  if(!isUserAdmin())return <div className="page-content"><Alert><Shield className="h-4 w-4"/><AlertTitle>Administrator access required</AlertTitle><AlertDescription>Installation-wide exports and recovery tools are restricted to system administrators.</AlertDescription></Alert></div>;
   return (
     <div className="page-content">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Backup & Restore</h1>
-        <p className="text-muted-foreground mt-1">Create system backups, download data, and restore from backup files</p>
+        <p className="text-muted-foreground mt-1">Inspect and download partial JSON exports. Full recovery is operator-managed; select All plants before using these tools.</p>
       </div>
       <input ref={fileInputRef} type="file" accept=".json" className="hidden" onChange={onFileSelected} />
 
@@ -4453,11 +4421,10 @@ export function SettingsBackupPage() {
             <div>
               <CardTitle className="text-base flex items-center gap-2">
                 <Database className="h-4 w-4 text-emerald-600" />
-                Create Backup
+                Download JSON export
               </CardTitle>
               <CardDescription className="mt-1.5">
-                Export all system data from the database as a JSON file. This includes all plants, assets,
-                work orders, inventory, users, and configuration data.
+                Download selected records across all plants as a consistent JSON snapshot. This is not a complete PostgreSQL or engineering-file backup.
               </CardDescription>
             </div>
           </div>
@@ -4478,7 +4445,7 @@ export function SettingsBackupPage() {
               ) : (
                 <>
                   <Download className="h-5 w-5 mr-2" />
-                  Create Backup Now
+                  Download JSON Export
                 </>
               )}
             </Button>
@@ -4493,7 +4460,7 @@ export function SettingsBackupPage() {
             <Info className="h-4 w-4" />
             <AlertTitle>Server-side Export</AlertTitle>
             <AlertDescription className="text-xs">
-              The backup is generated on the server from the live database. Sensitive fields (passwords, sessions, tokens) are excluded.
+              The export excludes authentication secrets and raw audit payloads, but contains confidential business and employee data. Store it securely. It cannot be used for full disaster recovery.
             </AlertDescription>
           </Alert>
         </CardContent>
@@ -4506,10 +4473,10 @@ export function SettingsBackupPage() {
             <div>
               <CardTitle className="text-base flex items-center gap-2">
                 <Archive className="h-4 w-4 text-amber-600" />
-                Restore from Backup
+                Inspect JSON export
               </CardTitle>
               <CardDescription className="mt-1.5">
-                Upload a backup file to preview and restore system data. Existing records are updated; new records are created.
+                Inspect the format and recorded table counts without changing any live record. This does not validate a full restore.
               </CardDescription>
             </div>
             {restoreFile && (
@@ -4542,7 +4509,7 @@ export function SettingsBackupPage() {
           )}
 
           {/* Selected File Info */}
-          {restoreFile && !restorePreview && !restoreResult && (
+          {restoreFile && !restorePreview && (
             <div className="rounded-lg border p-4 space-y-4">
               <div className="flex items-center gap-3">
                 <div className="h-10 w-10 rounded-lg bg-amber-50 dark:bg-amber-900/30 flex items-center justify-center">
@@ -4564,7 +4531,7 @@ export function SettingsBackupPage() {
                 {restoring ? (
                   <><RefreshCw className="h-4 w-4 mr-2 animate-spin" />Analyzing Backup...</>
                 ) : (
-                  <><Eye className="h-4 w-4 mr-2" />Preview Restore</>
+                  <><Eye className="h-4 w-4 mr-2" />Inspect Export</>
                 )}
               </Button>
             </div>
@@ -4578,7 +4545,7 @@ export function SettingsBackupPage() {
                 <div>
                   <h4 className="text-sm font-semibold flex items-center gap-2">
                     <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                    Backup File Valid
+                    JSON format inspected
                   </h4>
                   <p className="text-xs text-muted-foreground mt-0.5">
                     Exported {formatDistanceToNow(new Date(restorePreview.backup.exportedAt), { addSuffix: true })}
@@ -4608,18 +4575,11 @@ export function SettingsBackupPage() {
                 </div>
               )}
 
-              {/* Conflict Warning */}
-              {restorePreview.totals.conflicts > 0 && (
-                <Alert className="border-amber-200 bg-amber-50/50 dark:border-amber-800 dark:bg-amber-900/10">
-                  <AlertTriangle className="h-4 w-4 text-amber-600" />
-                  <AlertTitle className="text-amber-800 dark:text-amber-300">
-                    {restorePreview.totals.conflicts} potential conflict{restorePreview.totals.conflicts !== 1 ? 's' : ''}
-                  </AlertTitle>
-                  <AlertDescription className="text-xs text-amber-700 dark:text-amber-400">
-                    Existing records with matching unique keys will be updated. No data will be deleted.
-                  </AlertDescription>
-                </Alert>
-              )}
+              <Alert className="border-amber-200">
+                <AlertTriangle className="h-4 w-4"/>
+                <AlertTitle>Read-only inspection — not a restore</AlertTitle>
+                <AlertDescription>{restorePreview.warning} Record conflicts were not evaluated. {restorePreview.totals.ignoredTables>0?`${restorePreview.totals.ignoredTables} unsupported table(s) were not included in the breakdown.`:''}</AlertDescription>
+              </Alert>
 
               {/* Table Breakdown */}
               <div className="space-y-1.5">
@@ -4634,11 +4594,7 @@ export function SettingsBackupPage() {
                         <span className="font-medium capitalize">{table.replace(/([A-Z])/g, ' $1').trim()}</span>
                         <div className="flex items-center gap-2">
                           <span className="text-muted-foreground">{info.count} records</span>
-                          {info.conflicts > 0 && (
-                            <Badge variant="outline" className="text-[10px] bg-amber-50 text-amber-700 border-amber-200">
-                              {info.conflicts} update
-                            </Badge>
-                          )}
+
                         </div>
                       </div>
                     ))}
@@ -4646,100 +4602,30 @@ export function SettingsBackupPage() {
                 </ScrollArea>
               </div>
 
-              {/* Action Buttons */}
-              <div className="flex flex-col sm:flex-row gap-3 pt-2">
-                <Button
-                  onClick={handleExecuteRestore}
-                  disabled={restoring}
-                  className="bg-red-600 hover:bg-red-700 text-white flex-1"
-                >
-                  {restoring ? (
-                    <><RefreshCw className="h-4 w-4 mr-2 animate-spin" />Restoring Data...</>
-                  ) : (
-                    <><Upload className="h-4 w-4 mr-2" />Execute Restore</>
-                  )}
-                </Button>
-                <Button variant="outline" onClick={resetRestore} disabled={restoring}>
-                  Cancel
-                </Button>
-              </div>
-              {restoring && (
-                <Progress value={undefined} className="h-2 [&>[data-slot=progress-indicator]]:bg-red-600" />
-              )}
-            </div>
-          )}
-
-          {/* Restore Result */}
-          {restoreResult && (
-            <div className="rounded-lg border border-emerald-200 bg-emerald-50/30 dark:border-emerald-800 dark:bg-emerald-900/10 p-4 space-y-4">
-              <div className="flex items-center gap-2">
-                <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-                <h4 className="text-sm font-semibold text-emerald-800 dark:text-emerald-300">Restore Completed Successfully</h4>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="text-center bg-white/60 dark:bg-black/20 rounded-lg p-3">
-                  <p className="text-2xl font-bold text-emerald-600">{restoreResult.totals.created.toLocaleString()}</p>
-                  <p className="text-xs text-muted-foreground">Records Created</p>
-                </div>
-                <div className="text-center bg-white/60 dark:bg-black/20 rounded-lg p-3">
-                  <p className="text-2xl font-bold text-amber-600">{restoreResult.totals.updated.toLocaleString()}</p>
-                  <p className="text-xs text-muted-foreground">Records Updated</p>
-                </div>
-              </div>
-
-              {/* Per-table results */}
-              <ScrollArea className="max-h-48">
-                <div className="space-y-1">
-                  {Object.entries(restoreResult.results)
-                    .filter(([, r]) => r.created > 0 || r.updated > 0)
-                    .map(([table, info]) => (
-                    <div key={table} className="flex items-center justify-between text-xs bg-white/40 dark:bg-black/10 rounded-md px-3 py-1.5">
-                      <span className="font-medium capitalize">{table.replace(/([A-Z])/g, ' $1').trim()}</span>
-                      <div className="flex items-center gap-2">
-                        {info.created > 0 && (
-                          <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200">
-                            +{info.created} created
-                          </Badge>
-                        )}
-                        {info.updated > 0 && (
-                          <Badge variant="outline" className="text-[10px] bg-amber-50 text-amber-700 border-amber-200">
-                            {info.updated} updated
-                          </Badge>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </ScrollArea>
-
-              <Button variant="outline" onClick={resetRestore} className="w-full">
-                Done
-              </Button>
+              <Button variant="outline" onClick={resetRestore} disabled={restoring}>Close inspection</Button>
             </div>
           )}
 
           {/* Safety Notice */}
-          {!restoreFile && !restorePreview && !restoreResult && (
+          {!restoreFile && !restorePreview && (
             <Alert>
               <Shield className="h-4 w-4" />
-              <AlertTitle>Safety & Rate Limiting</AlertTitle>
+              <AlertTitle>Full recovery</AlertTitle>
               <AlertDescription className="text-xs">
-                Restore requires admin privileges. Maximum 1 restore per 30 minutes. Restore uses upsert logic — existing records
-                are updated by unique key, new records are created. No data is ever deleted.
+                Use the authorized operator's verified PostgreSQL backup and matching private engineering-file snapshot. Rehearse restoration in an isolated environment before any live recovery. No browser JSON import can modify operational records.
               </AlertDescription>
             </Alert>
           )}
         </CardContent>
       </Card>
 
-      {/* ── Backup History Table ──────────────────────────────────────────── */}
+      {/* ── JSON Export History Table ──────────────────────────────────────────── */}
       <Card>
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between">
             <CardTitle className="text-base flex items-center gap-2">
               <History className="h-4 w-4" />
-              Backup History
+              JSON Export History
             </CardTitle>
             {backupHistory.length > 0 && (
               <Badge variant="outline" className="text-[11px]">
@@ -4752,8 +4638,8 @@ export function SettingsBackupPage() {
           {!loadingHistory && backupHistory.length === 0 ? (
             <div className="text-center py-8">
               <Database className="h-10 w-10 text-muted-foreground/30 mx-auto mb-2" />
-              <p className="text-sm text-muted-foreground">No backups yet</p>
-              <p className="text-xs text-muted-foreground">Create your first backup using the button above</p>
+              <p className="text-sm text-muted-foreground">No JSON exports yet</p>
+              <p className="text-xs text-muted-foreground">Download an export using the button above</p>
             </div>
           ) : (
             <div className="overflow-x-auto">

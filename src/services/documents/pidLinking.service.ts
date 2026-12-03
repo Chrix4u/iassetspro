@@ -244,38 +244,31 @@ export class PidLinkingService {
    * Link a P&ID tag to an asset
    */
   static async linkTag(input: LinkTagInput) {
-    // Check for existing link
-    const existing = await db.pidTagLink.findUnique({
-      where: {
-        documentId_tagNumber: {
-          documentId: input.documentId,
-          tagNumber: input.tagNumber,
-        },
-      },
-    });
-
-    if (existing) {
-      return db.pidTagLink.update({
-        where: { id: existing.id },
-        data: {
-          tagType: input.tagType || existing.tagType,
-          assetId: input.assetId,
-          x: input.x,
-          y: input.y,
-        },
-      });
-    }
-
-    return db.pidTagLink.create({
-      data: {
-        documentId: input.documentId,
-        tagNumber: input.tagNumber,
-        tagType: input.tagType || this.classifyTag(input.tagNumber),
-        assetId: input.assetId,
-        x: input.x,
-        y: input.y,
-      },
-    });
+    if(typeof input.tagNumber!=='string'||!input.tagNumber.trim()||input.tagNumber.length>128)throw new Error('Invalid P&ID tag');
+    return db.$transaction(async tx=>{
+      // No compound unique key exists in the current schema. Serialize writers
+      // per document and never choose arbitrarily between historical duplicates.
+      await tx.$queryRaw`SELECT 1::int AS locked FROM pg_advisory_xact_lock(18124018,hashtext(${input.documentId}))`;
+      const doc=await tx.engineeringDocument.findUnique({where:{id:input.documentId},select:{plantId:true}});
+      if(!doc?.plantId)throw new Error('Document requires a recorded plant');
+      if(input.assetId!==undefined){
+        const asset=await tx.asset.findFirst({where:{id:input.assetId,plantId:doc.plantId,isActive:true},select:{id:true}});
+        if(!asset)throw new Error('Asset must belong to the document plant');
+      }
+      const matches=await tx.pidTagLink.findMany({where:{documentId:input.documentId,tagNumber:input.tagNumber},take:2});
+      if(matches.length>1)throw new Error('Duplicate historical tag links require review');
+      const existing=matches[0];
+      if(existing){
+        const changed=(input.assetId!==undefined&&input.assetId!==existing.assetId)||(input.tagType!==undefined&&input.tagType!==existing.tagType)||
+          (input.x!==undefined&&input.x!==existing.x)||(input.y!==undefined&&input.y!==existing.y);
+        return tx.pidTagLink.update({where:{id:existing.id},data:{
+          tagType:input.tagType,assetId:input.assetId,x:input.x,y:input.y,
+          ...(changed?{isVerified:false,verifiedById:null,verifiedAt:null}:{}),
+        }});
+      }
+      return tx.pidTagLink.create({data:{documentId:input.documentId,tagNumber:input.tagNumber,
+        tagType:input.tagType||this.classifyTag(input.tagNumber),assetId:input.assetId,x:input.x,y:input.y}});
+    },{isolationLevel:'ReadCommitted'});
   }
 
   /**
@@ -286,30 +279,9 @@ export class PidLinkingService {
 
     for (const tag of tags) {
       try {
-        const existing = await db.pidTagLink.findUnique({
-          where: {
-            documentId_tagNumber: { documentId, tagNumber: tag.tagNumber },
-          },
-        });
-
-        if (existing) {
-          await db.pidTagLink.update({
-            where: { id: existing.id },
-            data: { tagType: tag.tagType, x: tag.x, y: tag.y },
-          });
-          results.updated++;
-        } else {
-          await db.pidTagLink.create({
-            data: {
-              documentId,
-              tagNumber: tag.tagNumber,
-              tagType: tag.tagType,
-              x: tag.x,
-              y: tag.y,
-            },
-          });
-          results.created++;
-        }
+        const prior=await db.pidTagLink.findFirst({where:{documentId,tagNumber:tag.tagNumber},select:{id:true}});
+        await this.linkTag({documentId,tagNumber:tag.tagNumber,tagType:tag.tagType,x:tag.x,y:tag.y});
+        if(prior)results.updated++;else results.created++;
       } catch {
         results.skipped++;
       }
@@ -323,67 +295,36 @@ export class PidLinkingService {
    * Auto-resolve tags to assets by searching the asset database
    */
   static async resolveTagsToAssets(documentId: string) {
-    const links = await db.pidTagLink.findMany({
-      where: { documentId, assetId: null },
-    });
-
-    let resolved = 0;
-
-    for (const link of links) {
-      const asset = await this.findAssetByTag(link.tagNumber);
-      if (asset) {
-        await db.pidTagLink.update({
-          where: { id: link.id },
-          data: { assetId: asset.id },
-        });
+    const doc=await db.engineeringDocument.findUnique({where:{id:documentId},select:{plantId:true}});
+    if(!doc?.plantId)throw new Error('Document requires a recorded plant');
+    const links=await db.pidTagLink.findMany({where:{documentId,assetId:null}});
+    let resolved=0;
+    for(const link of links){
+      const asset=await this.findAssetByTag(link.tagNumber,doc.plantId);
+      if(asset){
+        await this.linkTag({documentId,tagNumber:link.tagNumber,assetId:asset.id});
         resolved++;
       }
     }
-
-    logger.info('Tag-to-asset resolution completed', { documentId, resolved, total: links.length });
-    return { resolved, total: links.length };
+    return {resolved,total:links.length};
   }
 
-  /**
-   * Find an asset by tag number (exact or fuzzy match)
-   */
-  static async findAssetByTag(tagNumber: string) {
-    // Exact match on assetTag
-    const exact = await db.asset.findFirst({
-      where: { assetTag: tagNumber },
-      select: { id: true, name: true, assetTag: true },
-    });
-
-    if (exact) return exact;
-
-    // Try partial match
-    const normalizedTag = tagNumber.replace(/[-\/]/g, '');
-    const partial = await db.asset.findFirst({
-      where: {
-        OR: [
-          { assetTag: { contains: tagNumber } },
-          { name: { contains: tagNumber } },
-          { assetTag: { contains: normalizedTag } },
-        ],
-      },
-      select: { id: true, name: true, assetTag: true },
-    });
-
-    return partial || null;
+  /** Only exact, unique, same-plant tags may be automatically proposed. */
+  static async findAssetByTag(tagNumber:string,plantId?:string){
+    if(!plantId)return null;
+    const assets=await db.asset.findMany({where:{plantId,isActive:true,assetTag:tagNumber},select:{id:true,name:true,assetTag:true},take:2});
+    return assets.length===1?assets[0]:null;
   }
 
   /**
    * Verify a tag link
    */
   static async verifyTag(linkId: string, verifiedById: string, isVerified: boolean) {
-    return db.pidTagLink.update({
-      where: { id: linkId },
-      data: {
-        isVerified,
-        verifiedById,
-        verifiedAt: new Date(),
-      },
-    });
+    const link=await db.pidTagLink.findUnique({where:{id:linkId}});
+    if(!link)throw new Error('Tag link not found');
+    const doc=await db.engineeringDocument.findUnique({where:{id:link.documentId},select:{plantId:true}});
+    if(isVerified&&(!doc?.plantId||!link.assetId||!await db.asset.findFirst({where:{id:link.assetId,plantId:doc.plantId,isActive:true},select:{id:true}})))throw new Error('A verified tag requires an active same-plant asset');
+    return db.pidTagLink.update({where:{id:linkId},data:{isVerified,verifiedById:isVerified?verifiedById:null,verifiedAt:isVerified?new Date():null}});
   }
 
   /**
@@ -395,16 +336,14 @@ export class PidLinkingService {
 
     const links = await db.pidTagLink.findMany({
       where: { documentId },
-      include: {
-        document: { select: { documentNumber: true } },
-      },
+
     });
 
     // Get asset names for linked tags
     const assetIds = links.filter(l => l.assetId).map(l => l.assetId!);
     const assets = assetIds.length > 0
       ? await db.asset.findMany({
-          where: { id: { in: assetIds } },
+          where: { id: { in: assetIds },plantId:document.plantId,isActive:true },
           select: { id: true, name: true, assetTag: true },
         })
       : [];
@@ -416,9 +355,9 @@ export class PidLinkingService {
       return {
         tagNumber: link.tagNumber,
         tagType: link.tagType || 'unknown',
-        assetId: link.assetId,
+        assetId: asset?.id??null,
         assetName: asset?.name || null,
-        isVerified: link.isVerified,
+        isVerified: Boolean(asset&&link.isVerified),
         x: link.x,
         y: link.y,
       };
@@ -452,9 +391,7 @@ export class PidLinkingService {
    * Generate markup data highlighting unlinked tags
    */
   static async generateMarkupData(documentId: string) {
-    const links = await db.pidTagLink.findMany({
-      where: { documentId },
-    });
+    const links=(await this.analyzeDocument(documentId)).tags;
 
     return {
       documentId,
@@ -498,13 +435,14 @@ export class PidLinkingService {
       where: { documentId, assetId: { not: null } },
     });
 
-    const assetIds = links.map(l => l.assetId!);
+    const scopedAssets=document.plantId?await db.asset.findMany({where:{plantId:document.plantId,isActive:true,id:{in:links.map(l=>l.assetId!).filter(Boolean)}},select:{id:true}}):[];
+    const assetIds=scopedAssets.map(a=>a.id);
 
     // Get affected assets
     const affectedAssets: AffectedAsset[] = [];
     if (assetIds.length > 0) {
       const assets = await db.asset.findMany({
-        where: { id: { in: assetIds } },
+        where: { id: { in: assetIds },plantId:document.plantId,isActive:true },
         select: { id: true, name: true, assetTag: true },
       });
       const assetLinkMap = new Map(links.map(l => [l.assetId!, l.tagNumber]));
@@ -525,6 +463,7 @@ export class PidLinkingService {
       const wos = await db.workOrder.findMany({
         where: {
           assetId: { in: assetIds },
+          plantId:document.plantId,
           status: { notIn: ['completed', 'closed', 'cancelled'] },
         },
         select: { id: true, woNumber: true, title: true, status: true },
@@ -570,44 +509,24 @@ export class PidLinkingService {
    * Get cross-reference: all documents that reference a given asset
    */
   static async getDocumentsForAsset(assetId: string) {
-    const links = await db.pidTagLink.findMany({
-      where: { assetId },
-      include: {
-        document: {
-          select: {
-            id: true,
-            documentNumber: true,
-            title: true,
-            category: true,
-            status: true,
-            version: true,
-            revision: true,
-          },
-        },
-      },
+    const asset=await db.asset.findUnique({where:{id:assetId},select:{plantId:true}});
+    if(!asset?.plantId)return [];
+    const links=await db.pidTagLink.findMany({where:{assetId}});
+    const documents=await db.engineeringDocument.findMany({where:{id:{in:links.map(l=>l.documentId)},plantId:asset.plantId},
+      select:{id:true,documentNumber:true,title:true,category:true,status:true,version:true,revision:true}});
+    const byId=new Map(documents.map(d=>[d.id,d]));
+    return links.flatMap(link=>{
+      const doc=byId.get(link.documentId);
+      return doc?[{documentId:doc.id,documentNumber:doc.documentNumber,title:doc.title,category:doc.category,status:doc.status,
+        version:doc.version,revision:doc.revision,tagNumber:link.tagNumber,tagType:link.tagType,isVerified:link.isVerified}]:[];
     });
-
-    return links.map(link => ({
-      documentId: link.document.id,
-      documentNumber: link.document.documentNumber,
-      title: link.document.title,
-      category: link.document.category,
-      status: link.document.status,
-      version: link.document.version,
-      revision: link.document.revision,
-      tagNumber: link.tagNumber,
-      tagType: link.tagType,
-      isVerified: link.isVerified,
-    }));
   }
 
   /**
    * Line number tracking
    */
   static async getLineNumbers(documentId: string) {
-    const links = await db.pidTagLink.findMany({
-      where: { documentId, tagType: 'line' },
-    });
+    const links=(await this.analyzeDocument(documentId)).tags.filter(link=>link.tagType==='line');
 
     return links.map(link => ({
       tagNumber: link.tagNumber,

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { documentScope,documentPlantFilter,assertDocumentPlant,requireDocument,documentAccessFailure,DocumentAccessError } from '@/lib/document-access';
 import { getSession, hasPermission, isAdmin } from '@/lib/auth';
 import { DocumentIntelligenceService } from '@/services/documents/documentIntelligence.service';
 import { PidLinkingService } from '@/services/documents/pidLinking.service';
@@ -20,6 +21,7 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json();
     const { documentId, text, action } = body;
+    const scope=await documentScope(request,session);
 
     if (action === 'extract_tags') {
       // Extract equipment/instrument tags from provided text
@@ -71,6 +73,7 @@ export async function POST(request: NextRequest) {
       if (!documentId) {
         return NextResponse.json({ success: false, error: 'documentId is required for find_similar' }, { status: 400 });
       }
+      await requireDocument(scope,session,documentId);
       const limit = body.limit || 10;
       const similar = await DocumentIntelligenceService.findSimilar(documentId, limit);
       return NextResponse.json({ success: true, data: similar });
@@ -81,6 +84,7 @@ export async function POST(request: NextRequest) {
       if (!documentId) {
         return NextResponse.json({ success: false, error: 'documentId is required for recommend' }, { status: 400 });
       }
+      await requireDocument(scope,session,documentId);
       const limit = body.limit || 5;
       const recommendations = await AiDocumentSearchService.recommend(documentId, limit);
       return NextResponse.json({ success: true, data: recommendations });
@@ -88,6 +92,7 @@ export async function POST(request: NextRequest) {
 
     if (action === 'analytics') {
       // Get search analytics
+      if(!isAdmin(session)||!scope.isSystemWide)throw new DocumentAccessError(403,'Installation-wide search analytics require system administrator access');
       const analytics = await AiDocumentSearchService.getAnalytics();
       return NextResponse.json({ success: true, data: analytics });
     }
@@ -100,9 +105,12 @@ export async function POST(request: NextRequest) {
       }, { status: 400 });
     }
 
+    if(!isAdmin(session)&&!hasPermission(session,'documents.manage'))throw new DocumentAccessError(403,'Document management permission required');
+    await requireDocument(scope,session,documentId,true);
     const metadata = await DocumentIntelligenceService.processDocument(documentId);
     return NextResponse.json({ success: true, data: metadata });
   } catch (error: unknown) {
+    const denied=documentAccessFailure(error);if(denied)return denied;
     const message = error instanceof Error ? error.message : 'Failed to extract document info';
     return NextResponse.json({ success: false, error: message }, { status: 500 });
   }

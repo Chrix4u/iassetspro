@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { documentScope,documentPlantFilter,assertDocumentPlant,requireDocument,documentAccessFailure,DocumentAccessError } from '@/lib/document-access';
 import { getSession, hasPermission, isAdmin } from '@/lib/auth';
 import { EdmsService } from '@/services/documents/edms.service';
 
@@ -16,10 +17,12 @@ export async function GET(
     }
 
     const { id } = await params;
+    await requireDocument(await documentScope(request,session),session,id,false);
     const revisions = await EdmsService.getRevisionHistory(id);
 
     return NextResponse.json({ success: true, data: revisions });
   } catch (error: unknown) {
+    const denied=documentAccessFailure(error);if(denied)return denied;
     const message = error instanceof Error ? error.message : 'Failed to get revision history';
     return NextResponse.json({ success: false, error: message }, { status: 500 });
   }
@@ -39,6 +42,7 @@ export async function POST(
     }
 
     const { id } = await params;
+    await requireDocument(await documentScope(request,session),session,id,true);
     const body = await request.json();
     const { changeDescription, changeType, fileSize, fileUrl } = body;
 
@@ -57,6 +61,7 @@ export async function POST(
 
     return NextResponse.json({ success: true, data: document });
   } catch (error: unknown) {
+    const denied=documentAccessFailure(error);if(denied)return denied;
     const message = error instanceof Error ? error.message : 'Failed to create revision';
     return NextResponse.json({ success: false, error: message }, { status: 500 });
   }

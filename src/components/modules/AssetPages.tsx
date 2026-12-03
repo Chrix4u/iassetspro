@@ -52,6 +52,7 @@ import { AIAssetGenerator } from '@/components/shared/AIAssetGenerator';
 import { FunctionalLocationPicker } from '@/components/assets/FunctionalLocationPicker';
 import { CommissioningParameterFields, CommissioningMeterFields, type ParameterDraft, type MeterDraft } from '@/components/assets/MachineCommissioningFields';
 import { readMachineParameters } from '@/lib/asset-onboarding';
+import { AssetSetupReview } from '@/components/assets/AssetSetupReview';
 import { AssetBulkOnboarding } from '@/components/assets/AssetBulkOnboarding';
 
 export function AssetsPage() {
@@ -305,6 +306,7 @@ export function AssetsPage() {
       </div>
 
       {showBulkOnboarding&&isAdmin()&&<AssetBulkOnboarding onImported={()=>{setShowBulkOnboarding(false);loadData();}}/>}
+      {(isAdmin()||hasPermission('assets.view')||hasPermission('assets.view_all')||hasPermission('assets.update')||hasPermission('digital_twin.manage'))&&<AssetSetupReview/>}
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {[

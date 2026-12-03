@@ -359,3 +359,8 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [x] #799 exact-head and combined main CI passed all 11 gates; deployment 46998706579 succeeded. Active release 275a83f4 healthy; both protected endpoints reject anonymous access. Repairs UAT 63 scenarios passed. Two production releases retained.
 - [x] Add read-only, paginated open PM work-order exceptions with plant and explicit work-order view-all/management scope, missing/multiple/invalid target reasons, start-block versus already-started execution distinction, and direct work-order navigation. Preserve all historical records; no auto-cancellation or reassignment. Isolated acceptance added; CI pending.
 - [ ] Obtain engineer-confirmed mappings and carry out authorized replacement/retirement and physical inventory/OEM acceptance. Unequal-cost finance policy remains an external decision. Do not infer physical evidence.
+
+### Commissioning readiness alignment — 2026-12-03
+- [x] #800 candidate 82195181 passed all 11 CI gates; merged 4551e14c, identical tree. Main CI 47003657110 pending. Reconciled historical PR file hashes without closing non-identical drafts.
+- [x] Align machine commissioning PM check with the deployed strict part-target policy; reject missing, wrong-asset, non-part, uncommissioned/decommissioned and mismatched schedule targets from ready counts. Report held active task/schedule records and unsupported recurrence separately. Add route and evaluator regressions. No production mutation or physical certification.
+- [ ] Complete candidate CI and release verification, witnessed engineering and inventory evidence.

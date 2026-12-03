@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession, hasPermission, isAdmin } from '@/lib/auth';
 import { getPlantScope, canAccessPlantStrict } from '@/lib/plant-scope';
+import { isPmPartTarget } from '@/lib/maintenance-target-policy';
 import { readMachineParameters } from '@/lib/asset-onboarding';
 import { machinePhotoViewpoint } from '@/lib/machine-photo-views';
 import { allowedProductionMeter, allowedRuntimeMeter } from '@/lib/production-shift-survey';
@@ -44,7 +45,7 @@ export async function GET(request:NextRequest,{params}:{params:Promise<{id:strin
     const eligibleCrewUser={status:'active',plantAccess:{some:{plantId:asset.plantId}}};
     const [
       locationAssignments,registeredComponents,uncommissionedComponents,
-      meters,photos,models,pm,scheduledShifts,shiftsWithLeader,approvedProductionShifts,componentPoints,
+      meters,photos,models,pm,legacySchedules,scheduledShifts,shiftsWithLeader,approvedProductionShifts,componentPoints,
     ]=await Promise.all([
       db.assetFunctionalLocationAssignment.count({where:{
         assetId:id,endedAt:null,
@@ -63,7 +64,10 @@ export async function GET(request:NextRequest,{params}:{params:Promise<{id:strin
       db.assetModel.findMany({where:{assetId:id,filePath:{startsWith:'/api/smart-anatomy/models/'}},
         select:{isActive:true},take:500}),
       db.pmScheduleTask.findMany({where:{assetId:id,isActive:true},
-        select:{basis:true,pmType:true,pmTaskId:true},take:1000}),
+        select:{basis:true,pmType:true,pmTaskId:true,component:{select:{id:true,assetId:true,componentType:true,lifecycleStatus:true}},
+          schedule:{select:{assetId:true,isActive:true,componentId:true}}}}),
+      db.pmSchedule.findMany({where:{assetId:id,isActive:true},
+        select:{component:{select:{id:true,assetId:true,componentType:true,lifecycleStatus:true}}}}),
       db.productionShiftPlan.count({where:window}),
       db.productionShiftPlan.count({where:{
         ...window,
@@ -99,6 +103,10 @@ export async function GET(request:NextRequest,{params}:{params:Promise<{id:strin
       try{await assertPrivateCadStorageReady(cadRoot);cadStorageState='ready';}
       catch{cadStorageState='unsafe';}
     }
+    const eligiblePm=pm.filter(task=>isPmPartTarget(id,task.component)&&(!task.schedule||(task.schedule.isActive&&task.schedule.assetId===id&&task.schedule.componentId===task.component?.id)));
+    const calendarPm=eligiblePm.filter(task=>task.basis==='calendar'||(!task.basis&&task.pmType==='tbm')).length;
+    const meterPm=eligiblePm.filter(task=>task.basis==='meter'||(!task.basis&&task.pmType==='ubm')).length;
+    const pmTargetsNeedingReview=pm.length-calendarPm-meterPm+legacySchedules.filter(schedule=>!isPmPartTarget(id,schedule.component)).length;
     const result=evaluateMachineCommissioningReadiness({
       cadStorageState,
       nameplate:{
@@ -125,10 +133,7 @@ export async function GET(request:NextRequest,{params}:{params:Promise<{id:strin
       // A successful GLB checksum check proves byte integrity, not that this
       // is an authentic manufacturer file for the installed serial/revision.
       oemSourceAuthenticityCertified:false,
-      calendarPm:pm.filter(task=>task.basis==='calendar' ||
-        (!task.basis&&task.pmType==='tbm')).length,
-      meterPm:pm.filter(task=>task.basis==='meter' ||
-        (!task.basis&&task.pmType==='ubm')).length,
+      calendarPm,meterPm,pmTargetsNeedingReview,
       scheduledShifts,shiftsWithLeader,approvedProductionShifts,
     });
 

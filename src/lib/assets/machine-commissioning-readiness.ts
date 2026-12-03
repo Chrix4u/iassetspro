@@ -23,6 +23,7 @@ export interface MachineReadinessEvidence {
   oemSourceAuthenticityCertified:boolean;
   calendarPm:number;
   meterPm:number;
+  pmTargetsNeedingReview?:number;
   scheduledShifts:number;
   shiftsWithLeader:number;
   approvedProductionShifts:number;
@@ -103,10 +104,11 @@ export function evaluateMachineCommissioningReadiness(e:MachineReadinessEvidence
       e.oemSourceAuthenticityCertified?'CAD approved and verified manufacturer authenticity recorded':
       `${e.privateCadApproved} approved visualization model(s), but OEM authenticity remains unverified`),
     check('pm','Preventive maintenance frequencies',
-      e.calendarPm+e.meterPm?'configured':'missing',
-      e.calendarPm+e.meterPm?
-        `${e.calendarPm} calendar/time and ${e.meterPm} meter/usage PM schedules`:
-        'Configure calendar/time or meter/usage PM using approved engineering procedures'),
+      e.pmTargetsNeedingReview?'review':e.calendarPm+e.meterPm?'configured':'missing',
+      (e.calendarPm+e.meterPm?
+        `${e.calendarPm} calendar/time and ${e.meterPm} meter/usage part-level PM tasks`:
+        'Configure calendar/time or meter/usage PM on registered operational parts using approved engineering procedures')+
+      (e.pmTargetsNeedingReview?`. ${e.pmTargetsNeedingReview} active task or schedule records require target/frequency review; do not treat them as ready.`:'')),
     check('shifts','Planner shifts and assigned leaders',
       !e.scheduledShifts?'missing':e.shiftsWithLeader===e.scheduledShifts?'configured':'review',
       !e.scheduledShifts?'Planner must set shifts, production targets and crews':

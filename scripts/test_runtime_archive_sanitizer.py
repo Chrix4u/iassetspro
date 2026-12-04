@@ -55,7 +55,7 @@ class RuntimeArchiveSanitizerTests(unittest.TestCase):
             report = sanitize_runtime_archive(archive, manifest, self.SHA, report_path)
 
             self.assertEqual(set(report["removed_members"]), {"./db", "./db/custom.db"})
-            legacy = b"SQLite format 3\\x00" + b"x" * 64
+            legacy = b"SQLite format 3\x00" + b"x" * 64
             self.assertEqual(report["removed_files"]["db/custom.db"]["size"], len(legacy))
             self.assertEqual(report["removed_files"]["db/custom.db"]["sha256"], hashlib.sha256(legacy).hexdigest())
             self.assertEqual(report["source_sha256"], original_digest)

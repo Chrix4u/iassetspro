@@ -49,7 +49,8 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [x] Add a no-write assignment preview with create/reuse/revise/conflict counts, existing reading counts, exact task links and registered component ancestry. Require explicit confirmation before saving; retain existing limits and readings on conflict.
 - [x] Validate parent ancestry within the selected machine and block assignment for broken, cyclic, over-depth or cross-machine ancestry. Keep the preview read-only; recheck hierarchy and task ownership on the write API. Bound requests at 500 distinct parts / 1,500 part-checkpoints and allow a 90-second serializable transaction.
 - [x] Add API, utility and UI contract regressions. Local evidence: 48/48 tests across seven focused files; ESLint passed; focused TypeScript check passed. No production records were changed.
-- [ ] Run exact-head GitHub CI, merge only after all required checks pass, then verify combined main CI and authorized deployment. Perform isolated populated-state browser acceptance at desktop/tablet/mobile widths and witnessed engineer review of actual part hierarchy, calibrated limits and readings.
+- [x] Run exact-head GitHub CI: commit `02b6b7482959870b883e7f31bb910bfcd5a0a6fc`, workflow run `47443685044` passed all 11 required jobs (migration preflight, lint, unit tests, Repairs TypeScript gate, production container build, production build, three Playwright shards, Repairs UAT, required CI gate). Repairs UAT passed. Build/release artifacts are retained in GitHub Actions; no production records changed.
+- [ ] Complete populated-state visual review at desktop/tablet/mobile widths (automated viewport assertions and screenshots are not a substitute for visual review); obtain engineer-witnessed actual part hierarchy, calibrated limits and readings. Then merge only after required review/protection, verify combined main CI and authorized deployment.
 
 ## P0 — Repairs and inventory
 - [ ] Request, supervisor decision, planner review, conversion to work order, assignment, team lead and safety instructions.
@@ -429,3 +430,11 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [ ] Complete an independent off-host PostgreSQL plus private-CAD restore drill. `/etc/lightworld/offsite-restic.env` and `/etc/lightworld/offsite-recovery-key-escrow-confirmed` are absent, and no rclone remote is configured. An authorized owner must provision an independent remote Restic target and confirm recovery-key escrow outside this VPS before off-site sync/restore can be certified.
 - [x] Audit custom-role permission recovery for #656 using isolated restores of 10-Nov and 14-Nov pre-deploy backups plus read-only live counts. The four extra roles (`planner`, `requester`, `storekeeper`, `team_leader`) have zero mappings in both backups and live DB; no authoritative lost grants evidenced, no permissions changed, no speculative restoration. Record findings on issue #656; keep open for assigned-user/function-access review.
 - [ ] Review remaining divergent/dirty worktrees and old temporary development directories individually; no force-removal or broad recursive deletion.
+
+
+### iAssetsPro PM inspection assignment — exact-head CI checkpoint (2026-12-04)
+- [x] Correct Playwright responsive test serialization: return plain numeric dialog dimensions instead of a DOM element.
+- [x] Exact-head commit `02b6b7482959870b883e7f31bb910bfcd5a0a6fc`; CI run `47443685044` passed all 11 required jobs, including Repairs UAT and production build. Artifact SHA-256 manifests are available from GitHub Actions; release artifact is CI output only and has not been deployed.
+- [ ] Review populated-state screenshots at 390/768/1440 widths; current CI screenshot set includes route-level desktop/mobile captures, while the PM assignment responsive assertions verify viewport bounds.
+- [ ] Engineer-witness actual registered part hierarchy, calibrated limits and inspection readings; do not infer physical acceptance from synthetic fixtures.
+- [ ] PR #821 remains OPEN, merge state CLEAN, no review decision recorded. After acceptance/review, merge through normal protections, verify combined main CI, then deploy only through authorized release workflow and verify live SHA/health.

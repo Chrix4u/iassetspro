@@ -79,10 +79,11 @@ def sanitize_runtime_archive(archive_path, manifest_path, release_sha, report_pa
 
             allowed_member(member)
 
-        if db_paths and set(db_paths) != LEGACY_DB_MEMBERS:
-            raise ValueError("legacy SQLite directory is incomplete or contains unexpected members")
-        if db_paths.count("db") != 1 or (db_paths and db_paths.count("db/custom.db") != 1):
-            raise ValueError("legacy SQLite directory has duplicate or missing members")
+        if db_paths:
+            if set(db_paths) != LEGACY_DB_MEMBERS:
+                raise ValueError("legacy SQLite directory is incomplete or contains unexpected members")
+            if db_paths.count("db") != 1 or db_paths.count("db/custom.db") != 1:
+                raise ValueError("legacy SQLite directory has duplicate or missing members")
 
         indexed = {canonical: member for member, canonical in members if canonical not in LEGACY_DB_MEMBERS}
         for required in ("RELEASE_SHA", "server.js", "prisma/schema.prisma"):

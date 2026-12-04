@@ -54,7 +54,7 @@ class RuntimeArchiveSanitizerTests(unittest.TestCase):
 
             report = sanitize_runtime_archive(archive, manifest, self.SHA, report_path)
 
-            self.assertEqual(set(report["removed_members"]), {"./db/", "./db/custom.db"})
+            self.assertEqual(set(report["removed_members"]), {"./db", "./db/custom.db"})
             self.assertEqual(report["source_sha256"], original_digest)
             self.assertNotEqual(report["runtime_sha256"], original_digest)
             self.assertEqual(inspect_archive(archive, manifest, self.SHA), report["runtime_sha256"])

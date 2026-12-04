@@ -56,7 +56,7 @@ class StoragePolicyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             archive,manifest,sha=self.fixture(d)
             root=pathlib.Path(d)
-            release=root/"runtime";release.mkdir()
+            release=root/f"iassetspro-{sha[:12]}-20261203-120000";release.mkdir()
             (release/"RELEASE_SHA").write_text(sha)
             (release/"server.js").write_text("runtime")
             (release/"prisma").mkdir()
@@ -122,7 +122,7 @@ class StoragePolicyTests(unittest.TestCase):
                 "removed_members":["./db","./db/custom.db"],
                 "removed_files":{"db/custom.db":{"size":len(payload),"sha256":hashlib.sha256(payload).hexdigest()}},
             }
-            with patch.object(maintenance,"SHARED",shared):
+            with patch.object(maintenance,"SHARED",shared), patch.object(maintenance,"ROOT",root):
                 self.assertEqual(maintenance.same_runtime(release,archive,current,previous,report),release/".env")
                 (db_dir/"custom.db").write_bytes(b"SQLite format 3\x00"+b"y"*32)
                 with self.assertRaisesRegex(ValueError,"differs from exact CI artifact"):

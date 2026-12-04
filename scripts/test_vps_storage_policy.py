@@ -89,6 +89,10 @@ class StoragePolicyTests(unittest.TestCase):
             "removed_files":{"db/custom.db":{"size":len(payload),"sha256":hashlib.sha256(payload).hexdigest()}},
         }
         self.assertIs(maintenance.validate_recovery_report(report,sha,runtime),report)
+        clean={"schema_version":1,"release_sha":sha,"source_sha256":runtime,"runtime_sha256":runtime,"removed_members":[],"removed_files":{}}
+        self.assertIs(maintenance.validate_recovery_report(clean,sha,runtime),clean)
+        invalid_clean=dict(clean);invalid_clean["source_sha256"]="c"*64
+        with self.assertRaises(ValueError):maintenance.validate_recovery_report(invalid_clean,sha,runtime)
         invalid=dict(report);invalid["runtime_sha256"]="d"*64
         with self.assertRaises(ValueError):maintenance.validate_recovery_report(invalid,sha,runtime)
         invalid=dict(report);invalid["removed_members"]=["./db","./db/customer.csv"]

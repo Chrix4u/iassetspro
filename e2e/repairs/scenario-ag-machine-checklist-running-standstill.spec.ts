@@ -225,6 +225,21 @@ test('UAT-machine-checklist: running parts, actual readings, corrective draft, a
   await expect(assignmentPreview).toContainText('Temperature');
   await expect(assignmentPreview).toContainText('create');
   await expect(page.getByRole('button', { name: 'Confirm 1 checkpoint changes' })).toBeEnabled();
+  // Verify the populated preview at phone, tablet and desktop widths.
+  for (const width of [390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(assignmentPreview).toContainText('Drive Assembly');
+    await expect(assignmentPreview).toContainText('C314-21-02');
+    const dimensions = await page.evaluate(() => ({
+      viewport: document.documentElement.clientWidth,
+      document: document.documentElement.scrollWidth,
+      dialog: document.querySelector('[role="dialog"]') as HTMLElement | null,
+    }));
+    expect(dimensions.document, `document overflow at ${width}px`).toBeLessThanOrEqual(dimensions.viewport + 2);
+    expect(dimensions.dialog, 'assignment dialog remains mounted').not.toBeNull();
+    expect(dimensions.dialog!.scrollWidth, `dialog overflow at ${width}px`).toBeLessThanOrEqual(dimensions.dialog!.clientWidth + 2);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
   // Opening and reviewing the preview must not write a checkpoint.
   await page.getByRole('button', { name: 'Back to edit' }).click();
   expect(assignmentWrites).toBe(0);

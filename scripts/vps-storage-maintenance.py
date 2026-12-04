@@ -30,6 +30,8 @@ HEAVY = P("/run/lock/lightworld-deploy/heavy-deploy.lock")
 PATTERN = re.compile(r"iassetspro-([0-9a-f]{12})-\d{8}-\d{6}")
 MAX_BYTES = 2*1024**3
 LOGS = P("/root/.pm2/logs")
+# Production release trees are root-owned; the shared parent may belong to the trusted deploy user.
+RELEASE_OWNER = 0 if os.geteuid() == 0 else os.getuid()
 
 def free():
     s=os.statvfs("/")
@@ -38,7 +40,10 @@ def free():
 def sha_for(path):
     if path.parent != ROOT or path.is_symlink() or path.resolve()!=path or not path.is_dir():
         raise ValueError("not a canonical release path")
-    root_owner=ROOT.stat().st_uid
+    root_stat=ROOT.stat()
+    if ROOT.is_symlink() or ROOT.resolve()!=ROOT or not ROOT.is_dir() or root_stat.st_mode&0o022:
+        raise ValueError("release root ownership or permissions are unsafe")
+    root_owner=RELEASE_OWNER
     release_stat=path.stat()
     if release_stat.st_uid!=root_owner or release_stat.st_mode&0o022:
         raise ValueError("release directory ownership or permissions are unsafe")

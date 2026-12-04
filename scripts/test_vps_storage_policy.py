@@ -52,6 +52,17 @@ class StoragePolicyTests(unittest.TestCase):
                 with self.assertRaises(ValueError):maintenance.sha_for(wrong)
                 alias=root/"iassetspro-alias";alias.symlink_to(release,target_is_directory=True)
                 with self.assertRaises(ValueError):maintenance.sha_for(alias)
+    def test_release_root_must_not_be_group_or_world_writable(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=pathlib.Path(d)/"releases";root.mkdir()
+            sha="c"*40
+            release=root/f"iassetspro-{sha[:12]}-20261203-120000";release.mkdir()
+            (release/"RELEASE_SHA").write_text(sha)
+            root.chmod(0o777)
+            with patch.object(maintenance,"ROOT",root):
+                with self.assertRaisesRegex(ValueError,"release root ownership or permissions are unsafe"):
+                    maintenance.sha_for(release)
+
     def test_runtime_comparison_rejects_modified_and_unpublished_files(self):
         with tempfile.TemporaryDirectory() as d:
             archive,manifest,sha=self.fixture(d)

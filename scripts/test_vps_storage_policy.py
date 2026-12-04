@@ -148,6 +148,9 @@ class StoragePolicyTests(unittest.TestCase):
         for marker in ("workflow_dispatch","conclusion","merged_at","production-release","verify_runtime_archive.py","sanitize_runtime_archive.py","sanitization.json","gh release download"):
             self.assertIn(marker,workflow)
         self.assertIn('gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,assets',workflow)
+        self.assertIn("compare_runtime_archives.py",workflow)
+        self.assertIn('sha256sum -c "$file.sha256"',workflow)
+        self.assertNotIn('cmp "release-artifact/$file"',workflow)
         self.assertNotIn('gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag"',workflow)
         self.assertNotIn("iassetspro-deploy-artifact",workflow)
         self.assertNotIn("ssh ",workflow)

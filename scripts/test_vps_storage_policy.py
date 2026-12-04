@@ -98,7 +98,7 @@ class StoragePolicyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             archive,manifest,sha=self.fixture(d)
             root=pathlib.Path(d)
-            release=root/"runtime";release.mkdir()
+            release=root/f"iassetspro-{sha[:12]}-20261203-120000";release.mkdir()
             (release/"RELEASE_SHA").write_text(sha)
             (release/"server.js").write_text("runtime")
             (release/"prisma").mkdir()

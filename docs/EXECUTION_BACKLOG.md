@@ -48,7 +48,7 @@ This is the public-safe engineering execution ledger. Do not include customer id
 ### Preventive-maintenance Action List parameter assignment — 2026-12-04
 - [x] Add a no-write assignment preview with create/reuse/revise/conflict counts, existing reading counts, exact task links and registered component ancestry. Require explicit confirmation before saving; retain existing limits and readings on conflict.
 - [x] Validate parent ancestry within the selected machine and block assignment for broken, cyclic, over-depth or cross-machine ancestry. Keep the preview read-only; recheck hierarchy and task ownership on the write API. Bound requests at 500 distinct parts / 1,500 part-checkpoints and allow a 90-second serializable transaction.
-- [x] Add API, utility and UI contract regressions. Local evidence: 53/53 tests across seven focused files; ESLint passed; focused TypeScript check passed. No production records were changed.
+- [x] Add API, utility and UI contract regressions. Local evidence: 48/48 tests across seven focused files; ESLint passed; focused TypeScript check passed. No production records were changed.
 - [ ] Run exact-head GitHub CI, merge only after all required checks pass, then verify combined main CI and authorized deployment. Perform isolated populated-state browser acceptance at desktop/tablet/mobile widths and witnessed engineer review of actual part hierarchy, calibrated limits and readings.
 
 ## P0 — Repairs and inventory

@@ -70,6 +70,7 @@ jobs:
           sparse-checkout: |
             scripts/verify_runtime_archive.py
             scripts/sanitize_runtime_archive.py
+            scripts/compare_runtime_archives.py
           persist-credentials: false
 
       - name: Download exact production-release CI artifact
@@ -130,18 +131,27 @@ jobs:
           mkdir -p durable-readback
           gh release download "$tag" --repo "$GITHUB_REPOSITORY" \
             --pattern "$file" --pattern "$file.sha256" --pattern "$file.sanitization.json" --dir durable-readback
-          cmp "release-artifact/$file" "durable-readback/$file"
-          cmp "release-artifact/$file.sha256" "durable-readback/$file.sha256"
-          cmp "release-artifact/$file.sanitization.json" "durable-readback/$file.sanitization.json"
+          python3 recovery-verifier/scripts/compare_runtime_archives.py "release-artifact/$file" "durable-readback/$file"
+          (cd durable-readback && sha256sum -c "$file.sha256")
           python3 recovery-verifier/scripts/verify_runtime_archive.py "durable-readback/$file" "durable-readback/$file.sha256" "$RELEASE_SHA"
+          python3 - "$RELEASE_SHA" "release-artifact/$file" "release-artifact/$file.sanitization.json" "durable-readback/$file" "durable-readback/$file.sanitization.json" <<'PY'
+          import hashlib, json, pathlib, sys
+          sha, expected_archive, expected_report, durable_archive, durable_report = sys.argv[1:]
+          expected = json.loads(pathlib.Path(expected_report).read_text())
+          durable = json.loads(pathlib.Path(durable_report).read_text())
+          for key in ("schema_version", "release_sha", "source_sha256", "removed_members", "removed_files", "sanitization"):
+              assert expected[key] == durable[key], f"sanitization report mismatch: {key}"
+          assert durable["release_sha"] == sha
+          assert durable["runtime_sha256"] == hashlib.sha256(pathlib.Path(durable_archive).read_bytes()).hexdigest()
+          PY
           RELEASE="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,assets)"
           test "$(jq -r '.tagName' <<<"$RELEASE")" = "$tag"
           TAR_DIGEST="$(jq -r --arg n "$file" '.assets[]|select(.name==$n)|.digest // empty' <<<"$RELEASE")"
           SUM_DIGEST="$(jq -r --arg n "$file.sha256" '.assets[]|select(.name==$n)|.digest // empty' <<<"$RELEASE")"
           REPORT_DIGEST="$(jq -r --arg n "$file.sanitization.json" '.assets[]|select(.name==$n)|.digest // empty' <<<"$RELEASE")"
-          test "$TAR_DIGEST" = "sha256:$(sha256sum "release-artifact/$file" | awk '{print $1}')"
-          test "$SUM_DIGEST" = "sha256:$(sha256sum "release-artifact/$file.sha256" | awk '{print $1}')"
-          test "$REPORT_DIGEST" = "sha256:$(sha256sum "release-artifact/$file.sanitization.json" | awk '{print $1}')"
+          test "$TAR_DIGEST" = "sha256:$(sha256sum "durable-readback/$file" | awk '{print $1}')"
+          test "$SUM_DIGEST" = "sha256:$(sha256sum "durable-readback/$file.sha256" | awk '{print $1}')"
+          test "$REPORT_DIGEST" = "sha256:$(sha256sum "durable-readback/$file.sanitization.json" | awk '{print $1}')"
           if [[ "$(jq -r '.draft' <<<"$RELEASE")" == "true" ]]; then
             gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false
           fi

@@ -1,3 +1,4 @@
+import copy
 import hashlib
 import io
 import json
@@ -9,17 +10,18 @@ import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from sanitize_runtime_archive import sanitize_runtime_archive
+from compare_runtime_archives import compare_runtime_archives
 from verify_runtime_archive import inspect_archive
 
 
 class RuntimeArchiveSanitizerTests(unittest.TestCase):
     SHA = "a" * 40
 
-    def fixture(self, directory, include_db=False, db_bytes=None, extra_db=None, extra_member=None):
+    def fixture(self, directory, include_db=False, db_bytes=None, extra_db=None, extra_member=None, server_bytes=b"runtime"):
         archive = pathlib.Path(directory) / f"iassetspro-release-{self.SHA}.tar.gz"
         entries = [
             ("./RELEASE_SHA", self.SHA.encode("ascii"), False),
-            ("./server.js", b"runtime", False),
+            ("./server.js", server_bytes, False),
             ("./prisma/schema.prisma", b"datasource db { provider = \"postgresql\" }", False),
         ]
         if include_db:
@@ -77,6 +79,26 @@ class RuntimeArchiveSanitizerTests(unittest.TestCase):
             self.assertEqual(report["removed_files"], {})
             self.assertEqual(report["source_sha256"], report["runtime_sha256"])
             self.assertEqual(inspect_archive(archive, manifest, self.SHA), report["runtime_sha256"])
+
+    def test_compares_runtime_members_without_gzip_or_tar_timestamp_metadata(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive, manifest, report_path = self.fixture(directory)
+            repacked = pathlib.Path(directory) / "repacked.tar.gz"
+            with tarfile.open(archive, "r:gz") as source, tarfile.open(repacked, "w:gz") as target:
+                for member in source:
+                    clone = copy.copy(member)
+                    clone.mtime = 123456789
+                    data = source.extractfile(member) if member.isfile() else None
+                    target.addfile(clone, data)
+            self.assertNotEqual(hashlib.sha256(archive.read_bytes()).hexdigest(), hashlib.sha256(repacked.read_bytes()).hexdigest())
+            self.assertEqual(compare_runtime_archives(archive, repacked), 3)
+
+    def test_rejects_durable_archive_with_changed_runtime_content(self):
+        with tempfile.TemporaryDirectory() as expected_dir, tempfile.TemporaryDirectory() as actual_dir:
+            expected, _, _ = self.fixture(expected_dir)
+            actual, _, _ = self.fixture(actual_dir, server_bytes=b"tampered runtime")
+            with self.assertRaisesRegex(ValueError, "runtime archive contents differ"):
+                compare_runtime_archives(expected, actual)
 
     def test_rejects_non_sqlite_database_before_modifying_archive(self):
         with tempfile.TemporaryDirectory() as directory:

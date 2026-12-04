@@ -147,6 +147,8 @@ class StoragePolicyTests(unittest.TestCase):
         workflow=(pathlib.Path(__file__).parent.parent/".github/workflows/publish-runtime-recovery.yml").read_text()
         for marker in ("workflow_dispatch","conclusion","merged_at","production-release","verify_runtime_archive.py","sanitize_runtime_archive.py","sanitization.json","gh release download"):
             self.assertIn(marker,workflow)
+        self.assertIn('gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,assets',workflow)
+        self.assertNotIn('gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag"',workflow)
         self.assertNotIn("iassetspro-deploy-artifact",workflow)
         self.assertNotIn("ssh ",workflow)
 

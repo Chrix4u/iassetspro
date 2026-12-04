@@ -233,7 +233,10 @@ test('UAT-machine-checklist: running parts, actual readings, corrective draft, a
     const dimensions = await page.evaluate(() => ({
       viewport: document.documentElement.clientWidth,
       document: document.documentElement.scrollWidth,
-      dialog: document.querySelector('[role="dialog"]') as HTMLElement | null,
+      dialog: (() => {
+        const element = document.querySelector('[role="dialog"]') as HTMLElement | null;
+        return element ? { clientWidth: element.clientWidth, scrollWidth: element.scrollWidth } : null;
+      })(),
     }));
     expect(dimensions.document, `document overflow at ${width}px`).toBeLessThanOrEqual(dimensions.viewport + 2);
     expect(dimensions.dialog, 'assignment dialog remains mounted').not.toBeNull();

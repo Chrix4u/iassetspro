@@ -62,6 +62,14 @@ jobs:
           ref: ${{ inputs.release_sha }}
           persist-credentials: false
 
+      - name: Checkout pinned recovery verifier
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: f1a19d26225565364b500cb5f520e8be3489c669
+          path: recovery-verifier
+          sparse-checkout: scripts/verify_runtime_archive.py
+          persist-credentials: false
+
       - name: Download exact production-release CI artifact
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
@@ -81,7 +89,7 @@ jobs:
           test -s "release-artifact/$file"
           test -s "release-artifact/$file.sha256"
           (cd release-artifact && sha256sum -c "$file.sha256")
-          python3 scripts/verify_runtime_archive.py "release-artifact/$file" "release-artifact/$file.sha256" "$RELEASE_SHA"
+          python3 recovery-verifier/scripts/verify_runtime_archive.py "release-artifact/$file" "release-artifact/$file.sha256" "$RELEASE_SHA"
           test "$(tar -xOf "release-artifact/$file" ./RELEASE_SHA | tr -d '\r\n')" = "$RELEASE_SHA"
 
       - name: Publish immutable recovery release and independently verify read-back
@@ -111,7 +119,7 @@ jobs:
           gh release download "$tag" --repo "$GITHUB_REPOSITORY" \
             --pattern "$file" --pattern "$file.sha256" --dir durable-readback
           cmp "release-artifact/$file.sha256" "durable-readback/$file.sha256"
-          python3 scripts/verify_runtime_archive.py "durable-readback/$file" "durable-readback/$file.sha256" "$RELEASE_SHA"
+          python3 recovery-verifier/scripts/verify_runtime_archive.py "durable-readback/$file" "durable-readback/$file.sha256" "$RELEASE_SHA"
           RELEASE="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag")"
           test "$(jq -r '.tag_name' <<<"$RELEASE")" = "$tag"
           TAR_DIGEST="$(jq -r --arg n "$file" '.assets[]|select(.name==$n)|.digest // empty' <<<"$RELEASE")"

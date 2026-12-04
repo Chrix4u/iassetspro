@@ -65,6 +65,7 @@ test('UAT-machine-checklist: running parts, actual readings, corrective draft, a
     });
   }
   let sheetIssued = false;
+  let assignmentWrites = 0;
   const issuedRef = 'IW-C314UAT-20261109-1234567890';
   await page.route((url) => url.pathname === '/api/pm-inspections/sheets', async (route) => {
     if (route.request().method() === 'POST') {
@@ -132,6 +133,13 @@ test('UAT-machine-checklist: running parts, actual readings, corrective draft, a
     });
   });
   await page.route((url) => url.pathname === '/api/pm-inspections/parameter-assignments', async (route) => {
+    if (route.request().method() === 'POST') {
+      assignmentWrites++;
+      await route.fulfill({ status: 200, contentType: 'application/json',
+        body: JSON.stringify({ success: true, data: { created: 1, reused: 0, updated: 0, mapped: 1, conflicted: 0, conflicts: [] } }),
+      });
+      return;
+    }
     const url = new URL(route.request().url());
     expect(url.searchParams.get('assetId')).toBe(machine.id);
     expect(url.searchParams.get('equipmentState')).toBe('running');
@@ -140,8 +148,13 @@ test('UAT-machine-checklist: running parts, actual readings, corrective draft, a
       body: JSON.stringify({ success: true, data: {
         machine,
         parts: [
-          { ...bearing, taskIds: ['pm-vib'], parameters: [vibration] },
-          { ...pulley, taskIds: ['pm-sound'], parameters: [sound] },
+          { ...bearing,
+            hierarchyPath: [{ id: 'assembly', componentCode: 'C314-21', name: 'Drive Assembly' }],
+            hierarchyComplete: true, hierarchyIssue: null,
+            taskIds: ['pm-vib'], parameters: [{ ...vibration, recordCount: 0, linkedTaskIds: [] }],
+          },
+          { ...pulley, hierarchyPath: [], hierarchyComplete: true, hierarchyIssue: null,
+            taskIds: ['pm-sound'], parameters: [{ ...sound, recordCount: 0, linkedTaskIds: [] }] },
         ],
         tasks: [
           { id: 'pm-vib', taskNumber: 8, description: 'Check bearing vibration and temperature', assignedPartCount: 1 },
@@ -199,9 +212,21 @@ test('UAT-machine-checklist: running parts, actual readings, corrective draft, a
   await page.getByRole('option', { name: /#8 Check bearing vibration and temperature/ }).click();
   await expect(setup).toContainText('C314-21-02');
   await expect(setup).toContainText('max 4.5 mm/s');
+  await setup.getByRole('checkbox').first().click();
   await setup.getByRole('button', { name: 'Add', exact: true }).click();
   await setup.getByPlaceholder('Enter engineer-approved maximum').fill('85');
   await expect(setup.getByPlaceholder('Enter engineer-approved maximum')).toHaveValue('85');
+  await setup.getByRole('button', { name: 'Preview assignment' }).click();
+  const assignmentPreview = setup.getByTestId('pm-action-list-assignment-preview');
+  await expect(assignmentPreview).toBeVisible();
+  await expect(assignmentPreview).toContainText('Review before saving');
+  await expect(assignmentPreview).toContainText('Drive Assembly');
+  await expect(assignmentPreview).toContainText('temperature');
+  await expect(assignmentPreview).toContainText('create');
+  await expect(setup.getByRole('button', { name: 'Confirm 1 checkpoint changes' })).toBeEnabled();
+  // Opening and reviewing the preview must not write a checkpoint.
+  await setup.getByRole('button', { name: 'Back to edit' }).click();
+  expect(assignmentWrites).toBe(0);
   await page.getByRole('button', { name: 'Close', exact: true }).last().click();
   await expect(setup).toBeHidden();
 

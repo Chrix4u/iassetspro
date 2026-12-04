@@ -149,6 +149,8 @@ class StoragePolicyTests(unittest.TestCase):
             self.assertIn(marker,workflow)
         self.assertIn('gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,assets',workflow)
         self.assertIn("compare_runtime_archives.py",workflow)
+        self.assertIn("jq -r '.isDraft' <<<\"$RELEASE\"",workflow)
+        self.assertNotIn("jq -r '.draft' <<<\"$RELEASE\"",workflow)
         self.assertIn('sha256sum -c "$file.sha256"',workflow)
         self.assertNotIn('cmp "release-artifact/$file"',workflow)
         self.assertNotIn('gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag"',workflow)

@@ -85,7 +85,7 @@ class StoragePolicyTests(unittest.TestCase):
             finally:os.close(fd)
     def test_recovery_workflow_is_publish_only_and_provenance_gated(self):
         workflow=(pathlib.Path(__file__).parent.parent/".github/workflows/publish-runtime-recovery.yml").read_text()
-        for marker in ("workflow_dispatch","conclusion","merged_at","production-release","verify_runtime_archive.py","gh release download"):
+        for marker in ("workflow_dispatch","conclusion","merged_at","production-release","verify_runtime_archive.py","sanitize_runtime_archive.py","sanitization.json","gh release download"):
             self.assertIn(marker,workflow)
         self.assertNotIn("iassetspro-deploy-artifact",workflow)
         self.assertNotIn("ssh ",workflow)

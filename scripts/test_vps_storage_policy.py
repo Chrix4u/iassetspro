@@ -39,6 +39,12 @@ class StoragePolicyTests(unittest.TestCase):
         self.assertNotIn('case "$real" in "$RELEASES_DIR"/iassetspro-*) rm -rf',core)
         self.assertIn("--lock-fd 9 --cutover",core)
 
+    def test_active_release_sha_newline_is_trimmed_correctly(self):
+        core=(pathlib.Path(__file__).parent/"deploy-production-artifact-core.sh").read_text()
+        line=next(line for line in core.splitlines() if "ACTIVE/RELEASE_SHA" in line)
+        self.assertIn(r"tr -d '\r\n'", line)
+        self.assertNotIn(r"tr -d '\\r\\n'", line)
+
     def test_release_identity_requires_exact_canonical_directory(self):
         with tempfile.TemporaryDirectory() as d:
             root=pathlib.Path(d)/"releases";root.mkdir()

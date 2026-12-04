@@ -286,7 +286,7 @@ pm2 save
 echo "[8/10] Verify active and rollback identity before final health"
 ACTIVE="$(readlink -f "$APP_LINK")"
 [[ "$ACTIVE" == "$NEW_RELEASE" ]] || { echo "STOP: active symlink mismatch"; exit 1; }
-[[ "$(tr -d '\\r\\n' < "$ACTIVE/RELEASE_SHA")" == "$SHA" ]] || { echo "STOP: active SHA mismatch"; exit 1; }
+[[ "$(tr -d '\r\n' < "$ACTIVE/RELEASE_SHA")" == "$SHA" ]] || { echo "STOP: active SHA mismatch"; exit 1; }
 test -d "$OLD_RELEASE"
 echo "[9/10] Defer superseded-release removal until final health and durable recovery checks"
 

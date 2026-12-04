@@ -221,7 +221,7 @@ test('UAT-machine-checklist: running parts, actual readings, corrective draft, a
   await expect(assignmentPreview).toBeVisible();
   await expect(assignmentPreview).toContainText('Review before saving');
   await expect(assignmentPreview).toContainText('Drive Assembly');
-  await expect(assignmentPreview).toContainText('temperature');
+  await expect(assignmentPreview).toContainText('Temperature');
   await expect(assignmentPreview).toContainText('create');
   await expect(setup.getByRole('button', { name: 'Confirm 1 checkpoint changes' })).toBeEnabled();
   // Opening and reviewing the preview must not write a checkpoint.

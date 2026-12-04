@@ -79,7 +79,7 @@ class StoragePolicyTests(unittest.TestCase):
     def test_recovery_report_binds_runtime_and_removed_legacy_sqlite_hash(self):
         sha="a"*40
         runtime="b"*64
-        payload=b"SQLite format 3\\x00"+b"x"*32
+        payload=b"SQLite format 3\x00"+b"x"*32
         report={
             "schema_version":1,
             "release_sha":sha,
@@ -111,7 +111,7 @@ class StoragePolicyTests(unittest.TestCase):
             shared=root/"shared";shared.mkdir()
             (release/"public").mkdir()
             (release/"public/generated-assets").symlink_to(shared,target_is_directory=True)
-            payload=b"SQLite format 3\\x00"+b"x"*32
+            payload=b"SQLite format 3\x00"+b"x"*32
             db_dir=release/"db";db_dir.mkdir()
             (db_dir/"custom.db").write_bytes(payload)
             report={
@@ -124,7 +124,7 @@ class StoragePolicyTests(unittest.TestCase):
             }
             with patch.object(maintenance,"SHARED",shared):
                 self.assertEqual(maintenance.same_runtime(release,archive,current,previous,report),release/".env")
-                (db_dir/"custom.db").write_bytes(b"SQLite format 3\\x00"+b"y"*32)
+                (db_dir/"custom.db").write_bytes(b"SQLite format 3\x00"+b"y"*32)
                 with self.assertRaisesRegex(ValueError,"differs from exact CI artifact"):
                     maintenance.same_runtime(release,archive,current,previous,report)
                 (db_dir/"custom.db").write_bytes(payload)

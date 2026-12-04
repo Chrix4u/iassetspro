@@ -135,6 +135,25 @@ def download(url,path,limit):
             f.write(block)
     return size
 
+def validate_recovery_report(report,sha,runtime_digest):
+    if not isinstance(report,dict) or report.get("schema_version")!=1 or report.get("release_sha")!=sha or report.get("runtime_sha256")!=runtime_digest:
+        raise ValueError("recovery sanitization report identity mismatch")
+    source=report.get("source_sha256")
+    removed=report.get("removed_members")
+    removed_files=report.get("removed_files")
+    if not isinstance(source,str) or not re.fullmatch(r"[0-9a-f]{64}",source) or not isinstance(removed,list) or not isinstance(removed_files,dict):
+        raise ValueError("invalid recovery sanitization report")
+    if removed_files:
+        if set(removed)!={"./db","./db/custom.db"} or set(removed_files)!={"db/custom.db"} or source==runtime_digest:
+            raise ValueError("unrecognized legacy runtime sanitization")
+        meta=removed_files["db/custom.db"]
+        if not isinstance(meta,dict) or type(meta.get("size")) is not int or meta["size"]<=0 or not isinstance(meta.get("sha256"),str) or not re.fullmatch(r"[0-9a-f]{64}",meta["sha256"]):
+            raise ValueError("invalid legacy SQLite evidence")
+    elif removed or source!=runtime_digest:
+        raise ValueError("incomplete recovery sanitization report")
+    return report
+
+
 def recovery_package(sha,tmp):
     tag="runtime-"+sha
     api="https://api.github.com/repos/"+REPO
@@ -143,16 +162,20 @@ def recovery_package(sha,tmp):
     if release.get("draft") or release.get("tag_name")!=tag or ref["object"]["type"]!="commit" or ref["object"]["sha"]!=sha:
         raise ValueError("unverified durable release identity")
     name=f"iassetspro-release-{sha}.tar.gz"
+    report_name=name+".sanitization.json"
     assets={x["name"]:x for x in release["assets"] if x.get("state")=="uploaded"}
-    for n in (name,name+".sha256"):
+    for n,limit in ((name,MAX_BYTES),(name+".sha256",512),(report_name,64*1024)):
         if n not in assets:raise ValueError("missing durable release asset")
-        download(assets[n]["browser_download_url"],tmp/n,MAX_BYTES if n==name else 512)
+        download(assets[n]["browser_download_url"],tmp/n,limit)
     expected=inspect_archive(tmp/name,tmp/(name+".sha256"),sha)
-    if assets[name].get("digest")!="sha256:"+expected or assets[name+".sha256"].get("digest")!="sha256:"+digest(tmp/(name+".sha256")):
+    if assets[name].get("digest")!="sha256:"+expected or assets[name+".sha256"].get("digest")!="sha256:"+digest(tmp/(name+".sha256")) or assets[report_name].get("digest")!="sha256:"+digest(tmp/report_name):
         raise ValueError("release asset digest mismatch")
+    report=json.loads((tmp/report_name).read_text(encoding="utf-8"))
+    validate_recovery_report(report,sha,expected)
     return tmp/name
 
-def same_runtime(path,archive,current,previous):
+
+def same_runtime(path,archive,current,previous,report=None):
     # No unrecognized runtime writes, uploaded files, links or local changes may
     # disappear. Only the deployed shared generated-assets link and replicated
     # private runtime configuration differ from the GitHub package.
@@ -176,6 +199,17 @@ def same_runtime(path,archive,current,previous):
                 if st.st_uid!=owner or st.st_mode&0o022:
                     raise ValueError("runtime directory ownership or permissions are unsafe")
             else:raise ValueError("special runtime file")
+    if report is not None:
+        report=validate_recovery_report(report,sha_for(path),digest(archive))
+        legacy_meta=report["removed_files"].get("db/custom.db")
+        legacy=actual.get("db/custom.db")
+        if legacy is not None:
+            db_dir=path/"db"
+            if legacy_meta is None or db_dir.is_symlink() or not db_dir.is_dir() or {x.name for x in db_dir.iterdir()}!={"custom.db"}:
+                raise ValueError("unverified runtime database payload")
+            if legacy.stat().st_size!=legacy_meta["size"] or digest(legacy)!=legacy_meta["sha256"]:
+                raise ValueError("runtime SQLite payload differs from exact CI artifact")
+            actual.pop("db/custom.db")
     env=actual.pop(".env",None)
     if env is None or env.stat().st_uid!=owner or env.stat().st_nlink!=1 or env.stat().st_mode&0o022 or not any((x/".env").is_file() and not(x/".env").is_symlink() and digest(x/".env")==digest(env) for x in (current,previous)):
         raise ValueError("unique, unsafe or missing runtime configuration")
@@ -302,7 +336,8 @@ def main():
             # Validate downloadable permanent assets and every local runtime file.
             with tempfile.TemporaryDirectory(prefix="release-check-",dir=OPS) as d:
                 archive=recovery_package(sha,P(d))
-                env=same_runtime(path,archive,current,previous)
+                recovery_report=json.loads((P(d)/(archive.name+".sanitization.json")).read_text(encoding="utf-8"))
+                env=same_runtime(path,archive,current,previous,recovery_report)
                 size=int(subprocess.check_output(["du","-sxB1","--",str(path)]).split()[0])
                 if args.apply:
                     healthy()

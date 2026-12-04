@@ -187,7 +187,7 @@ def recovery_package(sha,tmp):
             "removed_members":[],
             "removed_files":{},
         }
-        (tmp/report_name).write_text(json.dumps(report,sort_keys=True)+"\\n",encoding="utf-8")
+        (tmp/report_name).write_text(json.dumps(report,sort_keys=True)+"\n",encoding="utf-8")
     validate_recovery_report(report,sha,expected)
     return tmp/name
 

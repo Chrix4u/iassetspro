@@ -12,7 +12,6 @@ import hashlib
 import json
 import os
 import pathlib
-import re
 import tarfile
 import tempfile
 
@@ -52,7 +51,7 @@ def sanitize_runtime_archive(archive_path, manifest_path, release_sha, report_pa
     members = []
     seen = set()
     db_paths = []
-    sqlite_member = None
+    removed_files = {}
 
     with tarfile.open(archive, "r:gz") as source:
         for member in source:
@@ -71,9 +70,20 @@ def sanitize_runtime_archive(archive_path, manifest_path, release_sha, report_pa
                 if canonical != "db/custom.db" or not member.isfile():
                     raise ValueError("unexpected legacy database payload: " + canonical)
                 stream = source.extractfile(member)
-                if stream is None or stream.read(len(SQLITE_MAGIC)) != SQLITE_MAGIC:
+                if stream is None:
+                    raise ValueError("legacy db/custom.db cannot be read")
+                hasher = hashlib.sha256()
+                header = stream.read(len(SQLITE_MAGIC))
+                if header != SQLITE_MAGIC:
                     raise ValueError("legacy db/custom.db is not a SQLite database")
-                sqlite_member = canonical
+                hasher.update(header)
+                size = len(header)
+                for block in iter(lambda: stream.read(1024 * 1024), b""):
+                    hasher.update(block)
+                    size += len(block)
+                if size != member.size:
+                    raise ValueError("legacy db/custom.db size mismatch")
+                removed_files[canonical] = {"size": size, "sha256": hasher.hexdigest()}
                 db_paths.append(canonical)
                 continue
 
@@ -121,6 +131,7 @@ def sanitize_runtime_archive(archive_path, manifest_path, release_sha, report_pa
         "source_sha256": source_digest,
         "runtime_sha256": runtime_digest,
         "removed_members": removed,
+        "removed_files": removed_files,
         "sanitization": (
             "Removed the obsolete root-level SQLite database db/custom.db; "
             "the deployed application uses PostgreSQL."

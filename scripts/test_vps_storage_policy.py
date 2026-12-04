@@ -56,7 +56,7 @@ class StoragePolicyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             archive,manifest,sha=self.fixture(d)
             root=pathlib.Path(d)
-            release=root/"runtime";release.mkdir()
+            release=root/f"iassetspro-{sha[:12]}-20261203-120000";release.mkdir()
             (release/"RELEASE_SHA").write_text(sha)
             (release/"server.js").write_text("runtime")
             (release/"prisma").mkdir()
@@ -76,6 +76,66 @@ class StoragePolicyTests(unittest.TestCase):
                 (release/"server.js").write_text("runtime")
                 (release/"unexpected.txt").write_text("not in durable release")
                 with self.assertRaises(ValueError):maintenance.same_runtime(release,archive,current,previous)
+    def test_recovery_report_binds_runtime_and_removed_legacy_sqlite_hash(self):
+        sha="a"*40
+        runtime="b"*64
+        payload=b"SQLite format 3\x00"+b"x"*32
+        report={
+            "schema_version":1,
+            "release_sha":sha,
+            "source_sha256":"c"*64,
+            "runtime_sha256":runtime,
+            "removed_members":["./db","./db/custom.db"],
+            "removed_files":{"db/custom.db":{"size":len(payload),"sha256":hashlib.sha256(payload).hexdigest()}},
+        }
+        self.assertIs(maintenance.validate_recovery_report(report,sha,runtime),report)
+        clean={"schema_version":1,"release_sha":sha,"source_sha256":runtime,"runtime_sha256":runtime,"removed_members":[],"removed_files":{}}
+        self.assertIs(maintenance.validate_recovery_report(clean,sha,runtime),clean)
+        invalid_clean=dict(clean);invalid_clean["source_sha256"]="c"*64
+        with self.assertRaises(ValueError):maintenance.validate_recovery_report(invalid_clean,sha,runtime)
+        invalid=dict(report);invalid["runtime_sha256"]="d"*64
+        with self.assertRaises(ValueError):maintenance.validate_recovery_report(invalid,sha,runtime)
+        invalid=dict(report);invalid["removed_members"]=["./db","./db/customer.csv"]
+        with self.assertRaises(ValueError):maintenance.validate_recovery_report(invalid,sha,runtime)
+
+    def test_runtime_comparison_allows_only_exact_ci_removed_legacy_sqlite_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            archive,manifest,sha=self.fixture(d)
+            root=pathlib.Path(d)
+            release=root/f"iassetspro-{sha[:12]}-20261203-120000";release.mkdir()
+            (release/"RELEASE_SHA").write_text(sha)
+            (release/"server.js").write_text("runtime")
+            (release/"prisma").mkdir()
+            (release/"prisma/schema.prisma").write_text("schema")
+            (release/".env").write_text("SYNTHETIC=secret")
+            current=root/"current";previous=root/"previous"
+            current.mkdir();previous.mkdir()
+            (current/".env").write_text("SYNTHETIC=secret")
+            (previous/".env").write_text("SYNTHETIC=secret")
+            shared=root/"shared";shared.mkdir()
+            (release/"public").mkdir()
+            (release/"public/generated-assets").symlink_to(shared,target_is_directory=True)
+            payload=b"SQLite format 3\x00"+b"x"*32
+            db_dir=release/"db";db_dir.mkdir()
+            (db_dir/"custom.db").write_bytes(payload)
+            report={
+                "schema_version":1,
+                "release_sha":sha,
+                "source_sha256":"c"*64,
+                "runtime_sha256":maintenance.digest(archive),
+                "removed_members":["./db","./db/custom.db"],
+                "removed_files":{"db/custom.db":{"size":len(payload),"sha256":hashlib.sha256(payload).hexdigest()}},
+            }
+            with patch.object(maintenance,"SHARED",shared), patch.object(maintenance,"ROOT",root):
+                self.assertEqual(maintenance.same_runtime(release,archive,current,previous,report),release/".env")
+                (db_dir/"custom.db").write_bytes(b"SQLite format 3\x00"+b"y"*32)
+                with self.assertRaisesRegex(ValueError,"differs from exact CI artifact"):
+                    maintenance.same_runtime(release,archive,current,previous,report)
+                (db_dir/"custom.db").write_bytes(payload)
+                (db_dir/"extra.txt").write_text("not part of the CI artifact")
+                with self.assertRaisesRegex(ValueError,"unverified runtime database payload"):
+                    maintenance.same_runtime(release,archive,current,previous,report)
+
     def test_maintenance_locks_are_exclusive(self):
         with tempfile.TemporaryDirectory() as d:
             lock=pathlib.Path(d)/"deploy.lock"
@@ -85,7 +145,7 @@ class StoragePolicyTests(unittest.TestCase):
             finally:os.close(fd)
     def test_recovery_workflow_is_publish_only_and_provenance_gated(self):
         workflow=(pathlib.Path(__file__).parent.parent/".github/workflows/publish-runtime-recovery.yml").read_text()
-        for marker in ("workflow_dispatch","conclusion","merged_at","production-release","verify_runtime_archive.py","gh release download"):
+        for marker in ("workflow_dispatch","conclusion","merged_at","production-release","verify_runtime_archive.py","sanitize_runtime_archive.py","sanitization.json","gh release download"):
             self.assertIn(marker,workflow)
         self.assertNotIn("iassetspro-deploy-artifact",workflow)
         self.assertNotIn("ssh ",workflow)

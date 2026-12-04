@@ -10,11 +10,11 @@
 
 ## Release publication and retention
 
-- Each successful production deployment publishes an immutable `runtime-<full-commit-sha>` Git tag and a permanent GitHub Release containing the runtime archive and its SHA-256 manifest.
+- Each successful production deployment publishes an immutable `runtime-<full-commit-sha>` Git tag and a permanent GitHub Release containing the runtime archive and its SHA-256 manifest. Historical recovery publications also attach a sanitization report when an obsolete build payload must be removed.
 - The deployer verifies the exact commit provenance, immutable tag, release assets, GitHub asset digests, independent download, checksum, and runtime archive before deployment.
 - Retain the currently deployed and immediately previous known-good release for each active deployment environment. Keep an additional release only for a documented active migration, compatibility dependency, or investigation.
 - The private known-good marker records the current and previous release SHAs only after final local and public health checks succeed.
-- Never delete a release merely because it is old or has a familiar name. The cleanup process verifies the canonical release directory, embedded full SHA, permanent GitHub recovery asset, archive checksum, and every runtime file against that asset.
+- Never delete a release merely because it is old or has a familiar name. The cleanup process verifies the canonical release directory, embedded full SHA, permanent GitHub recovery asset, archive checksum, sanitization report when present, and every runtime file against that asset. A legacy `db/custom.db` file is tolerated only when the report records its exact CI-artifact SHA-256 and size, the local file matches both, and it is the only entry in the root `db` directory; every other database or extra file is held.
 - Before removal, check running processes, open files, PM2 definitions, mounts, service and scheduled-task definitions, web-server configuration, symlinks, and other dependencies. Preserve a release if any check is inconclusive.
 - Preserve environment configuration. A retired release's environment file may be retained in the restricted operations area only when its content is byte-identical to a currently retained configuration.
 
@@ -28,6 +28,10 @@ The project maintenance procedure is `scripts/vps-storage-maintenance.py`, inclu
 - Expired incoming deployment artifacts are eligible only after seven days, with no active references, exact expected contents, and byte-for-byte equality to a separately downloadable permanent GitHub release.
 - Rotated application logs are compressed only after the retention age, content-integrity, and inactive-file checks pass. Existing log rotation remains authoritative.
 - Keep the existing project-specific development-cache maintenance, encrypted private-engineering backup schedule, and central VPS storage monitoring. Do not create competing server-wide cleanup timers or prune shared dependencies.
+
+
+
+Historical recovery artifacts may contain the obsolete root-level `db/custom.db` file, even though the deployed application uses PostgreSQL. Do not weaken the runtime verifier or publish this file. The publish-only recovery workflow verifies the original CI artifact checksum, confirms the exact SQLite signature and path, removes only that file and its empty parent directory, and attaches a report containing the source/runtime digests plus the removed file's size and SHA-256. Retention may account for the local legacy file only after independently verifying that evidence against the exact release; any mismatch or additional content blocks deletion.
 
 ## Storage utilization thresholds
 

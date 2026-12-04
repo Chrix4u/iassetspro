@@ -65,9 +65,11 @@ jobs:
       - name: Checkout pinned recovery verifier
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: f1a19d26225565364b500cb5f520e8be3489c669
+          ref: ${{ github.sha }}
           path: recovery-verifier
-          sparse-checkout: scripts/verify_runtime_archive.py
+          sparse-checkout: |
+            scripts/verify_runtime_archive.py
+            scripts/sanitize_runtime_archive.py
           persist-credentials: false
 
       - name: Download exact production-release CI artifact
@@ -89,8 +91,18 @@ jobs:
           test -s "release-artifact/$file"
           test -s "release-artifact/$file.sha256"
           (cd release-artifact && sha256sum -c "$file.sha256")
+          python3 recovery-verifier/scripts/sanitize_runtime_archive.py "release-artifact/$file" "release-artifact/$file.sha256" "$RELEASE_SHA" "release-artifact/$file.sanitization.json"
+          (cd release-artifact && sha256sum -c "$file.sha256")
           python3 recovery-verifier/scripts/verify_runtime_archive.py "release-artifact/$file" "release-artifact/$file.sha256" "$RELEASE_SHA"
           test "$(tar -xOf "release-artifact/$file" ./RELEASE_SHA | tr -d '\r\n')" = "$RELEASE_SHA"
+          python3 - "$RELEASE_SHA" "release-artifact/$file" "release-artifact/$file.sanitization.json" <<'PY'
+          import hashlib, json, pathlib, sys
+          sha, archive, report_path = sys.argv[1:]
+          report = json.loads(pathlib.Path(report_path).read_text())
+          assert report["release_sha"] == sha
+          assert report["runtime_sha256"] == hashlib.sha256(pathlib.Path(archive).read_bytes()).hexdigest()
+          assert isinstance(report["removed_members"], list)
+          PY
 
       - name: Publish immutable recovery release and independently verify read-back
         env:
@@ -110,22 +122,26 @@ jobs:
               -f "ref=refs/tags/$tag" -f "sha=$RELEASE_SHA" >/dev/null
           fi
           if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$tag" "release-artifact/$file" "release-artifact/$file.sha256" \
+            gh release create "$tag" "release-artifact/$file" "release-artifact/$file.sha256" "release-artifact/$file.sanitization.json" \
               --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
               --title "iAssetsPro runtime ${RELEASE_SHA}" \
-              --notes "Exact successful main CI run ${{ inputs.ci_run_id }}; application runtime only. No database, customer records, credentials or private engineering files."
+              --notes "Derived from exact successful main CI run ${{ inputs.ci_run_id }}. Legacy obsolete SQLite payload is excluded and documented in the attached sanitization report. No database, customer records, credentials or private engineering files."
           fi
           mkdir -p durable-readback
           gh release download "$tag" --repo "$GITHUB_REPOSITORY" \
-            --pattern "$file" --pattern "$file.sha256" --dir durable-readback
+            --pattern "$file" --pattern "$file.sha256" --pattern "$file.sanitization.json" --dir durable-readback
+          cmp "release-artifact/$file" "durable-readback/$file"
           cmp "release-artifact/$file.sha256" "durable-readback/$file.sha256"
+          cmp "release-artifact/$file.sanitization.json" "durable-readback/$file.sanitization.json"
           python3 recovery-verifier/scripts/verify_runtime_archive.py "durable-readback/$file" "durable-readback/$file.sha256" "$RELEASE_SHA"
           RELEASE="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag")"
           test "$(jq -r '.tag_name' <<<"$RELEASE")" = "$tag"
           TAR_DIGEST="$(jq -r --arg n "$file" '.assets[]|select(.name==$n)|.digest // empty' <<<"$RELEASE")"
           SUM_DIGEST="$(jq -r --arg n "$file.sha256" '.assets[]|select(.name==$n)|.digest // empty' <<<"$RELEASE")"
+          REPORT_DIGEST="$(jq -r --arg n "$file.sanitization.json" '.assets[]|select(.name==$n)|.digest // empty' <<<"$RELEASE")"
           test "$TAR_DIGEST" = "sha256:$(sha256sum "release-artifact/$file" | awk '{print $1}')"
           test "$SUM_DIGEST" = "sha256:$(sha256sum "release-artifact/$file.sha256" | awk '{print $1}')"
+          test "$REPORT_DIGEST" = "sha256:$(sha256sum "release-artifact/$file.sanitization.json" | awk '{print $1}')"
           if [[ "$(jq -r '.draft' <<<"$RELEASE")" == "true" ]]; then
             gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false
           fi
@@ -134,5 +150,6 @@ jobs:
           echo "- Commit: `$RELEASE_SHA`" >> "$GITHUB_STEP_SUMMARY"
           echo "- CI run: `${{ inputs.ci_run_id }}`" >> "$GITHUB_STEP_SUMMARY"
           echo "- Release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Legacy SQLite sanitization report: `$file.sanitization.json`" >> "$GITHUB_STEP_SUMMARY"
           echo "- Independent download, SHA-256 manifest and runtime validation: **passed**" >> "$GITHUB_STEP_SUMMARY"
           echo "- Production deployment: **not performed**" >> "$GITHUB_STEP_SUMMARY"

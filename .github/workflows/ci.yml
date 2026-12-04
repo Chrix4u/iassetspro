@@ -58,7 +58,7 @@ jobs:
         run: |
           bash -n scripts/deploy-production-artifact.sh
           bash -n scripts/deploy-production-artifact-core.sh
-          python3 -m unittest discover -s scripts -p 'test_vps_storage_policy.py'
+          python3 -m unittest discover -s scripts -p 'test_*.py'
       - name: Run ESLint
         run: bun run lint
 

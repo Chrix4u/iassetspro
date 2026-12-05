@@ -627,8 +627,8 @@ export function DateRangePicker({
     return (
       <FieldWrapper label={label} className={className}>
         <div className="space-y-2">
-          <div className="relative">
-            <Calendar className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+          <label className="block min-w-0 space-y-1">
+            <span className="block text-xs text-muted-foreground">From</span>
             <Input
               type="date"
               value={from ?? ''}
@@ -637,18 +637,15 @@ export function DateRangePicker({
               }}
               placeholder="dd/mm/yyyy"
               className={cn(
-                'h-11 w-full rounded-md border bg-background pl-10 pr-3 text-sm shadow-xs outline-none transition-colors',
+                'h-11 w-full min-w-0 rounded-md border bg-background px-3 text-sm shadow-xs outline-none transition-colors',
                 'focus:border-ring focus:ring-ring/50 focus:ring-[3px]',
                 'placeholder:text-muted-foreground',
                 'dark:bg-input/30 dark:border-input dark:text-foreground'
               )}
             />
-            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
-              From
-            </span>
-          </div>
-          <div className="relative">
-            <Calendar className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+          </label>
+          <label className="block min-w-0 space-y-1">
+            <span className="block text-xs text-muted-foreground">To</span>
             <Input
               type="date"
               value={to ?? ''}
@@ -657,16 +654,13 @@ export function DateRangePicker({
               }}
               placeholder="dd/mm/yyyy"
               className={cn(
-                'h-11 w-full rounded-md border bg-background pl-10 pr-3 text-sm shadow-xs outline-none transition-colors',
+                'h-11 w-full min-w-0 rounded-md border bg-background px-3 text-sm shadow-xs outline-none transition-colors',
                 'focus:border-ring focus:ring-ring/50 focus:ring-[3px]',
                 'placeholder:text-muted-foreground',
                 'dark:bg-input/30 dark:border-input dark:text-foreground'
               )}
             />
-            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
-              To
-            </span>
-          </div>
+          </label>
         </div>
       </FieldWrapper>
     )

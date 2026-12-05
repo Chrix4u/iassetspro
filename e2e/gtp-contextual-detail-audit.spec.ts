@@ -2,7 +2,7 @@ import {test,expect} from '@playwright/test';
 
 const routes=['asset-detail','mr-detail','wo-detail','digital-twin-viewer'] as const;
 for(const route of routes){
- test('Contextual route audit: '+route+' uses real records at desktop and mobile widths',async({page,context,request},info)=>{
+ test('Contextual route audit: '+route+' uses real records at desktop, tablet and mobile widths',async({page,context,request},info)=>{
   test.setTimeout(120000);
   if(process.env.PLAYWRIGHT_BASE_URL!=='http://127.0.0.1:3000'||!process.env.DATABASE_URL?.includes('/platform_e2e?')){
    if(process.env.CI)throw new Error('Requires isolated platform CI');
@@ -50,7 +50,7 @@ for(const route of routes){
   page.on('pageerror',error=>errors.push(error.message));
   page.on('console',message=>{if(message.type()==='error'&&/EAM RENDER ERROR|UNHANDLED ERROR|UNHANDLED PROMISE REJECTION|\[PageSwitcher\] Failed/.test(message.text()))errors.push(message.text());});
   page.on('response',response=>{const url=new URL(response.url());if(url.origin==='http://127.0.0.1:3000'&&url.pathname.startsWith('/api/')&&response.status()>=500)failures.push(response.status()+' '+url.pathname);});
-  for(const [width,height] of [[1440,900],[390,844]]){
+  for(const [width,height] of [[1440,900],[768,900],[390,844]]){
    await page.setViewportSize({width,height});
    const params=route==='digital-twin-viewer'?'view=viewer&twinId='+encodeURIComponent(id):'id='+encodeURIComponent(id);
    await page.goto('/#/'+route+'?'+params);

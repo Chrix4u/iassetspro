@@ -86,7 +86,7 @@ const pages = [
 ] as const;
 
 for (const [phase, route, heading] of pages) {
-  test(`Final route audit ${phase}: ${route} renders at desktop and mobile widths`, async ({page,context,request},info) => {
+  test(`Final route audit ${phase}: ${route} renders at desktop, tablet and mobile widths`, async ({page,context,request},info) => {
     test.setTimeout(90_000);
     if (process.env.PLAYWRIGHT_BASE_URL !== 'http://127.0.0.1:3000' ||
         !process.env.DATABASE_URL?.includes('/platform_e2e?')) {
@@ -111,7 +111,7 @@ for (const [phase, route, heading] of pages) {
         new URL(response.url()).pathname.startsWith('/api/') && response.status()>=500)
         serverFailures.push(response.status()+' '+new URL(response.url()).pathname);
     });
-    for(const [width,height] of [[1440,900],[390,844]]) {
+    for(const [width,height] of [[1440,900],[768,900],[390,844]]) {
       await page.setViewportSize({width,height});
       await page.goto('/#/'+route);
       const main=page.getByRole('main');
@@ -132,7 +132,7 @@ for (const [phase, route, heading] of pages) {
 }
 
 
-test('maintenance request shortcut opens creation form at desktop and mobile widths',async({page,context,request},info)=>{
+test('maintenance request shortcut opens creation form at desktop, tablet and mobile widths',async({page,context,request},info)=>{
   test.setTimeout(90000);
   if(process.env.PLAYWRIGHT_BASE_URL!=='http://127.0.0.1:3000'||!process.env.DATABASE_URL?.includes('/platform_e2e?')){
     if(process.env.CI)throw new Error('Requires isolated platform CI');
@@ -143,7 +143,7 @@ test('maintenance request shortcut opens creation form at desktop and mobile wid
   const token=(await login.json()).data.token;
   expect(token).toBeTruthy();
   await context.addInitScript(token=>localStorage.setItem('eam_token',token),token);
-  for(const [width,height] of [[1440,900],[390,844]]){
+  for(const [width,height] of [[1440,900],[768,900],[390,844]]){
     await page.setViewportSize({width,height});
     await page.goto('/#/create-mr');
     const form=page.getByRole('dialog',{name:'Create Maintenance Request'});

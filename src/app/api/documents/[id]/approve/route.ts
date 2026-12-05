@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { documentScope,documentPlantFilter,assertDocumentPlant,requireDocument,documentAccessFailure,DocumentAccessError } from '@/lib/document-access';
 import { getSession, hasPermission, isAdmin } from '@/lib/auth';
 import { EdmsService, type DocumentStatus } from '@/services/documents/edms.service';
 
@@ -16,6 +17,7 @@ export async function POST(
     }
 
     const { id } = await params;
+    await requireDocument(await documentScope(request,session),session,id,true);
     const body = await request.json();
     const { action, notes } = body;
 
@@ -67,6 +69,7 @@ export async function POST(
 
     return NextResponse.json({ success: false, error: `Unknown action: ${action}` }, { status: 400 });
   } catch (error: unknown) {
+    const denied=documentAccessFailure(error);if(denied)return denied;
     const message = error instanceof Error ? error.message : 'Failed to process approval';
     return NextResponse.json({ success: false, error: message }, { status: 500 });
   }

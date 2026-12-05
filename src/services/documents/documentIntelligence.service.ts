@@ -5,6 +5,7 @@
 // ============================================================================
 
 import { db } from '@/lib/db';
+import { documentJson } from '@/lib/document-json';
 import { createLogger } from '@/lib/logger';
 import { PidLinkingService } from './pidLinking.service';
 
@@ -86,6 +87,7 @@ export interface SimilarityResult {
 }
 
 export interface ClassificationResult {
+  tags:string[];
   category: string;
   discipline: string;
   confidence: number;
@@ -141,28 +143,9 @@ export class DocumentIntelligenceService {
    * In production, this would call Tesseract, AWS Textract, or similar
    */
   static async extractText(fileUrl: string, fileMimeType?: string): Promise<ExtractionResult> {
-    logger.info('Text extraction started', { fileUrl, mimeType: fileMimeType });
-
-    // Simulated extraction — in production, integrate actual OCR engine
-    const result: ExtractionResult = {
-      text: '',
-      confidence: 0.0,
-      language: 'en',
-      pageCount: 1,
-    };
-
-    // For text-based formats (PDF, DOCX), use native extraction
-    if (fileMimeType === 'text/plain' || fileMimeType === 'text/csv') {
-      result.confidence = 0.99;
-    } else if (fileMimeType === 'application/pdf') {
-      result.confidence = 0.85;
-    } else if (fileMimeType?.startsWith('image/')) {
-      result.confidence = 0.75;
-    } else {
-      result.confidence = 0.6;
-    }
-
-    return result;
+    // No OCR/file adapter is configured. Do not fabricate extraction confidence
+    // or fetch an arbitrary URL supplied by a document record.
+    return {text:'',confidence:0,language:'unknown',pageCount:0};
   }
 
   /**
@@ -492,6 +475,7 @@ export class DocumentIntelligenceService {
         title: true,
         description: true,
         category: true,
+        plantId:true,
         extractedText: true,
         tags: true,
       },
@@ -511,6 +495,7 @@ export class DocumentIntelligenceService {
     const candidates = await db.engineeringDocument.findMany({
       where: {
         id: { not: documentId },
+        plantId:doc.plantId,
         OR: [
           { category: doc.category },
           { title: { contains: doc.title.split(' ')[0] } },
@@ -586,6 +571,7 @@ export class DocumentIntelligenceService {
     if (!doc) throw new Error(`Document not found: ${documentId}`);
 
     const text = doc.extractedText || '';
+    if(!text.trim())throw new Error('No recorded extracted text is available; supply genuine document text before processing');
 
     // Extract title block
     const titleBlock = this.parseTitleBlock(text);
@@ -603,7 +589,7 @@ export class DocumentIntelligenceService {
     await db.engineeringDocument.update({
       where: { id: documentId },
       data: {
-        metadata: metadata as unknown as Record<string, unknown>,
+        metadata: documentJson(metadata),
         tags: autoTags,
       },
     });

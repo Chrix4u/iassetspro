@@ -5,6 +5,7 @@
 // ============================================================================
 
 import { db } from '@/lib/db';
+import { documentJson } from '@/lib/document-json';
 import { createLogger } from '@/lib/logger';
 
 const logger = createLogger('AiDocumentSearchService');
@@ -19,6 +20,7 @@ export interface SearchQuery {
   page?: number;
   limit?: number;
   userId?: string;
+  plantIds?: string[];
 }
 
 export interface SearchFilters {
@@ -150,6 +152,7 @@ export class AiDocumentSearchService {
       page = 1,
       limit = 20,
       userId,
+      plantIds,
     } = input;
 
     const interpretation = this.interpretQuery(query);
@@ -168,7 +171,7 @@ export class AiDocumentSearchService {
 
       // Also search in tags (JSON field)
       const tagConditions = interpretation.extractedTerms.map(term => ({
-        tags: { path: '$', string_contains: term },
+        tags: { array_contains: [term] },
       }));
 
       where.OR = [...termConditions, ...tagConditions];
@@ -178,7 +181,8 @@ export class AiDocumentSearchService {
     if (filters.category) where.category = filters.category;
     if (filters.status) where.status = filters.status;
     if (filters.discipline) where.discipline = filters.discipline;
-    if (filters.plantId) where.plantId = filters.plantId;
+    if(plantIds!==undefined)where.plantId={in:plantIds};
+    else if (filters.plantId) where.plantId = filters.plantId;
     if (filters.area) where.area = filters.area;
     if (filters.createdById) where.createdById = filters.createdById;
     if (filters.folderPath) where.folderPath = { startsWith: filters.folderPath };
@@ -191,7 +195,7 @@ export class AiDocumentSearchService {
     }
 
     if (filters.tags && filters.tags.length > 0) {
-      where.tags = { path: '$', array_contains: filters.tags };
+      where.tags = { array_contains: filters.tags };
     }
 
     // Execute search
@@ -207,7 +211,7 @@ export class AiDocumentSearchService {
         data: {
           userId,
           query: query,
-          filters: filters as Record<string, unknown>,
+          filters: documentJson(filters),
           resultCount: total,
           zeroResults: total === 0,
         },
@@ -528,6 +532,7 @@ export class AiDocumentSearchService {
     const candidates = await db.engineeringDocument.findMany({
       where: {
         id: { not: documentId },
+        plantId:doc.plantId,
         OR: [
           { category: doc.category },
           { discipline: doc.discipline },

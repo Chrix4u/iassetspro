@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Do not inherit a permissive sudo/SSH umask for extracted or generated runtime files.
+umask 022
 
 SHA="${1:-}"
 ARTIFACT="${2:-}"

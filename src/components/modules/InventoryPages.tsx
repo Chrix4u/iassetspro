@@ -875,9 +875,9 @@ export function InventoryLocationsPage() {
       </div>
       {loadError&&<div role="alert" className="text-sm text-destructive">{loadError} <Button variant="link" onClick={fetchLocations}>Retry</Button></div>}
       {kpis.unassigned>0&&<div className="rounded-lg border bg-muted/30 p-3 text-sm">{kpis.unassigned} legacy location(s) need confirmed plant ownership. Verify physically before assigning; existing balances will not change.</div>}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-2 sm:gap-4">
         {kpiCards.map(k => { const I = k.icon; return (
-          <Card key={k.label} className="bg-card text-card-foreground border border-border/60 shadow-sm rounded-xl"><CardContent className="p-5"><div className="flex items-center gap-4"><div className={`h-11 w-11 rounded-xl ${k.color} flex items-center justify-center`}><I className="h-5 w-5" /></div><div><p className="text-2xl font-bold">{k.value}</p><p className="text-xs text-muted-foreground">{k.label}</p></div></div></CardContent></Card>
+          <Card key={k.label} data-testid="inventory-summary-card" className="min-w-0 bg-card text-card-foreground border border-border/60 shadow-sm rounded-xl"><CardContent className="p-3 sm:p-5"><div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4"><div className={`h-8 w-8 sm:h-11 sm:w-11 shrink-0 rounded-xl ${k.color} flex items-center justify-center`}><I className="h-5 w-5" /></div><div className="min-w-0"><p className="text-lg sm:text-2xl font-bold [overflow-wrap:anywhere]">{k.value}</p><p className="text-xs text-muted-foreground break-words">{k.label}</p></div></div></CardContent></Card>
         ); })}
       </div>
       <div className="filter-row flex items-center gap-3 flex-wrap">
@@ -998,9 +998,9 @@ export function InventoryTransactionsPage() {
         </Select>
       </div>
       {loading ? <LoadingSkeleton /> : (<>
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 xl:grid-cols-4 gap-2 sm:gap-4">
           {summaryCards.map(k => { const I = k.icon; return (
-            <Card key={k.label}><CardContent className="p-5"><div className="flex items-center gap-4"><div className={`h-11 w-11 rounded-xl ${k.color} flex items-center justify-center`}><I className="h-5 w-5" /></div><div><p className="text-2xl font-bold">{k.value}</p><p className="text-xs text-muted-foreground">{k.label}</p></div></div></CardContent></Card>
+            <Card key={k.label} data-testid="inventory-summary-card" className="min-w-0"><CardContent className="p-3 sm:p-5"><div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4"><div className={`h-8 w-8 sm:h-11 sm:w-11 shrink-0 rounded-xl ${k.color} flex items-center justify-center`}><I className="h-5 w-5" /></div><div className="min-w-0"><p className="text-lg sm:text-2xl font-bold [overflow-wrap:anywhere]">{k.value}</p><p className="text-xs text-muted-foreground break-words">{k.label}</p></div></div></CardContent></Card>
           ); })}
         </div>
         <Card className="border-0 shadow-sm"><Table><TableHeader><TableRow><TableHead>Item</TableHead><TableHead className="hidden sm:table-cell">Code</TableHead><TableHead>Type</TableHead><TableHead>Quantity</TableHead><TableHead className="hidden md:table-cell">Reference</TableHead><TableHead className="hidden lg:table-cell">Date</TableHead></TableRow></TableHeader><TableBody>
@@ -1096,9 +1096,9 @@ export function InventoryAdjustmentsPage() {
         <div><h1 className="text-2xl font-bold tracking-tight">Inventory Adjustments</h1><p className="text-muted-foreground mt-1">Record stock adjustments, write-offs, and corrections</p></div>
         {(hasPermission('inventory_adjustments.create') || isAdmin()) && <Button onClick={() => setCreateOpen(true)} className="bg-emerald-600 hover:bg-emerald-700 text-white"><Plus className="h-4 w-4 mr-2" />New Adjustment</Button>}
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-2 sm:gap-4">
         {kpiCards.map(k => { const I = k.icon; return (
-          <Card key={k.label} className="bg-card text-card-foreground border border-border/60 shadow-sm rounded-xl"><CardContent className="p-5"><div className="flex items-center gap-4"><div className={`h-11 w-11 rounded-xl ${k.color} flex items-center justify-center`}><I className="h-5 w-5" /></div><div><p className="text-2xl font-bold">{k.value}</p><p className="text-xs text-muted-foreground">{k.label}</p></div></div></CardContent></Card>
+          <Card key={k.label} data-testid="inventory-summary-card" className="min-w-0 bg-card text-card-foreground border border-border/60 shadow-sm rounded-xl"><CardContent className="p-3 sm:p-5"><div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4"><div className={`h-8 w-8 sm:h-11 sm:w-11 shrink-0 rounded-xl ${k.color} flex items-center justify-center`}><I className="h-5 w-5" /></div><div className="min-w-0"><p className="text-lg sm:text-2xl font-bold [overflow-wrap:anywhere]">{k.value}</p><p className="text-xs text-muted-foreground break-words">{k.label}</p></div></div></CardContent></Card>
         ); })}
       </div>
       <div className="filter-row flex items-center gap-3 flex-wrap">
@@ -1250,9 +1250,9 @@ export function InventoryRequestsPage() {
         <div><h1 className="text-2xl font-bold tracking-tight">Inventory Requests</h1><p className="text-muted-foreground mt-1">Submit material requests. Approval authorizes; reserve available quantities, then confirm physical handover or release unused holds.</p></div>
         {(hasPermission('material_requisitions.create') || isAdmin()) && <Button onClick={() => setCreateOpen(true)} className="bg-emerald-600 hover:bg-emerald-700 text-white"><Plus className="h-4 w-4 mr-2" />New Request</Button>}
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-2 sm:gap-4">
         {kpiCards.map(k => { const I = k.icon; return (
-          <Card key={k.label} className="bg-card text-card-foreground border border-border/60 shadow-sm rounded-xl"><CardContent className="p-5"><div className="flex items-center gap-4"><div className={`h-11 w-11 rounded-xl ${k.color} flex items-center justify-center`}><I className="h-5 w-5" /></div><div><p className="text-2xl font-bold">{k.value}</p><p className="text-xs text-muted-foreground">{k.label}</p></div></div></CardContent></Card>
+          <Card key={k.label} data-testid="inventory-summary-card" className="min-w-0 bg-card text-card-foreground border border-border/60 shadow-sm rounded-xl"><CardContent className="p-3 sm:p-5"><div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4"><div className={`h-8 w-8 sm:h-11 sm:w-11 shrink-0 rounded-xl ${k.color} flex items-center justify-center`}><I className="h-5 w-5" /></div><div className="min-w-0"><p className="text-lg sm:text-2xl font-bold [overflow-wrap:anywhere]">{k.value}</p><p className="text-xs text-muted-foreground break-words">{k.label}</p></div></div></CardContent></Card>
         ); })}
       </div>
       <div className="filter-row flex items-center gap-3 flex-wrap">
@@ -1501,9 +1501,9 @@ export function InventoryTransfersPage() {
       </div>
       <div className="rounded-lg border bg-muted/30 p-3 text-sm">Choose the actual source and quantity. Approval holds stock changes for this item until confirmed receipt or cancellation. Use the inter-plant panel below for transfers between separate plant-owned records.</div>
       {loadError && <div role="alert" className="text-sm text-destructive">{loadError} <Button variant="link" onClick={fetchTransfers}>Retry</Button></div>}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-2 sm:gap-4">
         {kpiCards.map(k => { const I = k.icon; return (
-          <Card key={k.label} className="bg-card text-card-foreground border border-border/60 shadow-sm rounded-xl"><CardContent className="p-5"><div className="flex items-center gap-4"><div className={`h-11 w-11 rounded-xl ${k.color} flex items-center justify-center`}><I className="h-5 w-5" /></div><div><p className="text-2xl font-bold">{k.value}</p><p className="text-xs text-muted-foreground">{k.label}</p></div></div></CardContent></Card>
+          <Card key={k.label} data-testid="inventory-summary-card" className="min-w-0 bg-card text-card-foreground border border-border/60 shadow-sm rounded-xl"><CardContent className="p-3 sm:p-5"><div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4"><div className={`h-8 w-8 sm:h-11 sm:w-11 shrink-0 rounded-xl ${k.color} flex items-center justify-center`}><I className="h-5 w-5" /></div><div className="min-w-0"><p className="text-lg sm:text-2xl font-bold [overflow-wrap:anywhere]">{k.value}</p><p className="text-xs text-muted-foreground break-words">{k.label}</p></div></div></CardContent></Card>
         ); })}
       </div>
       <div className="filter-row flex items-center gap-3 flex-wrap">
@@ -1643,9 +1643,9 @@ export function InventorySuppliersPage() {
         <div><h1 className="text-2xl font-bold tracking-tight">Suppliers</h1><p className="text-muted-foreground mt-1">Manage supplier information, contacts, and performance metrics</p></div>
         {(hasPermission('inventory.create') || isAdmin()) && <Button onClick={() => setCreateOpen(true)} className="bg-emerald-600 hover:bg-emerald-700 text-white"><Plus className="h-4 w-4 mr-2" />Add Supplier</Button>}
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-2 sm:gap-4">
         {kpiCards.map(k => { const I = k.icon; return (
-          <Card key={k.label} className="bg-card text-card-foreground border border-border/60 shadow-sm rounded-xl"><CardContent className="p-5"><div className="flex items-center gap-4"><div className={`h-11 w-11 rounded-xl ${k.color} flex items-center justify-center`}><I className="h-5 w-5" /></div><div><p className="text-2xl font-bold">{k.value}</p><p className="text-xs text-muted-foreground">{k.label}</p></div></div></CardContent></Card>
+          <Card key={k.label} data-testid="inventory-summary-card" className="min-w-0 bg-card text-card-foreground border border-border/60 shadow-sm rounded-xl"><CardContent className="p-3 sm:p-5"><div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4"><div className={`h-8 w-8 sm:h-11 sm:w-11 shrink-0 rounded-xl ${k.color} flex items-center justify-center`}><I className="h-5 w-5" /></div><div className="min-w-0"><p className="text-lg sm:text-2xl font-bold [overflow-wrap:anywhere]">{k.value}</p><p className="text-xs text-muted-foreground break-words">{k.label}</p></div></div></CardContent></Card>
         ); })}
       </div>
       <div className="filter-row flex items-center gap-3 flex-wrap">
@@ -1813,9 +1813,9 @@ export function InventoryPurchaseOrdersPage() {
         <div><h1 className="text-2xl font-bold tracking-tight">Purchase Orders</h1><p className="text-muted-foreground mt-1">Create and manage purchase orders for inventory replenishment</p></div>
         {(hasPermission('inventory.create') || isAdmin()) && <Button onClick={() => setCreateOpen(true)} className="bg-emerald-600 hover:bg-emerald-700 text-white"><Plus className="h-4 w-4 mr-2" />New PO</Button>}
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-2 sm:gap-4">
         {kpiCards.map(k => { const I = k.icon; return (
-          <Card key={k.label} className="bg-card text-card-foreground border border-border/60 shadow-sm rounded-xl"><CardContent className="p-5"><div className="flex items-center gap-4"><div className={`h-11 w-11 rounded-xl ${k.color} flex items-center justify-center`}><I className="h-5 w-5" /></div><div><p className="text-2xl font-bold">{k.value}</p><p className="text-xs text-muted-foreground">{k.label}</p></div></div></CardContent></Card>
+          <Card key={k.label} data-testid="inventory-summary-card" className="min-w-0 bg-card text-card-foreground border border-border/60 shadow-sm rounded-xl"><CardContent className="p-3 sm:p-5"><div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4"><div className={`h-8 w-8 sm:h-11 sm:w-11 shrink-0 rounded-xl ${k.color} flex items-center justify-center`}><I className="h-5 w-5" /></div><div className="min-w-0"><p className="text-lg sm:text-2xl font-bold [overflow-wrap:anywhere]">{k.value}</p><p className="text-xs text-muted-foreground break-words">{k.label}</p></div></div></CardContent></Card>
         ); })}
       </div>
       <div className="filter-row flex items-center gap-3 flex-wrap">
@@ -2096,9 +2096,9 @@ export function InventoryReceivingPage() {
         <div><h1 className="text-2xl font-bold tracking-tight">Receiving</h1><p className="text-muted-foreground mt-1">Receive delivered items and update inventory stock levels</p></div>
         {canReceiveInventory && <Button onClick={() => setCreateOpen(true)} className="bg-emerald-600 hover:bg-emerald-700 text-white"><Plus className="h-4 w-4 mr-2" />New GRN</Button>}
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-2 sm:gap-4">
         {kpiCards.map(k => { const I = k.icon; return (
-          <Card key={k.label} className="bg-card text-card-foreground border border-border/60 shadow-sm rounded-xl"><CardContent className="p-5"><div className="flex items-center gap-4"><div className={`h-11 w-11 rounded-xl ${k.color} flex items-center justify-center`}><I className="h-5 w-5" /></div><div><p className="text-2xl font-bold">{k.value}</p><p className="text-xs text-muted-foreground">{k.label}</p></div></div></CardContent></Card>
+          <Card key={k.label} data-testid="inventory-summary-card" className="min-w-0 bg-card text-card-foreground border border-border/60 shadow-sm rounded-xl"><CardContent className="p-3 sm:p-5"><div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4"><div className={`h-8 w-8 sm:h-11 sm:w-11 shrink-0 rounded-xl ${k.color} flex items-center justify-center`}><I className="h-5 w-5" /></div><div className="min-w-0"><p className="text-lg sm:text-2xl font-bold [overflow-wrap:anywhere]">{k.value}</p><p className="text-xs text-muted-foreground break-words">{k.label}</p></div></div></CardContent></Card>
         ); })}
       </div>
       <div className="filter-row flex items-center gap-3 flex-wrap">

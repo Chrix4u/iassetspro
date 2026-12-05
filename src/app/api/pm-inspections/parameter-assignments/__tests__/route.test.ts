@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({
   session: vi.fn(), scope: vi.fn(), asset: vi.fn(), parts: vi.fn(),
   count: vi.fn(), assignments: vi.fn(), points: vi.fn(),
   oldPoints: vi.fn(), createPoint: vi.fn(), updatePoint: vi.fn(),
-  recordCount: vi.fn(), linkPoints: vi.fn(), audit: vi.fn(),
+  recordCount: vi.fn(), linkPoints: vi.fn(), taskLinks: vi.fn(), audit: vi.fn(),
   transaction: vi.fn(), admin: vi.fn(), permission: vi.fn(), plantAccess: vi.fn(),
 }));
 vi.mock('@/lib/auth', () => ({
@@ -19,12 +19,13 @@ vi.mock('@/lib/db', () => ({ db: {
   componentRegistry: { findMany: mocks.parts, count: mocks.count },
   pmScheduleTask: { findMany: mocks.assignments },
   componentInspectionPoint: { findMany: mocks.points },
+  pmInspectionTaskPoint: { findMany: mocks.taskLinks },
   $transaction: mocks.transaction,
 } }));
 import { GET, POST } from '@/app/api/pm-inspections/parameter-assignments/route';
 
 const machine = { id: 'm1', name: 'Production line', assetTag: 'M-050', plantId: 'plant-1' };
-const part = (n: number) => ({ id: 'p' + n, componentCode: 'M-050-' + n, name: 'Bearing ' + n, componentType: 'part', parentId: null });
+const part = (n: number) => ({ id: 'p' + n, componentCode: 'M-050-' + n, name: 'Bearing ' + n, componentType: 'part', assetId: 'm1', lifecycleStatus: 'operational', parentId: null });
 const assignment = (n: number) => ({
   componentId: 'p' + n, nextDueDate: new Date('2026-11-15T00:00:00Z'),
   pmTaskId: 'task-temp',
@@ -55,6 +56,7 @@ describe('plant-scoped bulk Action List parameter assignments', () => {
       id: 'point-' + (++counter), ...data,
     }));
     mocks.linkPoints.mockResolvedValue({count:2});
+    mocks.taskLinks.mockResolvedValue([]);
     mocks.updatePoint.mockResolvedValue({});
     mocks.recordCount.mockResolvedValue(0);
     mocks.audit.mockResolvedValue({});
@@ -87,7 +89,64 @@ describe('plant-scoped bulk Action List parameter assignments', () => {
     const data = (await response.json()).data;
     expect(data.parts).toHaveLength(2);
     expect(data.parts[0].taskIds).toContain('task-temp');
+    expect(data.parts[0]).toMatchObject({ hierarchyComplete: true, hierarchyIssue: null });
     expect(data.tasks[0].assignedPartCount).toBe(2);
+  });
+  it.each([{componentType:'assembly'}, {lifecycleStatus:'uncommissioned'}, {lifecycleStatus:'decommissioned'}])('rejects ineligible registered PM targets: %j', async (patch) => {
+    mocks.parts.mockResolvedValue([{...part(1), ...patch}]);
+    mocks.assignments.mockResolvedValue([assignment(1)]);
+    const response = await POST(req({...body, componentIds:['p1']}));
+    expect(response.status).toBe(422);
+    expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+  it('reports incomplete component ancestry in the read-only preview', async () => {
+    mocks.parts.mockResolvedValueOnce([{ ...part(1), parentId:'missing-parent' }]).mockResolvedValueOnce([]);
+    mocks.assignments.mockResolvedValue([assignment(1)]);
+    const response = await GET(new NextRequest('http://localhost/api/pm-inspections/parameter-assignments?assetId=m1&equipmentState=standstill'));
+    expect(response.status).toBe(200);
+    expect((await response.json()).data.parts[0]).toMatchObject({
+      hierarchyComplete:false, hierarchyIssue:'missing_parent', hierarchyPath:[],
+    });
+  });
+  it('blocks writes when a selected part has a broken or cross-machine parent link', async () => {
+    mocks.parts.mockResolvedValueOnce([{ ...part(1), parentId:'missing-parent' }]).mockResolvedValueOnce([]);
+    mocks.assignments.mockResolvedValue([assignment(1)]);
+    const response = await POST(req({ ...body, componentIds:['p1'] }));
+    expect(response.status).toBe(422);
+    expect((await response.json()).incompleteParts).toEqual(['M-050-1']);
+    expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+  it('returns saved-reading counts and explicit task links for a no-write preview', async () => {
+    mocks.points.mockResolvedValue([{
+      id:'point-temp', componentId:'p1', parameterKey:'temperature', name:'Temperature',
+      inspectionType:'measurement', normalRange:'{\"min\":null,\"max\":85,\"unit\":\"°C\"}',
+      _count:{records:3},
+    }]);
+    mocks.taskLinks.mockResolvedValue([{pmTaskId:'task-temp',inspectionPointId:'point-temp'}]);
+    const response = await GET(new NextRequest('http://localhost/api/pm-inspections/parameter-assignments?assetId=m1&equipmentState=standstill'));
+    expect(response.status).toBe(200);
+    expect((await response.json()).data.parts[0].parameters[0]).toMatchObject({
+      id:'point-temp', recordCount:3, linkedTaskIds:['task-temp'],
+    });
+    expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+  it.each([100, 250, 500])('accepts a %i-part idempotent batch within the checkpoint safety cap', async (size) => {
+    const selected = Array.from({length:size}, (_, index) => part(index + 1));
+    mocks.parts.mockResolvedValue(selected);
+    mocks.assignments.mockResolvedValue(selected.map((_, index) => assignment(index + 1)));
+    const response = await POST(req({ ...body, componentIds: selected.map(item => item.id) }));
+    expect(response.status).toBe(200);
+    expect((await response.json()).data).toMatchObject({ created:size, mapped:size, conflicted:0 });
+    expect(mocks.createPoint).toHaveBeenCalledTimes(size);
+  });
+  it('rejects batches that exceed the bounded part/parameter product', async () => {
+    const selected = Array.from({length:500}, (_, index) => part(index + 1));
+    const parameters = Array.from({length:4}, (_, index) => ({
+      ...temp, key:`parameter_${index}`, name:`Parameter ${index}`, max:85,
+    }));
+    const response = await POST(req({ ...body, componentIds:selected.map(item => item.id), parameters }));
+    expect(response.status).toBe(422);
+    expect(mocks.transaction).not.toHaveBeenCalled();
   });
   it('assigns approved temperature limits to exact parts without altering PM due dates', async () => {
     const response=await POST(req(body));

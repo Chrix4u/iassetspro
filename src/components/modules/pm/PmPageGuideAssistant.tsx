@@ -74,7 +74,7 @@ export function PmPageGuideAssistant({ page }: { page: string }) {
     }
   };
 
-  return <div className="pointer-events-none fixed bottom-20 right-3 z-[60] flex max-w-[calc(100vw-1.5rem)] flex-col items-end lg:bottom-5 lg:right-6" data-testid="pm-page-guide">
+  return <div className="pointer-events-none fixed bottom-20 right-3 z-40 flex max-w-[calc(100vw-1.5rem)] flex-col items-end lg:bottom-5 lg:right-6" data-testid="pm-page-guide">
     {open && <section aria-label="PM page assistant" role="dialog" className="pointer-events-auto mb-2 flex max-h-[min(72vh,640px)] w-[min(380px,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-xl border bg-card shadow-xl">
       <div className="flex items-center justify-between gap-2 border-b bg-muted/30 px-4 py-3">
         <div className="min-w-0"><h2 className="flex items-center gap-2 text-sm font-semibold"><BookOpen className="h-4 w-4 text-emerald-600"/>PM Page Guide</h2><p className="truncate text-xs text-muted-foreground">{guide.title}</p></div>

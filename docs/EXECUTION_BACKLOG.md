@@ -45,6 +45,13 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [ ] Planner scheduling/assignment, supervisor verification, technician evidence, completion and next-due reset only at authorized closure.
 - [ ] Confirm PM reports, compliance, overdue, backlog and exports against controlled reference cases.
 
+### Preventive-maintenance Action List parameter assignment — 2026-12-04
+- [x] Add a no-write assignment preview with create/reuse/revise/conflict counts, existing reading counts, exact task links and registered component ancestry. Require explicit confirmation before saving; retain existing limits and readings on conflict.
+- [x] Validate parent ancestry within the selected machine and block assignment for broken, cyclic, over-depth or cross-machine ancestry. Keep the preview read-only; recheck hierarchy and task ownership on the write API. Bound requests at 500 distinct parts / 1,500 part-checkpoints and allow a 90-second serializable transaction.
+- [x] Add API, utility and UI contract regressions. Local evidence: 48/48 tests across seven focused files; ESLint passed; focused TypeScript check passed. No production records were changed.
+- [x] Run exact-head GitHub CI: commit `02b6b7482959870b883e7f31bb910bfcd5a0a6fc`, workflow run `47443685044` passed all 11 required jobs (migration preflight, lint, unit tests, Repairs TypeScript gate, production container build, production build, three Playwright shards, Repairs UAT, required CI gate). Repairs UAT passed. Build/release artifacts are retained in GitHub Actions; no production records changed.
+- [ ] Complete populated-state visual review at desktop/tablet/mobile widths (automated viewport assertions and screenshots are not a substitute for visual review); obtain engineer-witnessed actual part hierarchy, calibrated limits and readings. Then merge only after required review/protection, verify combined main CI and authorized deployment.
+
 ## P0 — Repairs and inventory
 - [ ] Request, supervisor decision, planner review, conversion to work order, assignment, team lead and safety instructions.
 - [ ] Parts/tools request, approval, reservation, issue, custody and handover; permissions and quantity constraints.
@@ -423,3 +430,20 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [ ] Complete an independent off-host PostgreSQL plus private-CAD restore drill. `/etc/lightworld/offsite-restic.env` and `/etc/lightworld/offsite-recovery-key-escrow-confirmed` are absent, and no rclone remote is configured. An authorized owner must provision an independent remote Restic target and confirm recovery-key escrow outside this VPS before off-site sync/restore can be certified.
 - [x] Audit custom-role permission recovery for #656 using isolated restores of 10-Nov and 14-Nov pre-deploy backups plus read-only live counts. The four extra roles (`planner`, `requester`, `storekeeper`, `team_leader`) have zero mappings in both backups and live DB; no authoritative lost grants evidenced, no permissions changed, no speculative restoration. Record findings on issue #656; keep open for assigned-user/function-access review.
 - [ ] Review remaining divergent/dirty worktrees and old temporary development directories individually; no force-removal or broad recursive deletion.
+
+
+### iAssetsPro PM inspection assignment — exact-head CI checkpoint (2026-12-04)
+- [x] Correct Playwright responsive test serialization: return plain numeric dialog dimensions instead of a DOM element.
+- [x] Exact-head commit `02b6b7482959870b883e7f31bb910bfcd5a0a6fc`; CI run `47443685044` passed all 11 required jobs, including Repairs UAT and production build. Artifact SHA-256 manifests are available from GitHub Actions; release artifact is CI output only and has not been deployed.
+- [ ] Review populated-state screenshots at 390/768/1440 widths; current CI screenshot set includes route-level desktop/mobile captures, while the PM assignment responsive assertions verify viewport bounds.
+- [ ] Engineer-witness actual registered part hierarchy, calibrated limits and inspection readings; do not infer physical acceptance from synthetic fixtures.
+- [ ] PR #821 remains OPEN, merge state CLEAN, no review decision recorded. After acceptance/review, merge through normal protections, verify combined main CI, then deploy only through authorized release workflow and verify live SHA/health.
+
+- [x] Previous documentation-only head `57fecafaa319cd3fc75623a55cf05192862baec3` also passed 11/11 CI jobs in run `47446850796`. Live service healthy, older release still active; explicit production deployment switch remains disabled.
+- [ ] Extend the isolated populated assignment browser case with screenshots at 390/768/1440 and explicit one-request confirmation payload/result verification. New CI required; visually inspect resulting screenshots and retain engineering acceptance separately.
+
+### PM preview visual and release follow-up — 2026-12-05
+- [x] Exact-head `d63c3f46f10cdca0b09dc94c998f9fd9d991a15f` CI `47541919732` passed all 11 jobs. Retrieved and reviewed actual populated 390/768/1440 screenshots from Repairs UAT. The 390px PM Guide overlaid the modal footer; wider views used an unnecessarily narrow edit/preview layout.
+- [x] Move the floating PM Guide below modal overlays, widen the dialog, separate edit from confirmation, show the exact proposed limits/task/interval/state, disable confirmation for blocked hierarchies or wholly conflicting rows, accurately label skipped conflicts and retain conflict feedback after reload. Fix complete ancestry issue metadata; reject non-part, uncommissioned and decommissioned checkpoint targets using existing PM target policy. New local focused validation: 58/58 tests in eight files, source lint and diff checks passed.
+- [ ] Verify new exact-head CI, screenshots and normal merge/deployment gates; actual engineering evidence remains separate.
+- [x] Recheck recovery prerequisites: retention PR #814 merged; both active and previous GitHub runtime releases published, two production runtime directories retained, live database/cache healthy. Previous independent artifact verification is recorded in the permanent retention checkpoint.

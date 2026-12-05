@@ -4,8 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Layers, Loader2, Plus, Trash2 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { parseInspectionLimits } from '@/lib/pm-inspection';
-import { actionListAcceptance } from '@/lib/pm-action-list-parameters';
-import { ACTION_LIST_PARAMETER_PRESETS, type ActionListParameterMethod } from '@/lib/pm-action-list-parameters';
+import { ACTION_LIST_PARAMETER_PRESETS, actionListAcceptance, actionListLimitJson, parseActionListParameters, type ActionListParameterMethod } from '@/lib/pm-action-list-parameters';
+import { buildActionListAssignmentPreview } from '@/lib/pm-action-list-preview';
 import { ResponsiveDialog } from '@/components/shared/ResponsiveDialog';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -17,7 +17,13 @@ import { Textarea } from '@/components/ui/textarea';
 type Part = {
   id: string; name: string; componentCode: string; componentType: string; parentId: string | null;
   taskIds: string[];
-  parameters: { parameterKey: string | null; name: string; inspectionType: string; normalRange: string | null }[];
+  hierarchyPath: Array<{ id: string; componentCode: string; name: string }>;
+  hierarchyComplete: boolean;
+  hierarchyIssue: string | null;
+  parameters: {
+    id: string; parameterKey: string | null; name: string; inspectionType: string;
+    normalRange: string | null; recordCount: number; linkedTaskIds: string[];
+  }[];
 };
 type Task = { id: string; taskNumber: number; description: string; assignedPartCount: number };
 type ResponseData = {
@@ -59,7 +65,9 @@ export function PmActionListParameterSetup({ assetId, equipmentState, open, onCl
   const [page, setPage] = useState(1);
   const [selectedTask, setSelectedTask] = useState('');
   const [partIds, setPartIds] = useState<string[]>([]);
+  const [selectedPartSnapshots, setSelectedPartSnapshots] = useState<Record<string, Part>>({});
   const [rows, setRows] = useState<Draft[]>([]);
+  const [showPreview, setShowPreview] = useState(false);
   const [frequency, setFrequency] = useState('monthly');
   const [addKey, setAddKey] = useState('temperature');
   const [loading, setLoading] = useState(false);
@@ -84,8 +92,8 @@ export function PmActionListParameterSetup({ assetId, equipmentState, open, onCl
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
     if (!open) {
-      setSelectedTask(''); setPartIds([]); setRows([]); setSearch('');
-      setPage(1); setSavedSummary(''); setError(''); setReviseUnused(false);
+      setSelectedTask(''); setPartIds([]); setSelectedPartSnapshots({}); setRows([]); setSearch('');
+      setPage(1); setSavedSummary(''); setError(''); setReviseUnused(false); setShowPreview(false);
     }
   }, [open]);
 
@@ -94,6 +102,31 @@ export function PmActionListParameterSetup({ assetId, equipmentState, open, onCl
   [data, selectedTask]);
   const eligibleIds = eligible.map(part => part.id);
   const selectedOnPage = eligibleIds.filter(id => partIds.includes(id));
+  const previewParameters = useMemo(() => {
+    try {
+      return { parameters: parseActionListParameters(rows.map(row => ({
+        key: row.key.trim().toLowerCase(), name: row.name.trim(), method: row.method,
+        unit: row.method === 'measurement' ? row.unit.trim() : '',
+        min: row.method === 'measurement' && row.min.trim() ? Number(row.min) : null,
+        max: row.method === 'measurement' && row.max.trim() ? Number(row.max) : null,
+        warningMin: row.method === 'measurement' && row.warningMin.trim() ? Number(row.warningMin) : null,
+        warningMax: row.method === 'measurement' && row.warningMax.trim() ? Number(row.warningMax) : null,
+        acceptance: row.method === 'visual' ? row.acceptance.trim() : '',
+      }))), error: '' };
+    } catch (cause) {
+      return { parameters: [], error: cause instanceof Error ? cause.message : 'Review the parameter definitions' };
+    }
+  }, [rows]);
+  const previewParts = partIds.map(id => selectedPartSnapshots[id]).filter((part): part is Part => Boolean(part));
+  const previewItems = useMemo(() => buildActionListAssignmentPreview({
+    parts: previewParts, parameters: previewParameters.parameters, pmTaskId: selectedTask, reviseUnused,
+  }), [previewParts, previewParameters.parameters, selectedTask, reviseUnused]);
+  const blockedHierarchy = previewParts.some(part => !part.hierarchyComplete);
+  const previewCounts = useMemo(() => previewItems.reduce((counts, item) => {
+    counts[item.action] += 1;
+    return counts;
+  }, { create: 0, reuse: 0, revise: 0, conflict: 0 }), [previewItems]);
+  useEffect(() => { setShowPreview(false); }, [selectedTask, partIds, rows, reviseUnused, frequency]);
   const changeDraft = (id: string, patch: Partial<Draft>) =>
     setRows(current => current.map(row => row.rowId === id ? { ...row, ...patch } : row));
   const add = () => {
@@ -111,25 +144,21 @@ export function PmActionListParameterSetup({ assetId, equipmentState, open, onCl
     }
     setSaving(true); setError('');
     try {
+      if (previewParameters.error || previewParts.length !== partIds.length) {
+        throw new Error(previewParameters.error || 'Reload the selected parts before confirming this assignment');
+      }
       const response = await api.post<{
         created: number; reused: number; updated: number; mapped: number; conflicted: number; conflicts: string[];
       }>('/api/pm-inspections/parameter-assignments', {
         assetId, equipmentState, pmTaskId: selectedTask, componentIds: partIds, frequency, reviseUnused,
-        parameters: rows.map(row => ({
-          key: row.key.trim().toLowerCase(), name: row.name.trim(), method: row.method,
-          unit: row.method === 'measurement' ? row.unit.trim() : '',
-          min: row.method === 'measurement' && row.min.trim() ? Number(row.min) : null,
-          max: row.method === 'measurement' && row.max.trim() ? Number(row.max) : null,
-          warningMin: row.method === 'measurement' && row.warningMin.trim() ? Number(row.warningMin) : null,
-          warningMax: row.method === 'measurement' && row.warningMax.trim() ? Number(row.warningMax) : null,
-          acceptance: row.method === 'visual' ? row.acceptance.trim() : '',
-        })),
+        parameters: previewParameters.parameters,
       });
       if (!response.success || !response.data) throw new Error(response.error || 'Could not assign parameters');
       const { created, reused, updated, conflicted, conflicts } = response.data;
       setSavedSummary(`${created} new checkpoints configured; ${reused} reused; ${updated} reviewed limits updated; ${conflicted} conflicts skipped.`);
-      if (conflicts.length) setError('Existing limits were not overwritten: ' + conflicts.slice(0, 5).join('; '));
+      setShowPreview(false);
       await load();
+      if (conflicts.length) setError('Existing limits were not overwritten: ' + conflicts.slice(0, 5).join('; '));
       onSaved();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to assign parameters');
@@ -137,22 +166,29 @@ export function PmActionListParameterSetup({ assetId, equipmentState, open, onCl
   };
 
   return <ResponsiveDialog open={open} onOpenChange={(next) => { if (!next && !saving) onClose(); }}
+    size="wide"
     title="Assign Action List parameters to machine parts"
     description="Select an existing PM task and the exact parts it covers. Apply approved instrument limits or visual acceptance criteria to many common parts together."
     footer={<div className="flex flex-wrap justify-end gap-2">
       <Button variant="outline" onClick={onClose} disabled={saving}>Close</Button>
-      <Button onClick={() => void apply()} disabled={saving || !selectedTask || !partIds.length || !rows.length}>
-        {saving ? <Loader2 className="mr-1 h-4 w-4 animate-spin"/> : <Layers className="mr-1 h-4 w-4"/>}
-        Assign to {partIds.length} part{partIds.length === 1 ? '' : 's'}
-      </Button>
+      {showPreview ? <>
+        <Button variant="outline" onClick={() => setShowPreview(false)} disabled={saving}>Back to edit</Button>
+        <Button onClick={() => void apply()} disabled={saving || blockedHierarchy || previewCounts.conflict === previewItems.length || !selectedTask || !partIds.length || !rows.length || Boolean(previewParameters.error) || previewParts.length !== partIds.length}>
+          {saving ? <Loader2 className="mr-1 h-4 w-4 animate-spin"/> : <Layers className="mr-1 h-4 w-4"/>}
+          Confirm {previewItems.length - previewCounts.conflict} checkpoint changes
+        </Button>
+      </> : <Button onClick={() => setShowPreview(true)} disabled={saving || !selectedTask || !partIds.length || !rows.length || Boolean(previewParameters.error) || previewParts.length !== partIds.length}>
+        <Layers className="mr-1 h-4 w-4"/> Preview assignment
+      </Button>}
     </div>}>
-    <div className="max-h-[68vh] min-w-0 space-y-4 overflow-y-auto p-1" data-testid="pm-action-list-parameter-setup">
+    <div className="min-w-0 space-y-4 p-1" data-testid="pm-action-list-parameter-setup">
       {error && <p role="alert" className="rounded-md border border-amber-400 p-2 text-sm text-amber-700 dark:text-amber-300">{error}</p>}
       {savedSummary && <p role="status" className="rounded-md border p-2 text-sm">{savedSummary}</p>}
+      {!showPreview && <>
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1">
           <Label>Assigned inspection task</Label>
-          <Select value={selectedTask} onValueChange={(taskId) => { setSelectedTask(taskId); setPartIds([]); }}>
+          <Select value={selectedTask} onValueChange={(taskId) => { setSelectedTask(taskId); setPartIds([]); setSelectedPartSnapshots({}); }}>
             <SelectTrigger aria-label="PM task for parameter assignment"><SelectValue placeholder="Choose the PM inspection task"/></SelectTrigger>
             <SelectContent>{data?.tasks.map(task => <SelectItem key={task.id} value={task.id}>
               #{task.taskNumber} {task.description} ({task.assignedPartCount} parts)
@@ -177,10 +213,14 @@ export function PmActionListParameterSetup({ assetId, equipmentState, open, onCl
           <div className="min-w-[190px] flex-1 space-y-1"><Label>Find machine parts (name or code)</Label>
             <Input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }}
               placeholder="Bearing, shaft, motor..."/></div>
-          <Button variant="outline" size="sm" disabled={!eligible.length} onClick={() =>
-            setPartIds(current => [...new Set([...current, ...eligibleIds])])}>Select eligible on page</Button>
-          <Button variant="outline" size="sm" onClick={() =>
-            setPartIds(current => current.filter(id => !eligibleIds.includes(id)))}>Clear page</Button>
+          <Button variant="outline" size="sm" disabled={!eligible.length} onClick={() => {
+            setPartIds(current => [...new Set([...current, ...eligibleIds])]);
+            setSelectedPartSnapshots(current => ({ ...current, ...Object.fromEntries(eligible.map(part => [part.id, part])) }));
+          }}>Select eligible on page</Button>
+          <Button variant="outline" size="sm" onClick={() => {
+            setPartIds(current => current.filter(id => !eligibleIds.includes(id)));
+            setSelectedPartSnapshots(current => Object.fromEntries(Object.entries(current).filter(([id]) => !eligibleIds.includes(id))));
+          }}>Clear page</Button>
         </div>
         <div className="max-h-48 space-y-1 overflow-y-auto" aria-label="Registered machine parts">
           {loading && <p className="text-xs">Loading machine parts…</p>}
@@ -188,8 +228,14 @@ export function PmActionListParameterSetup({ assetId, equipmentState, open, onCl
             const allowed = Boolean(selectedTask && part.taskIds.includes(selectedTask));
             return <label key={part.id} className="flex cursor-pointer items-start gap-2 rounded p-1.5 text-xs hover:bg-muted/50">
               <Checkbox checked={partIds.includes(part.id)} disabled={!allowed}
-                onCheckedChange={(checked) => setPartIds(current => checked
-                  ? [...new Set([...current, part.id])] : current.filter(id => id !== part.id))}/>
+                onCheckedChange={(checked) => {
+                  setPartIds(current => checked
+                    ? [...new Set([...current, part.id])] : current.filter(id => id !== part.id));
+                  setSelectedPartSnapshots(current => {
+                    if (checked) return { ...current, [part.id]: part };
+                    const next = { ...current }; delete next[part.id]; return next;
+                  });
+                }}/>
               <span className="min-w-0 flex-1 break-words">
                 <strong>{part.componentCode}</strong> · {part.name} <span className="text-muted-foreground">({part.componentType})</span>
                 {!allowed && <span className="ml-1 text-amber-700">PM task not assigned</span>}
@@ -210,7 +256,43 @@ export function PmActionListParameterSetup({ assetId, equipmentState, open, onCl
           </div>}
         </div>
       </div>
-      <div className="space-y-2 rounded-lg border p-2.5">
+      </>}
+      {showPreview && <section className="space-y-3 rounded-lg border-2 border-primary/30 p-3" aria-label="Assignment preview" data-testid="pm-action-list-assignment-preview">
+        <div>
+          <h4 className="text-sm font-semibold">Review before saving</h4>
+          <p className="text-xs text-muted-foreground">No records have been changed. The server rechecks every selected checkpoint in one transaction when you confirm.</p>
+        </div>
+        <div className="rounded-md border p-3 text-xs space-y-2" data-testid="pm-action-list-reviewed-limits">
+          <p className="font-medium break-words">Task: {data?.tasks.find(task => task.id === selectedTask)?.description || selectedTask} · {frequency} · {equipmentState}</p>
+          {previewParameters.parameters.map(parameter => <div key={parameter.key} className="break-words">
+            <strong>{parameter.name}</strong>: {configuredParameterText({ id: '', parameterKey: parameter.key, name: parameter.method === 'visual' ? 'Visual' : 'Instrument', inspectionType: parameter.method, normalRange: actionListLimitJson(parameter), recordCount: 0, linkedTaskIds: [] })}
+          </div>)}
+        </div>
+        {previewParameters.error && <p role="alert" className="text-sm text-destructive">{previewParameters.error}</p>}
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {([['New', previewCounts.create], ['Reuse', previewCounts.reuse], ['Revisions', previewCounts.revise], ['Conflicts', previewCounts.conflict]] as const).map(([label, count]) =>
+            <div key={label} className="rounded-md bg-muted/50 p-2"><p className="text-xs text-muted-foreground">{label}</p><p className="text-lg font-semibold tabular-nums">{count}</p></div>)}
+        </div>
+        <div className="max-h-64 overflow-auto rounded-md border">
+          <table className="w-full text-left text-xs"><thead className="sticky top-0 bg-muted"><tr>
+            <th className="p-2">Part</th><th className="p-2">Checkpoint</th><th className="p-2">Action</th><th className="p-2">Task link</th>
+          </tr></thead><tbody>
+            {previewItems.map((item) => <tr key={`${item.componentId}:${item.parameterKey}`} className="border-t align-top">
+              <td className="p-2"><strong>{item.componentCode}</strong><span className="block text-muted-foreground">{item.componentName}</span>
+                {item.hierarchyPath && <span className="block text-muted-foreground">{item.hierarchyPath}</span>}
+                {!item.hierarchyComplete && <span className="block font-semibold text-amber-700">Incomplete hierarchy — blocked</span>}
+              </td>
+              <td className="p-2">{item.parameterName}</td>
+              <td className="p-2"><span className={item.action === 'conflict' ? 'font-semibold text-amber-700' : 'font-medium'}>{item.action}</span>
+                {item.reason && <span className="block text-muted-foreground">{item.reason}</span>}</td>
+              <td className="p-2">{item.mapping === 'blocked' ? 'No change' : item.mapping === 'already-linked' ? 'Already linked' : item.mapping === 'will-link' ? 'Will link' : 'New checkpoint'}</td>
+            </tr>)}
+            {!previewItems.length && <tr><td colSpan={4} className="p-3 text-muted-foreground">No valid preview rows. Check the selected parts and parameters.</td></tr>}
+          </tbody></table>
+        </div>
+        {previewCounts.conflict > 0 && <p className="text-xs text-amber-700 dark:text-amber-300">Conflicts and incomplete hierarchies are protected; no existing readings or approved limits will be overwritten. The server blocks any selected part whose parent hierarchy is incomplete.</p>}
+      </section>}
+      {!showPreview && <div className="space-y-2 rounded-lg border p-2.5">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div><h4 className="text-sm font-semibold">Inspection parameters and approved limits</h4>
             <p className="text-xs text-muted-foreground">No suggested numerical limits: use the machine manufacturer's approved values.</p></div>
@@ -273,7 +355,7 @@ export function PmActionListParameterSetup({ assetId, equipmentState, open, onCl
           If an existing part has different limits, its values are preserved and reported as a conflict, not silently overwritten.
           Use a reviewed revision to change a calibrated threshold.
         </div>
-      </div>
+      </div>}
     </div>
   </ResponsiveDialog>;
 }

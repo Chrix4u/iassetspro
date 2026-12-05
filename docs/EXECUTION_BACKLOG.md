@@ -459,3 +459,8 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [x] Correct CI archive modes and deployment umask; add explicit no-delete preparation and exact private recovery supplements, bounded recognized drift and content re-verification. Local storage policy suite 23/23 passed.
 - [ ] Verify current candidate CI, reviewed privileged deployer installation and production deployment; confirm final two-release retention and private recovery archive readback.
 - [ ] Physical acceptance, 21 legacy invalid PM targets, one material-plant mismatch, and independent off-host recovery remain evidence/owner-gated; do not infer or rewrite historical records.
+
+### Final retention verification — 2026-12-05
+- [x] #823 exact-head CI 47556894056, main CI 47558256206 and deployment 47559544430 passed; 3888 unit and 340 browser tests passed. Live b38f0ef5 healthy; old releases 7253e406 and ad30e4ac retired after private recovery preservation (1.10 GiB).
+- [x] Post-cutover comparison of e5352cd4 found no modified or missing archive files; one additional verifier Python bytecode file prevented automatic retirement. Narrow recognition of that exact generated file retains it in the private supplement, and disable future verifier bytecode writes. All unrelated local content checks remain strict.
+- [ ] Verify the candidate and final two-release retention. One old inbox artifact remains protected until independent durable recovery evidence is available.

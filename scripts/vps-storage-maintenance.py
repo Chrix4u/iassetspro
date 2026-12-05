@@ -16,6 +16,9 @@ import tempfile
 import time
 import urllib.request
 import tarfile
+import sys
+# The verifier must not write bytecode into an immutable runtime release.
+sys.dont_write_bytecode = True
 from verify_runtime_archive import inspect_archive, digest, checksum, allowed_member
 
 P = pathlib.Path
@@ -201,6 +204,9 @@ def known_retired_generated_file(rel, release_name):
     # Only observed, regenerable host outputs. Preserve them privately before
     # retirement; never ignore unknown local files or publish these contents.
     if rel=="node_modules/@prisma/engines/schema-engine-rhel-openssl-1.0.x":return True
+    # Historical maintenance invocations wrote this exact module cache.
+    # Preserve its bytes in the private supplement; no other pycache is allowed.
+    if re.fullmatch(r"scripts/__pycache__/verify_runtime_archive\.cpython-[0-9]{2,3}\.pyc",rel):return True
     if re.fullmatch(r"node_modules/\.cache/jiti/"+re.escape(release_name)+r"-prisma\.config\.[0-9a-f]{8}\.mjs",rel):return True
     return bool(re.fullmatch(r"\.next/server/route-cache/APP_PAGE/[0-9a-f]{64}/\$/[A-Za-z0-9_./-]+\.(?:rsc|html|meta)",rel))
 

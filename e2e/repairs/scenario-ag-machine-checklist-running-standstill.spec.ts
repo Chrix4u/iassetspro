@@ -227,6 +227,8 @@ test('UAT-machine-checklist: running parts, actual readings, corrective draft, a
   await expect(assignmentPreview).toContainText('Review before saving');
   await expect(assignmentPreview).toContainText('Drive Assembly');
   await expect(assignmentPreview).toContainText('Temperature');
+  await expect(assignmentPreview.getByTestId('pm-action-list-reviewed-limits')).toContainText('max 85 °C');
+  await expect(setup.getByPlaceholder('Enter engineer-approved maximum')).toHaveCount(0);
   await expect(assignmentPreview).toContainText('create');
   await expect(page.getByRole('button', { name: 'Confirm 1 checkpoint changes' })).toBeEnabled();
   // Verify the populated preview at phone, tablet and desktop widths.
@@ -245,6 +247,12 @@ test('UAT-machine-checklist: running parts, actual readings, corrective draft, a
     expect(dimensions.document, `document overflow at ${width}px`).toBeLessThanOrEqual(dimensions.viewport + 2);
     expect(dimensions.dialog, 'assignment dialog remains mounted').not.toBeNull();
     expect(dimensions.dialog!.scrollWidth, `dialog overflow at ${width}px`).toBeLessThanOrEqual(dimensions.dialog!.clientWidth + 2);
+    const guideBehindDialog = await page.evaluate(() => {
+      const guide = document.querySelector('[data-testid="pm-page-guide"]');
+      const dialog = document.querySelector('[role="dialog"]');
+      return !guide || (dialog !== null && Number(getComputedStyle(guide).zIndex) < Number(getComputedStyle(dialog).zIndex));
+    });
+    expect(guideBehindDialog, `PM guide must remain behind the modal at ${width}px`).toBe(true);
     await assignmentPreview.scrollIntoViewIfNeeded();
     await testInfo.attach(`populated-assignment-preview-${width}`, {
       body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png',

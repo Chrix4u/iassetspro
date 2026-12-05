@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Layers, Loader2, Plus, Trash2 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { parseInspectionLimits } from '@/lib/pm-inspection';
-import { ACTION_LIST_PARAMETER_PRESETS, actionListAcceptance, parseActionListParameters, type ActionListParameterMethod } from '@/lib/pm-action-list-parameters';
+import { ACTION_LIST_PARAMETER_PRESETS, actionListAcceptance, actionListLimitJson, parseActionListParameters, type ActionListParameterMethod } from '@/lib/pm-action-list-parameters';
 import { buildActionListAssignmentPreview } from '@/lib/pm-action-list-preview';
 import { ResponsiveDialog } from '@/components/shared/ResponsiveDialog';
 import { Button } from '@/components/ui/button';
@@ -121,11 +121,12 @@ export function PmActionListParameterSetup({ assetId, equipmentState, open, onCl
   const previewItems = useMemo(() => buildActionListAssignmentPreview({
     parts: previewParts, parameters: previewParameters.parameters, pmTaskId: selectedTask, reviseUnused,
   }), [previewParts, previewParameters.parameters, selectedTask, reviseUnused]);
+  const blockedHierarchy = previewParts.some(part => !part.hierarchyComplete);
   const previewCounts = useMemo(() => previewItems.reduce((counts, item) => {
     counts[item.action] += 1;
     return counts;
   }, { create: 0, reuse: 0, revise: 0, conflict: 0 }), [previewItems]);
-  useEffect(() => { setShowPreview(false); }, [selectedTask, partIds, rows, reviseUnused]);
+  useEffect(() => { setShowPreview(false); }, [selectedTask, partIds, rows, reviseUnused, frequency]);
   const changeDraft = (id: string, patch: Partial<Draft>) =>
     setRows(current => current.map(row => row.rowId === id ? { ...row, ...patch } : row));
   const add = () => {
@@ -155,9 +156,9 @@ export function PmActionListParameterSetup({ assetId, equipmentState, open, onCl
       if (!response.success || !response.data) throw new Error(response.error || 'Could not assign parameters');
       const { created, reused, updated, conflicted, conflicts } = response.data;
       setSavedSummary(`${created} new checkpoints configured; ${reused} reused; ${updated} reviewed limits updated; ${conflicted} conflicts skipped.`);
-      if (conflicts.length) setError('Existing limits were not overwritten: ' + conflicts.slice(0, 5).join('; '));
       setShowPreview(false);
       await load();
+      if (conflicts.length) setError('Existing limits were not overwritten: ' + conflicts.slice(0, 5).join('; '));
       onSaved();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to assign parameters');
@@ -165,23 +166,25 @@ export function PmActionListParameterSetup({ assetId, equipmentState, open, onCl
   };
 
   return <ResponsiveDialog open={open} onOpenChange={(next) => { if (!next && !saving) onClose(); }}
+    size="wide"
     title="Assign Action List parameters to machine parts"
     description="Select an existing PM task and the exact parts it covers. Apply approved instrument limits or visual acceptance criteria to many common parts together."
     footer={<div className="flex flex-wrap justify-end gap-2">
       <Button variant="outline" onClick={onClose} disabled={saving}>Close</Button>
       {showPreview ? <>
         <Button variant="outline" onClick={() => setShowPreview(false)} disabled={saving}>Back to edit</Button>
-        <Button onClick={() => void apply()} disabled={saving || !selectedTask || !partIds.length || !rows.length || Boolean(previewParameters.error) || previewParts.length !== partIds.length}>
+        <Button onClick={() => void apply()} disabled={saving || blockedHierarchy || previewCounts.conflict === previewItems.length || !selectedTask || !partIds.length || !rows.length || Boolean(previewParameters.error) || previewParts.length !== partIds.length}>
           {saving ? <Loader2 className="mr-1 h-4 w-4 animate-spin"/> : <Layers className="mr-1 h-4 w-4"/>}
-          Confirm {previewItems.length} checkpoint changes
+          Confirm {previewItems.length - previewCounts.conflict} checkpoint changes
         </Button>
       </> : <Button onClick={() => setShowPreview(true)} disabled={saving || !selectedTask || !partIds.length || !rows.length || Boolean(previewParameters.error) || previewParts.length !== partIds.length}>
         <Layers className="mr-1 h-4 w-4"/> Preview assignment
       </Button>}
     </div>}>
-    <div className="max-h-[68vh] min-w-0 space-y-4 overflow-y-auto p-1" data-testid="pm-action-list-parameter-setup">
+    <div className="min-w-0 space-y-4 p-1" data-testid="pm-action-list-parameter-setup">
       {error && <p role="alert" className="rounded-md border border-amber-400 p-2 text-sm text-amber-700 dark:text-amber-300">{error}</p>}
       {savedSummary && <p role="status" className="rounded-md border p-2 text-sm">{savedSummary}</p>}
+      {!showPreview && <>
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1">
           <Label>Assigned inspection task</Label>
@@ -253,10 +256,17 @@ export function PmActionListParameterSetup({ assetId, equipmentState, open, onCl
           </div>}
         </div>
       </div>
+      </>}
       {showPreview && <section className="space-y-3 rounded-lg border-2 border-primary/30 p-3" aria-label="Assignment preview" data-testid="pm-action-list-assignment-preview">
         <div>
           <h4 className="text-sm font-semibold">Review before saving</h4>
           <p className="text-xs text-muted-foreground">No records have been changed. The server rechecks every selected checkpoint in one transaction when you confirm.</p>
+        </div>
+        <div className="rounded-md border p-3 text-xs space-y-2" data-testid="pm-action-list-reviewed-limits">
+          <p className="font-medium break-words">Task: {data?.tasks.find(task => task.id === selectedTask)?.description || selectedTask} · {frequency} · {equipmentState}</p>
+          {previewParameters.parameters.map(parameter => <div key={parameter.key} className="break-words">
+            <strong>{parameter.name}</strong>: {configuredParameterText({ id: '', parameterKey: parameter.key, name: parameter.method === 'visual' ? 'Visual' : 'Instrument', inspectionType: parameter.method, normalRange: actionListLimitJson(parameter), recordCount: 0, linkedTaskIds: [] })}
+          </div>)}
         </div>
         {previewParameters.error && <p role="alert" className="text-sm text-destructive">{previewParameters.error}</p>}
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -275,14 +285,14 @@ export function PmActionListParameterSetup({ assetId, equipmentState, open, onCl
               <td className="p-2">{item.parameterName}</td>
               <td className="p-2"><span className={item.action === 'conflict' ? 'font-semibold text-amber-700' : 'font-medium'}>{item.action}</span>
                 {item.reason && <span className="block text-muted-foreground">{item.reason}</span>}</td>
-              <td className="p-2">{item.mapping === 'already-linked' ? 'Already linked' : item.mapping === 'will-link' ? 'Will link' : 'New checkpoint'}</td>
+              <td className="p-2">{item.mapping === 'blocked' ? 'No change' : item.mapping === 'already-linked' ? 'Already linked' : item.mapping === 'will-link' ? 'Will link' : 'New checkpoint'}</td>
             </tr>)}
             {!previewItems.length && <tr><td colSpan={4} className="p-3 text-muted-foreground">No valid preview rows. Check the selected parts and parameters.</td></tr>}
           </tbody></table>
         </div>
         {previewCounts.conflict > 0 && <p className="text-xs text-amber-700 dark:text-amber-300">Conflicts and incomplete hierarchies are protected; no existing readings or approved limits will be overwritten. The server blocks any selected part whose parent hierarchy is incomplete.</p>}
       </section>}
-      <div className="space-y-2 rounded-lg border p-2.5">
+      {!showPreview && <div className="space-y-2 rounded-lg border p-2.5">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div><h4 className="text-sm font-semibold">Inspection parameters and approved limits</h4>
             <p className="text-xs text-muted-foreground">No suggested numerical limits: use the machine manufacturer's approved values.</p></div>
@@ -345,7 +355,7 @@ export function PmActionListParameterSetup({ assetId, equipmentState, open, onCl
           If an existing part has different limits, its values are preserved and reported as a conflict, not silently overwritten.
           Use a reviewed revision to change a calibrated threshold.
         </div>
-      </div>
+      </div>}
     </div>
   </ResponsiveDialog>;
 }

@@ -441,3 +441,9 @@ This is the public-safe engineering execution ledger. Do not include customer id
 
 - [x] Previous documentation-only head `57fecafaa319cd3fc75623a55cf05192862baec3` also passed 11/11 CI jobs in run `47446850796`. Live service healthy, older release still active; explicit production deployment switch remains disabled.
 - [ ] Extend the isolated populated assignment browser case with screenshots at 390/768/1440 and explicit one-request confirmation payload/result verification. New CI required; visually inspect resulting screenshots and retain engineering acceptance separately.
+
+### PM preview visual and release follow-up — 2026-12-05
+- [x] Exact-head `d63c3f46f10cdca0b09dc94c998f9fd9d991a15f` CI `47541919732` passed all 11 jobs. Retrieved and reviewed actual populated 390/768/1440 screenshots from Repairs UAT. The 390px PM Guide overlaid the modal footer; wider views used an unnecessarily narrow edit/preview layout.
+- [x] Move the floating PM Guide below modal overlays, widen the dialog, separate edit from confirmation, show the exact proposed limits/task/interval/state, disable confirmation for blocked hierarchies or wholly conflicting rows, accurately label skipped conflicts and retain conflict feedback after reload. Fix complete ancestry issue metadata; reject non-part, uncommissioned and decommissioned checkpoint targets using existing PM target policy. New local focused validation: 58/58 tests in eight files, source lint and diff checks passed.
+- [ ] Verify new exact-head CI, screenshots and normal merge/deployment gates; actual engineering evidence remains separate.
+- [x] Recheck recovery prerequisites: retention PR #814 merged; both active and previous GitHub runtime releases published, two production runtime directories retained, live database/cache healthy. Previous independent artifact verification is recorded in the permanent retention checkpoint.

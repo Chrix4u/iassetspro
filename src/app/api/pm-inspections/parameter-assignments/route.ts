@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { db } from '@/lib/db';
 import { getSession, hasPermission, isAdmin } from '@/lib/auth';
 import { canAccessPlantStrict, getPlantScope } from '@/lib/plant-scope';
+import { isPmPartTarget, PM_PART_REQUIRED } from '@/lib/maintenance-target-policy';
 import { PM_INSPECTION_FREQUENCIES } from '@/lib/pm-inspection';
 import { resolveComponentHierarchyPath, type ComponentHierarchyNode } from '@/lib/component-hierarchy-path';
 import {
@@ -64,7 +65,7 @@ export async function GET(request: NextRequest) {
     const page = Math.max(1, Number.parseInt(q.get('page') || '1', 10) || 1);
     const search = q.get('search')?.trim().slice(0, 100) || '';
     const where: Prisma.ComponentRegistryWhereInput = {
-      assetId,
+      assetId, componentType: 'part', lifecycleStatus: { notIn: ['decommissioned', 'uncommissioned'] },
       ...(search ? { OR: [
         { name: { contains: search, mode: 'insensitive' } },
         { componentCode: { contains: search, mode: 'insensitive' } },
@@ -79,6 +80,7 @@ export async function GET(request: NextRequest) {
       db.pmScheduleTask.findMany({
         where: {
           assetId, isActive: true, activityMode: 'inspection',
+          component: { is: { assetId, componentType: 'part', lifecycleStatus: { notIn: ['decommissioned', 'uncommissioned'] } } },
           equipmentState: { in: equipmentState === 'running' ? ['running'] : ['standstill','stopped'] },
           pmTask: { is: { isActive: true, plantId: auth.asset.plantId } },
           OR: [{ scheduleId: null }, { schedule: { is: { isActive: true } } }],
@@ -117,7 +119,7 @@ export async function GET(request: NextRequest) {
         ...part,
         hierarchyPath: hierarchy.get(part.id)?.path || [],
         hierarchyComplete: hierarchy.get(part.id)?.complete ?? false,
-        hierarchyIssue: hierarchy.get(part.id)?.issue || 'missing_parent',
+        hierarchyIssue: hierarchy.get(part.id)?.complete ? null : (hierarchy.get(part.id)?.issue ?? 'missing_parent'),
         parameters: configured.filter(point => point.componentId === part.id).map(point => ({
           id: point.id, componentId: point.componentId, parameterKey: point.parameterKey,
           name: point.name, inspectionType: point.inspectionType, normalRange: point.normalRange,
@@ -176,7 +178,7 @@ export async function POST(request: NextRequest) {
     const [parts, assignments] = await Promise.all([
       db.componentRegistry.findMany({
         where: { id: { in: ids as string[] }, assetId },
-        select: { id: true, componentCode: true, name: true, parentId: true },
+        select: { id: true, componentCode: true, name: true, parentId: true, assetId: true, componentType: true, lifecycleStatus: true },
       }),
       db.pmScheduleTask.findMany({
         where: {
@@ -191,6 +193,8 @@ export async function POST(request: NextRequest) {
     ]);
     if (parts.length !== ids.length)
       return NextResponse.json({ success: false, error: 'Some selected parts are outside this machine' }, { status: 422 });
+    if (parts.some(part => !isPmPartTarget(assetId, part)))
+      return NextResponse.json({ success: false, error: PM_PART_REQUIRED }, { status: 422 });
     const hierarchy = await componentHierarchyForParts(parts, assetId);
     const incompleteHierarchy = parts.filter(part => !hierarchy.get(part.id)?.complete);
     if (incompleteHierarchy.length) return NextResponse.json({

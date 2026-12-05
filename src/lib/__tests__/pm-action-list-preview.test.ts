@@ -30,7 +30,7 @@ describe('bulk Action List assignment preview', () => {
     const result = buildActionListAssignmentPreview({
       parts: [part], parameters: [changed], pmTaskId: 'task-2', reviseUnused: true,
     });
-    expect(result[0]).toMatchObject({ action: 'conflict', mapping: 'will-link' });
+    expect(result[0]).toMatchObject({ action: 'conflict', mapping: 'blocked' });
     const unused = { ...part, parameters: [{ ...part.parameters[1], parameterKey: 'temperature', normalRange: '{"min":null,"max":65,"unit":"°C"}' }] };
     expect(buildActionListAssignmentPreview({
       parts: [unused], parameters: [changed], pmTaskId: 'task-2', reviseUnused: true,
@@ -41,7 +41,7 @@ describe('bulk Action List assignment preview', () => {
       parts: [{ ...part, hierarchyComplete: false, hierarchyPath: [] }],
       parameters: [temperature], pmTaskId: 'task-1', reviseUnused: false,
     });
-    expect(result[0]).toMatchObject({ action: 'conflict', hierarchyComplete: false });
+    expect(result[0]).toMatchObject({ action: 'conflict', hierarchyComplete: false, mapping: 'blocked' });
     expect(result[0].reason).toContain('Parent hierarchy is incomplete');
   });
   it('blocks in-place method conversion and leaves legacy readings untouched', () => {

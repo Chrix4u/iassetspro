@@ -29,7 +29,7 @@ export type ActionListPreviewItem = {
   parameterName: string;
   checkpointId: string | null;
   action: 'create' | 'reuse' | 'revise' | 'conflict';
-  mapping: 'already-linked' | 'will-link' | 'not-applicable';
+  mapping: 'already-linked' | 'will-link' | 'not-applicable' | 'blocked';
   reason: string | null;
 };
 
@@ -54,8 +54,7 @@ export function buildActionListAssignmentPreview(input: {
       checkpointId: existing?.id ?? null,
     };
     if (!part.hierarchyComplete) return {
-      ...base, action: 'conflict' as const, mapping: existing?.linkedTaskIds.includes(input.pmTaskId)
-        ? 'already-linked' as const : existing ? 'will-link' as const : 'not-applicable' as const,
+      ...base, action: 'conflict' as const, mapping: 'blocked' as const,
       reason: 'Parent hierarchy is incomplete or inconsistent; correct the registered part hierarchy first.',
     };
     if (!existing) return {
@@ -63,7 +62,7 @@ export function buildActionListAssignmentPreview(input: {
     };
     const mapping = existing.linkedTaskIds.includes(input.pmTaskId) ? 'already-linked' as const : 'will-link' as const;
     if (existing.inspectionType !== parameter.method) return {
-      ...base, action: 'conflict' as const, mapping, reason: 'Inspection method differs; an existing checkpoint cannot be converted in place.',
+      ...base, action: 'conflict' as const, mapping: 'blocked' as const, reason: 'Inspection method differs; an existing checkpoint cannot be converted in place.',
     };
     const requestedRange = actionListLimitJson(parameter);
     if (existing.normalRange === requestedRange) return {
@@ -73,7 +72,7 @@ export function buildActionListAssignmentPreview(input: {
       ...base, action: 'revise' as const, mapping, reason: 'Explicit revision is permitted because no inspection readings are saved.',
     };
     return {
-      ...base, action: 'conflict' as const, mapping,
+      ...base, action: 'conflict' as const, mapping: 'blocked' as const,
       reason: existing.recordCount > 0
         ? 'Existing limits are protected because inspection readings already exist.'
         : 'Existing limits differ; enable reviewed revision for an unused checkpoint.',

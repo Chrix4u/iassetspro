@@ -655,7 +655,7 @@ export function ReportsMaintenancePage() {
 
       {/* Date Range + Generate */}
       <div className="flex items-center gap-3 flex-wrap print:hidden">
-        <Card className="border border-border/60 shadow-sm"><CardContent className="p-4">
+        <Card className="w-full min-w-0 sm:w-auto border border-border/60 shadow-sm"><CardContent className="p-4">
           <DateRangePicker label="Date Range" from={startDate || undefined} to={endDate || undefined} onChange={(f, t) => { setStartDate(f || ''); setEndDate(t || ''); }} />
         </CardContent></Card>
         <Button size="sm" onClick={fetchReport} disabled={loading}>

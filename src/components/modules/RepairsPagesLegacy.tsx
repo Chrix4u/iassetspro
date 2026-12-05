@@ -174,15 +174,15 @@ function StatsCard({ icon: Icon, count, label, color, bgColor, subtext, onClick 
   color: string; bgColor: string; subtext?: string; onClick?: () => void;
 }) {
   return (
-    <Card className={`group hover:shadow-md transition-all ${onClick ? 'cursor-pointer active:scale-[0.98]' : ''}`} onClick={onClick}>
-      <CardContent className="p-4">
-        <div className="flex items-center gap-3">
-          <div className={`${bgColor} p-2.5 rounded-lg`}>
+    <Card data-testid="repair-summary-card" className={`min-w-0 group hover:shadow-md transition-all ${onClick ? 'cursor-pointer active:scale-[0.98]' : ''}`} onClick={onClick}>
+      <CardContent className="p-3 sm:p-4">
+        <div className="flex flex-wrap items-start gap-2 sm:items-center sm:gap-3">
+          <div className={`${bgColor} p-2 rounded-lg shrink-0`}>
             <Icon className={`h-5 w-5 ${color}`} />
           </div>
-          <div className="flex-1 min-w-0">
-            <p className="text-2xl font-bold tracking-tight">{count}</p>
-            <p className="text-xs text-muted-foreground truncate">{label}</p>
+          <div className="flex-1 min-w-[72px]">
+            <p className="text-xl sm:text-2xl font-bold tracking-tight [overflow-wrap:anywhere]">{count}</p>
+            <p data-testid="repair-summary-label" className="text-xs text-muted-foreground whitespace-normal break-words">{label}</p>
           </div>
           {subtext && <span className="text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded">{subtext}</span>}
         </div>

@@ -248,7 +248,7 @@ const pages = [
 ] as const;
 
 for (const [phase, route, heading] of pages) {
-  test(`GTP audit ${phase}: ${route} renders at desktop and mobile widths`, async ({page,context,request},info) => {
+  test(`GTP audit ${phase}: ${route} renders at desktop, tablet and mobile widths`, async ({page,context,request},info) => {
     test.setTimeout(90_000);
     if (process.env.PLAYWRIGHT_BASE_URL !== 'http://127.0.0.1:3000' ||
         !process.env.DATABASE_URL?.includes('/platform_e2e?')) {
@@ -273,7 +273,7 @@ for (const [phase, route, heading] of pages) {
         new URL(response.url()).pathname.startsWith('/api/') && response.status()>=500)
         serverFailures.push(response.status()+' '+new URL(response.url()).pathname);
     });
-    for(const [width,height] of [[1440,900],[390,844]]) {
+    for(const [width,height] of [[1440,900],[768,900],[390,844]]) {
       await page.setViewportSize({width,height});
       await page.goto('/#/'+route);
       const main=page.getByRole('main');
@@ -286,6 +286,34 @@ for (const [phase, route, heading] of pages) {
       // Wait for meaningful controls/data rather than capturing transient skeletons.
       if(route==='production-survey')await expect(main.getByRole('combobox',{name:'Find machine by name or code'})).toBeEnabled({timeout:20000});
       if(route==='pm-tasks')await expect(main.getByText('Loading PM tasks',{exact:true})).toHaveCount(0);
+      // Verify the specific visual defects found during screenshot review.
+      if (['repairs-material-requests','repairs-tool-requests','repairs-spare-part-returns'].includes(route)) {
+        const labels=main.getByTestId('repair-summary-label');
+        await expect(labels.first()).toBeVisible();
+        await expect.poll(()=>labels.evaluateAll(nodes=>nodes.every(node=>{
+          const style=getComputedStyle(node);
+          return style.textOverflow!=='ellipsis'&&node.scrollWidth<=node.clientWidth+1;
+        }))).toBe(true);
+      }
+      if (width===390&&['inventory-locations','inventory-transactions','inventory-purchase-orders'].includes(route)) {
+        const cards=main.getByTestId('inventory-summary-card');
+        await expect(cards.nth(1)).toBeVisible();
+        await expect.poll(()=>cards.evaluateAll(nodes=>{
+          const [a,b]=nodes.map(node=>node.getBoundingClientRect());
+          return !!a&&!!b&&Math.abs(a.top-b.top)<=2&&b.left>=a.right;
+        })).toBe(true);
+      }
+      if (width===390&&route==='reports-maintenance') {
+        for(const name of ['From','To']) {
+          const date=main.getByLabel(name,{exact:true});
+          await expect(date).toBeVisible();
+          await expect.poll(()=>date.evaluate(node=>{
+            const input=node.getBoundingClientRect();
+            const caption=node.parentElement?.querySelector('span')?.getBoundingClientRect();
+            return !!caption&&caption.bottom<=input.top&&input.width>=160;
+          })).toBe(true);
+        }
+      }
       // Capture the seeded rendered page, including its real tables/forms.
       await page.screenshot({path:info.outputPath(route+'-'+width+'.png'),animations:'disabled'});
       await expect.poll(async()=>main.evaluate(el=>{

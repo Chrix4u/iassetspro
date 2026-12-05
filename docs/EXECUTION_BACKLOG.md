@@ -438,3 +438,6 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [ ] Review populated-state screenshots at 390/768/1440 widths; current CI screenshot set includes route-level desktop/mobile captures, while the PM assignment responsive assertions verify viewport bounds.
 - [ ] Engineer-witness actual registered part hierarchy, calibrated limits and inspection readings; do not infer physical acceptance from synthetic fixtures.
 - [ ] PR #821 remains OPEN, merge state CLEAN, no review decision recorded. After acceptance/review, merge through normal protections, verify combined main CI, then deploy only through authorized release workflow and verify live SHA/health.
+
+- [x] Previous documentation-only head `57fecafaa319cd3fc75623a55cf05192862baec3` also passed 11/11 CI jobs in run `47446850796`. Live service healthy, older release still active; explicit production deployment switch remains disabled.
+- [ ] Extend the isolated populated assignment browser case with screenshots at 390/768/1440 and explicit one-request confirmation payload/result verification. New CI required; visually inspect resulting screenshots and retain engineering acceptance separately.

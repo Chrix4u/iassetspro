@@ -1,3 +1,4 @@
+import { isRepairsPilot, pilotRepairType } from '@/lib/installation-profile';
 import { maintenanceWorkTarget,isPreventiveWorkOrder,hasPartTarget } from '@/lib/maintenance-target-policy';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
@@ -485,6 +486,7 @@ export async function PUT(
     }
 
     if(hasPartTarget(body))return NextResponse.json({success:false,error:'Work order target is managed by the maintenance workflow, not generic edits'},{status:400});
+    if(isRepairsPilot()&&body.type!==undefined&&!pilotRepairType(body.type))return NextResponse.json({success:false,error:'Only repair work order types are available'},{status:403});
     if(body.type!==undefined&&isPreventiveWorkOrder(body.type)!==isPreventiveWorkOrder(existing.type))return NextResponse.json({success:false,error:'Repair and PM work orders cannot be converted into each other'},{status:400});
     if(body.assetId!==undefined&&body.assetId!==existing.assetId&&(isPreventiveWorkOrder(existing.type)||existing.maintenanceRequestId||existing.assetId&&!body.assetId))return NextResponse.json({success:false,error:'The originating asset/PM target cannot be changed through generic work-order edits'},{status:400});
     if(body.assetName!==undefined&&existing.assetId&&body.assetId===undefined&&body.assetName!==existing.assetName)return NextResponse.json({success:false,error:'Registered asset name is maintained by the asset record'},{status:400});

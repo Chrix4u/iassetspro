@@ -1,3 +1,4 @@
+import { installationAllowsModule, isRepairsPilot } from '@/lib/installation-profile';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession, isAdmin } from '@/lib/auth';
@@ -30,12 +31,14 @@ export async function GET(request: NextRequest) {
 
     const isAdm = isAdmin(session);
 
-    const modules = await db.systemModule.findMany({
+    const allModules = await db.systemModule.findMany({
       include: {
         companyModules: true,
       },
       orderBy: { createdAt: 'asc' },
     });
+
+    const modules = allModules.filter(m => installationAllowsModule(m.code));
 
     // Collect all licensedBy user IDs to batch-fetch
     const picked = modules.map((m) => pickEffectiveCompanyModule(m.companyModules));
@@ -85,7 +88,7 @@ export async function GET(request: NextRequest) {
       };
     });
 
-    return NextResponse.json({ success: true, data });
+    return NextResponse.json({ success: true, data: data.map(m=>({...m, installationProfile: isRepairsPilot()?'repairs-pilot':'full'})) }, {headers:{'Cache-Control':'private, no-store'}});
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to load modules';
     return NextResponse.json({ success: false, error: message }, { status: 500 });

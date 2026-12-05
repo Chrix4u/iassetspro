@@ -1,3 +1,5 @@
+import { REPAIRS_PILOT_MARKER, REPAIRS_PILOT_PAGES } from '@/lib/installation-profile';
+
 // Central client-side page access contract.
 // This is visibility/navigation hardening only; API routes remain authoritative.
 
@@ -315,6 +317,7 @@ export function pageModuleStateResolved(page: string, enabledModules: Set<string
 }
 
 export function pageModuleIsEnabled(page: string, enabledModules: Set<string> | null): boolean {
+  if (enabledModules?.has(REPAIRS_PILOT_MARKER) && !REPAIRS_PILOT_PAGES.has(page)) return false;
   const codes = pageModuleCodes(page);
   if (codes.length === 0) return true;
   if (enabledModules === null && codes.some((code) => !CORE_MODULE_CODES.has(code))) return false;

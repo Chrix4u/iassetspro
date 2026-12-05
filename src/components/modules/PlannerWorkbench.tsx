@@ -1,4 +1,5 @@
 'use client';
+import { useNavigationStore } from '@/stores/navigationStore';
 
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { toast } from 'sonner';
@@ -117,6 +118,8 @@ function SLAIndicator({ createdAt, priority }: { createdAt: string; priority: st
 // ============================================================================
 
 export default function PlannerWorkbench() {
+  const pmEnabled=useNavigationStore(s=>s.enabledModules?.has('pm_schedules')===true);
+  const repairsPilot=useNavigationStore(s=>s.enabledModules?.has('__repairs_only_pilot__')===true);
   const { hasPermission, isAdmin, user } = useAuthStore();
 
   // Data state
@@ -1294,8 +1297,8 @@ export default function PlannerWorkbench() {
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="corrective">Corrective</SelectItem>
-                  <SelectItem value="preventive">Preventive</SelectItem>
-                  <SelectItem value="predictive">Predictive</SelectItem>
+                  {pmEnabled&&<SelectItem value="preventive">Preventive</SelectItem>}
+                  {!repairsPilot&&<SelectItem value="predictive">Predictive</SelectItem>}
                   <SelectItem value="emergency">Emergency</SelectItem>
                 </SelectContent>
               </Select>

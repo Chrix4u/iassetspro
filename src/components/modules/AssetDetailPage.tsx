@@ -63,18 +63,20 @@ export function AssetDetailPage({ id }: { id: string }) {
   const { hasPermission, isAdmin } = useAuthStore();
   const pageParams = useNavigationStore((state) => state.pageParams);
   const navigate = useNavigationStore((state) => state.navigate);
+  const pmEnabled=useNavigationStore(s=>s.enabledModules?.has('pm_schedules')===true);
+  const repairsPilot=useNavigationStore(s=>s.enabledModules?.has('__repairs_only_pilot__')===true);
   const canViewFunctionalLocations = isAdmin() || hasPermission('assets.functional_locations.view');
-  const canViewMeters = isAdmin() || hasPermission('meters.view');
-  const canCreateMeters = isAdmin() || hasPermission('meters.create');
+  const canViewMeters = !repairsPilot&&(isAdmin() || hasPermission('meters.view'));
+  const canCreateMeters = !repairsPilot&&(isAdmin() || hasPermission('meters.create'));
   const canRecordMeterReadings = isAdmin() || hasPermission('meters.update') || canCreateMeters;
   const canCreateComponent = isAdmin()
     || hasPermission('digital_twin.manage')
     || (hasPermission('assets.hierarchy')
       && (hasPermission('assets.create') || hasPermission('assemblies.create')));
-  const canEditComponentParameters = isAdmin()
+  const canEditComponentParameters = !repairsPilot&&(isAdmin()
     || hasPermission('digital_twin.manage')
     || (hasPermission('assets.hierarchy')
-      && (hasPermission('assets.update') || hasPermission('assemblies.update')));
+      && (hasPermission('assets.update') || hasPermission('assemblies.update'))));
 
   const [activeTab, setActiveTab] = useState('overview');
   const [asset, setAsset] = useState<any>(null);
@@ -663,7 +665,7 @@ export function AssetDetailPage({ id }: { id: string }) {
     { id: 'condition', label: 'Monitoring', icon: Activity, badge: hasIoT ? asset.iotDevices.length : 0 },
     { id: 'digital-twin', label: 'Digital Twin', icon: Monitor },
     { id: 'diagrams', label: 'Diagrams', icon: MapPin },
-  ];
+  ].filter(tab=>!repairsPilot||['overview','hierarchy','bom','components'].includes(tab.id));
 
   return (
     <>
@@ -679,7 +681,7 @@ export function AssetDetailPage({ id }: { id: string }) {
       </div>
 
       {/* Tabs */}
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="mt-4 w-full min-w-0">
+      <Tabs value={repairsPilot&&!['overview','hierarchy','bom','components'].includes(activeTab)?'overview':activeTab} onValueChange={setActiveTab} className="mt-4 w-full min-w-0">
         <TabsList className="sticky top-0 z-30 w-full flex overflow-x-auto px-4 sm:px-6 py-0 h-auto gap-0 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/85 border-b rounded-none shadow-sm">
           {tabs.map((tab) => {
             const TabIcon = tab.icon;
@@ -700,14 +702,14 @@ export function AssetDetailPage({ id }: { id: string }) {
         <div className="px-4 sm:px-6 pb-6 w-full min-w-0">
             {/* ==================== OVERVIEW TAB ==================== */}
             <TabsContent value="overview" className="mt-4 space-y-4">
-              <AssetCommissioningReadinessPanel assetId={id} onOpenSetupTab={setActiveTab} />
+              {!repairsPilot&&<AssetCommissioningReadinessPanel assetId={id} onOpenSetupTab={setActiveTab} />}
               {asset.description && (
                 <Card className="min-w-0 gap-3 border-0 py-4 shadow-sm sm:py-6">
                   <CardHeader className="px-4 pb-0 sm:px-6"><CardTitle className="text-sm">Description</CardTitle></CardHeader>
                   <CardContent className="min-w-0 px-4 sm:px-6"><p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-muted-foreground">{asset.description}</p></CardContent>
                 </Card>
               )}
-              {inspectionParameters.length > 0 && (
+              {!repairsPilot&&inspectionParameters.length > 0 && (
                 <Card className="min-w-0 gap-3 border-0 py-4 shadow-sm sm:py-6" data-testid="machine-inspection-overview">
                   <CardHeader className="px-4 pb-0 sm:px-6">
                     <CardTitle className="text-sm">Machine inspection parameters</CardTitle>
@@ -748,7 +750,7 @@ export function AssetDetailPage({ id }: { id: string }) {
                   </CardContent>
                 </Card>
               )}
-              {asset.pmSchedules && asset.pmSchedules.length > 0 && (
+              {pmEnabled && asset.pmSchedules && asset.pmSchedules.length > 0 && (
                 <Card className="border-0 shadow-sm">
                   <CardHeader className="pb-2"><CardTitle className="text-sm">PM Schedules ({asset.pmSchedules.length})</CardTitle></CardHeader>
                   <CardContent>
@@ -843,10 +845,10 @@ export function AssetDetailPage({ id }: { id: string }) {
                     <div><p className="text-xs font-medium">Monitoring</p><p className="text-[10px] text-muted-foreground">{asset.iotDevices.length} device(s)</p></div>
                   </button>
                 )}
-                <button onClick={() => setActiveTab('digital-twin')} className="flex items-center gap-2 p-3 rounded-lg border hover:bg-muted/50 transition-colors text-left">
+                {!repairsPilot&&<button onClick={() => setActiveTab('digital-twin')} className="flex items-center gap-2 p-3 rounded-lg border hover:bg-muted/50 transition-colors text-left">
                   <Monitor className="h-4 w-4 text-muted-foreground" />
                   <div><p className="text-xs font-medium">Digital Twin</p><p className="text-[10px] text-muted-foreground">{twin ? 'Active' : 'Not created'}</p></div>
-                </button>
+                </button>}
               </div>
               {hasMR && (
                 <Card className="border-0 shadow-sm">
@@ -1059,8 +1061,8 @@ export function AssetDetailPage({ id }: { id: string }) {
                                 <SelectTrigger><SelectValue /></SelectTrigger>
                                 <SelectContent>
                                   <SelectItem value="repair">Repair</SelectItem>
-                                  <SelectItem value="inspection">Inspection</SelectItem>
-                                  <SelectItem value="preventive">Preventive</SelectItem>
+                                  {!repairsPilot&&<SelectItem value="inspection">Inspection</SelectItem>}
+                                  {pmEnabled&&<SelectItem value="preventive">Preventive</SelectItem>}
                                   <SelectItem value="installation">Installation</SelectItem>
                                   <SelectItem value="general">General</SelectItem>
                                 </SelectContent>
@@ -1187,7 +1189,7 @@ export function AssetDetailPage({ id }: { id: string }) {
                       <div className="space-y-1"><Label className="text-xs">Operating Hours</Label><Input type="number" className="h-8 text-sm" placeholder="e.g. 5000" value={compForm.operatingHours} onChange={e => setCompForm(f => ({ ...f, operatingHours: e.target.value }))} /></div>
                     </div>
                     <div className="space-y-1"><Label className="text-xs">Description</Label><Textarea className="text-sm" rows={2} placeholder="Brief description..." value={compForm.description} onChange={e => setCompForm(f => ({ ...f, description: e.target.value }))} /></div>
-                    <CommissioningParameterFields items={componentParameters} onChange={setComponentParameters} subject="part"/>
+                    {!repairsPilot&&<CommissioningParameterFields items={componentParameters} onChange={setComponentParameters} subject="part"/>}
                     {canCreateMeters&&<CommissioningMeterFields items={componentMeters} onChange={setComponentMeters} subject="part"/>}
 
                     <div className="flex justify-end gap-2 pt-1">
@@ -1282,7 +1284,7 @@ export function AssetDetailPage({ id }: { id: string }) {
                               </TableCell>
                               <TableCell className="text-right">
                                 <div className="flex flex-wrap justify-end gap-1.5">
-                                  <Button
+                                  {!repairsPilot&&<Button
                                     variant="ghost"
                                     size="sm"
                                     onClick={() => {
@@ -1291,7 +1293,7 @@ export function AssetDetailPage({ id }: { id: string }) {
                                     }}
                                   >
                                     Explore
-                                  </Button>
+                                  </Button>}
                                   {canEditComponentParameters && (
                                     <Button variant="outline" size="sm" onClick={() => {
                                       setEditingParameterComponent({id:c.id,code:c.componentCode});
@@ -1538,7 +1540,7 @@ export function AssetDetailPage({ id }: { id: string }) {
                             <SelectItem value="heat_exchanger">Heat Exchanger</SelectItem>
                             <SelectItem value="conveyor">Conveyor</SelectItem>
                             <SelectItem value="printing_machine">Printing Machine</SelectItem>
-                            <SelectItem value="other">Other</SelectItem>
+                            {!repairsPilot&&<SelectItem value="other">Other</SelectItem>}
                           </SelectContent>
                         </Select>
                       </div>

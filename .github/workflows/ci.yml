@@ -461,6 +461,34 @@ jobs:
           RUNNER_OS: Linux
         run: bash scripts/smart-anatomy/install-ci-chromium.sh
 
+      - name: Provision separate Repairs-only pilot database
+        shell: bash
+        run: docker exec "${{ job.services.postgres.id }}" createdb -U repairs_uat repairs_pilot_uat
+
+      - name: Test actual Repairs-only installation and full corrective lifecycle
+        env:
+          DATABASE_URL: postgresql://repairs_uat:repairs_uat_pass@127.0.0.1:5432/repairs_pilot_uat?schema=public
+          REDIS_URL: redis://127.0.0.1:6379/1
+          IASSETSPRO_DEPLOYMENT_PROFILE: repairs-pilot
+          PM_CRON_SECRET: pilot-ci-only-cron-secret-not-for-production
+          PLAYWRIGHT_HTML_REPORT: pilot-playwright-report
+        run: |
+          bunx prisma migrate deploy
+          bunx tsx scripts/seed-repairs-uat.ts
+          bunx tsx scripts/seed-repairs-uat-rbac.ts
+          bunx tsx scripts/seed-repairs-uat-costing.ts
+          bunx playwright test --project=repairs-uat --workers=1 --timeout=120000 --output=pilot-test-results e2e/repairs/scenario-a-single-tech.spec.ts e2e/repairs/scenario-cd-repairs-pilot-entitlement.spec.ts
+
+      - name: Upload isolated Repairs-only pilot results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: repairs-only-pilot-results
+          path: |
+            pilot-playwright-report/
+            pilot-test-results/
+          retention-days: 14
+
       - name: Run Repairs/RWOP Playwright UAT
         run: bun run test:repairs-uat
 

@@ -1,3 +1,4 @@
+import { isRepairsPilot } from '@/lib/installation-profile';
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { isAdmin, getSession } from '@/lib/auth';
@@ -11,6 +12,7 @@ export const dynamic = 'force-dynamic';
  */
 export async function POST(request: Request) {
   try {
+    if(isRepairsPilot())return NextResponse.json({success:false,error:'Installation entitlement is managed by the deployment owner'},{status:403});
     const session = getSession(request as any);
     if (!session) {
       return NextResponse.json({ success: false, error: 'Not authenticated' }, { status: 401 });

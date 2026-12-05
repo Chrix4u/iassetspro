@@ -1,3 +1,4 @@
+import { isRepairsPilot } from '@/lib/installation-profile';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession, hasPermission, isAdmin } from '@/lib/auth';
@@ -63,6 +64,7 @@ async function consolidateCompanyModule(systemModuleId: string) {
 // Shared handler for both PUT and PATCH
 async function handleUpdate(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
+    if(isRepairsPilot())return NextResponse.json({success:false,error:'Installation entitlement is managed by the deployment owner'},{status:403});
     const session = getSession(request);
     if (!session) {
       return NextResponse.json({ success: false, error: 'Not authenticated' }, { status: 401 });

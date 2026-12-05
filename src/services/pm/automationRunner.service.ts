@@ -1,3 +1,4 @@
+import { isRepairsPilot } from '@/lib/installation-profile';
 export function resolvePmAutomationLoopbackUrl(rawPort = process.env.PORT): string {
   const normalized = rawPort?.trim() || '';
   if (!normalized) {
@@ -14,6 +15,7 @@ export function resolvePmAutomationLoopbackUrl(rawPort = process.env.PORT): stri
 }
 
 export async function runPmAutomationTick(): Promise<unknown> {
+  if(isRepairsPilot())return {skipped:true,reason:'repairs-pilot'};
   const cronSecret = process.env.PM_CRON_SECRET?.trim();
   if (!cronSecret) {
     throw new Error('PM_CRON_SECRET is required for server-owned PM automation');

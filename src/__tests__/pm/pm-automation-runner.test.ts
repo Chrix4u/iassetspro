@@ -63,6 +63,12 @@ describe('PM automation worker runner', () => {
     );
   });
 
+  it('does not call the PM endpoint in a Repairs-only installation even with a cron secret', async () => {
+    vi.stubEnv('IASSETSPRO_DEPLOYMENT_PROFILE','repairs-pilot');
+    await expect(runPmAutomationTick()).resolves.toEqual({skipped:true,reason:'repairs-pilot'});
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('refuses to run without PM_CRON_SECRET instead of falling back to browser auth', async () => {
     vi.stubEnv('PM_CRON_SECRET', '');
     await expect(runPmAutomationTick()).rejects.toThrow(/PM_CRON_SECRET is required/i);

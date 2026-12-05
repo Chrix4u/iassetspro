@@ -1,3 +1,5 @@
+import { installationAllowsModule } from '@/lib/installation-profile';
+
 export const CONTROL_PLANE_CORE_MODULE_CODES = new Set(['core', 'modules']);
 
 export function isControlPlaneCoreModule(code: string): boolean {
@@ -35,6 +37,7 @@ export function isSystemModuleLicensed(
   systemModule: SystemModuleState,
   now = new Date(),
 ): boolean {
+  if (!installationAllowsModule(systemModule.code)) return false;
   if (isControlPlaneCoreModule(systemModule.code)) return true;
 
   const systemLicenseValid = systemModule.isSystemLicensed === true
@@ -49,6 +52,7 @@ export function isSystemModuleOperational(
   systemModule: SystemModuleState,
   now = new Date(),
 ): boolean {
+  if (!installationAllowsModule(systemModule.code)) return false;
   if (isControlPlaneCoreModule(systemModule.code)) return true;
 
   const companyModule = pickEffectiveCompanyModule(systemModule.companyModules);

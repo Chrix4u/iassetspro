@@ -8,6 +8,12 @@
 export async function register() {
   if (process.env.NEXT_RUNTIME !== 'nodejs') return;
 
+  const { isRepairsPilot } = await import('@/lib/installation-profile');
+  if (isRepairsPilot()) {
+    const { assertRepairsPilotDatabaseReady } = await import('@/lib/installation-profile.server');
+    await assertRepairsPilotDatabaseReady();
+  }
+
   // The host's working IPv4 and IPv6 interfaces are in the same supported
   // location. Prefer IPv4 as recommended by hosting support while the upstream
   // IPv6 location classification is investigated. This changes only the

@@ -1,3 +1,4 @@
+import { isRepairsPilot, pilotApiAllowed } from '@/lib/installation-profile';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionAsync, type SessionData } from '@/lib/auth';
 import { getUnavailableOperationalModules } from '@/lib/module-access.server';
@@ -57,6 +58,10 @@ const API_MODULE_RULES: ReadonlyArray<{ prefix: string; modules: string[] }> = [
   { prefix: '/api/inventory', modules: ['inventory'] },
   { prefix: '/api/tools', modules: ['tools'] },
   { prefix: '/api/pm-inspections', modules: ['pm_schedules'] },
+  { prefix: '/api/pm-assignments', modules: ['pm_schedules'] },
+  { prefix: '/api/pm-tasks', modules: ['pm_schedules'] },
+  { prefix: '/api/pm-guide', modules: ['pm_schedules'] },
+  { prefix: '/api/pm-automation', modules: ['pm_schedules'] },
   { prefix: '/api/pm-schedules', modules: ['pm_schedules'] },
   { prefix: '/api/pm-templates', modules: ['pm_schedules'] },
   { prefix: '/api/pm-triggers', modules: ['pm_schedules'] },
@@ -127,6 +132,7 @@ async function moduleGateResponse(
   session?: SessionData,
 ): Promise<NextResponse | null> {
   const { pathname } = request.nextUrl;
+  if(isRepairsPilot()&&!pilotApiAllowed(pathname,request.method))return withSecurityHeaders(NextResponse.json({success:false,error:'Not available in this installation'}, {status:403}));
 
   // Asset-scoped meter history is a shared read dependency of canonical Meter PM.
   // Keep the standalone Meter Readings workspace/writes under meter_readings, but

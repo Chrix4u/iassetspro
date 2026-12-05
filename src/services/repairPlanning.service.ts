@@ -1,3 +1,4 @@
+import { isRepairsPilot,pilotRepairType } from '@/lib/installation-profile';
 import { isPreventiveWorkOrder } from '@/lib/maintenance-target-policy';
 /**
  * @file Repair Planning Service — Canonical MR→WO conversion domain service
@@ -198,6 +199,7 @@ export async function convertMRToWorkOrder(
     return { success: false, error: 'Maintenance request not found' };
   }
 
+  if(isRepairsPilot()&&!pilotRepairType(payload.workOrderType||'corrective'))return {success:false,error:'Only repair work order types are available'};
   if (isPreventiveWorkOrder(payload.workOrderType)) return { success:false,error:'Repair requests convert to asset-level repair work orders. Create preventive work through PM on a registered part.' };
   if (mr.status !== 'approved') {
     return {

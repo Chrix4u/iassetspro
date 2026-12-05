@@ -24,6 +24,13 @@ if [[ ! -r "$ENV_FILE" ]]; then
   exit 1
 fi
 
+PROFILE="$(node --env-file="$ENV_FILE" -e 'process.stdout.write(process.env.IASSETSPRO_DEPLOYMENT_PROFILE || "full")')"
+case "$PROFILE" in
+  repairs-pilot) printf '%s status=ok action=skip reason=repairs-pilot\n' "$(date -Is)" >> "$LOG_FILE"; exit 0 ;;
+  full) ;;
+  *) printf '%s status=error reason=invalid_installation_profile\n' "$(date -Is)" >> "$LOG_FILE"; exit 1 ;;
+esac
+
 SECRET="$(node --env-file="$ENV_FILE" -e 'process.stdout.write(process.env.PM_CRON_SECRET || "")')"
 if [[ -z "$SECRET" ]]; then
   printf '%s status=error reason=cron_secret_missing\n' "$(date -Is)" >> "$LOG_FILE"

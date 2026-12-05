@@ -101,6 +101,14 @@ describe('server-owned PM automation scheduler', () => {
     expect(reloaded.isPmAutomationSchedulerStarted()).toBe(false);
   });
 
+  it('does not start or enqueue PM in Repairs pilot with a trusted secret', async () => {
+    vi.stubEnv('IASSETSPRO_DEPLOYMENT_PROFILE','repairs-pilot');
+    expect(startPmAutomationScheduler()).toBe(false);
+    await expect(enqueuePmAutomationTick()).rejects.toThrow(/unavailable/);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(getJobs).not.toHaveBeenCalled();expect(add).not.toHaveBeenCalled();
+  });
+
   it('does not start when the trusted PM automation secret is absent', async () => {
     vi.stubEnv('PM_CRON_SECRET', '');
     expect(startPmAutomationScheduler()).toBe(false);

@@ -2250,6 +2250,7 @@ export function MRDetailPage({ id, onUpdate, autoOpenConvert, onDelete }: { id: 
 // ============================================================================
 
 export function WorkOrdersPage() {
+  const pmEnabled=useModuleEnabled(MODULE_CODES.PM_SCHEDULES);
   const [workOrders, setWorkOrders] = useState<WorkOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [filterStatus, setFilterStatus] = useState<string>('all');
@@ -2269,8 +2270,8 @@ export function WorkOrdersPage() {
   // WO IDs that have pending team member requests (for planner/admin indicator badges)
   const [woIdsWithPendingTeamReqs, setWoIdsWithPendingTeamReqs] = useState<Set<string>>(new Set());
   const isPlannerOrAdmin = isAdmin() || hasPermission('work_orders.assign_supervisor');
-  const canReviewUnownedPm = isAdmin() || (hasPermission('work_orders.update')
-    && user?.roles?.some((role: any) => ['planner', 'maintenance_planner', 'maintenance_manager', 'plant_manager'].includes(role.slug)));
+  const canReviewUnownedPm = pmEnabled && (isAdmin() || (hasPermission('work_orders.update')
+    && user?.roles?.some((role: any) => ['planner', 'maintenance_planner', 'maintenance_manager', 'plant_manager'].includes(role.slug))));
 
   // WO KPI state
   const [woKpi, setWoKpi] = useState<{
@@ -2663,6 +2664,8 @@ export function CreateWOForm({
 }) {
   const { user, isAdmin } = useAuthStore();
   const isMobile = useIsMobile();
+  const pmEnabled = useModuleEnabled(MODULE_CODES.PM_SCHEDULES);
+  const repairsPilot = useNavigationStore(s=>s.enabledModules?.has('__repairs_only_pilot__')===true);
   const assetsEnabled = useModuleEnabled(MODULE_CODES.ASSETS);
   const inventoryEnabled = useModuleEnabled(MODULE_CODES.INVENTORY);
   const toolsEnabled = useModuleEnabled(MODULE_CODES.TOOLS);
@@ -2963,11 +2966,11 @@ export function CreateWOForm({
                   <SelectContent>
                     <SelectItem value="breakdown">Breakdown</SelectItem>
                     <SelectItem value="corrective">Corrective</SelectItem>
-                    <SelectItem value="preventive">Preventive</SelectItem>
+                    {pmEnabled && <SelectItem value="preventive">Preventive</SelectItem>}
                     <SelectItem value="emergency">Emergency</SelectItem>
-                    <SelectItem value="inspection">Inspection</SelectItem>
-                    <SelectItem value="project">Project</SelectItem>
-                    <SelectItem value="other">Other</SelectItem>
+                    {!repairsPilot && <SelectItem value="inspection">Inspection</SelectItem>}
+                    {!repairsPilot && <SelectItem value="project">Project</SelectItem>}
+                    {!repairsPilot && <SelectItem value="other">Other</SelectItem>}
                   </SelectContent>
                 </Select>
               </div>
@@ -3180,12 +3183,12 @@ export function CreateWOForm({
               <SelectContent>
                 <SelectItem value="breakdown">Breakdown</SelectItem>
                 <SelectItem value="corrective">Corrective</SelectItem>
-                <SelectItem value="preventive">Preventive</SelectItem>
+                {pmEnabled && <SelectItem value="preventive">Preventive</SelectItem>}
                 <SelectItem value="emergency">Emergency</SelectItem>
-                <SelectItem value="inspection">Inspection</SelectItem>
-                <SelectItem value="project">Project</SelectItem>
-                <SelectItem value="predictive">Predictive</SelectItem>
-                <SelectItem value="other">Other</SelectItem>
+                {!repairsPilot && <SelectItem value="inspection">Inspection</SelectItem>}
+                {!repairsPilot && <SelectItem value="project">Project</SelectItem>}
+                {!repairsPilot && <SelectItem value="predictive">Predictive</SelectItem>}
+                {!repairsPilot && <SelectItem value="other">Other</SelectItem>}
               </SelectContent>
             </Select>
           </div>
@@ -3214,7 +3217,7 @@ export function CreateWOForm({
                 <SelectItem value="facility">Facility</SelectItem>
                 <SelectItem value="workshop">Workshop</SelectItem>
                 <SelectItem value="instrumentation">Instrumentation</SelectItem>
-                <SelectItem value="other">Other</SelectItem>
+                {!repairsPilot && <SelectItem value="other">Other</SelectItem>}
               </SelectContent>
             </Select>
           </div>

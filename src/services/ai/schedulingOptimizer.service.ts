@@ -174,6 +174,7 @@ export class SchedulingOptimizerService {
     const timer = logger.timer('scheduling.optimize');
 
     try {
+      if(!request.plantId)throw new Error('A specific plant is required for scheduling');
       const startDate = new Date(request.startDate);
       const endDate = new Date(request.endDate);
       const maxTechPerDay = request.maxTechniciansPerDay || 20;
@@ -183,46 +184,36 @@ export class SchedulingOptimizerService {
       const workingDays = countWorkingDays(startDate, endDate);
 
       // --- 1. Fetch open work orders ---
-      const workOrders = await db.workOrder.findMany({
+      const orders = await db.workOrder.findMany({
         where: {
           status: { in: ['approved', 'planned', 'assigned'] },
           ...(request.plantId ? { plantId: request.plantId } : {}),
           ...(request.departmentId ? { departmentId: request.departmentId } : {}),
         },
-        include: {
-          asset: { select: { id: true, name: true, condition: true, criticality: true } },
-          assignedTo: { select: { id: true, fullName: true } },
-          teamMembers: { include: { user: { select: { id: true, fullName: true } } } },
-        },
+
         orderBy: { priority: 'asc' },
         take: 200,
       });
 
+      const assetRows=await db.asset.findMany({where:{plantId:request.plantId,id:{in:orders.flatMap(wo=>wo.assetId?[wo.assetId]:[])}},
+        select:{id:true,name:true,condition:true,criticality:true}});
+      const assetMap=new Map(assetRows.map(asset=>[asset.id,asset]));
+      const workOrders=orders.map(wo=>({...wo,asset:wo.assetId?assetMap.get(wo.assetId)??null:null}));
       // --- 2. Fetch technicians ---
       const technicians = await db.user.findMany({
-        where: { status: 'active' },
+        where: { status: 'active',plantAccess:{some:{plantId:request.plantId,accessLevel:{in:['write','admin']}}},userSkills:{some:{trade:{isActive:true}}} },
         select: {
           id: true,
           fullName: true,
-          userRoles: { include: { role: { select: { name: true, slug: true } } } },
+          userSkills:{where:{trade:{isActive:true}},include:{trade:{select:{name:true,category:true}}}},
         },
         take: 100,
       });
 
-      // Infer technician skills from roles
-      const techSkills = new Map<string, string[]>();
-      for (const tech of technicians) {
-        const skills = new Set<string>();
-        for (const ur of tech.userRoles || []) {
-          const slug = ur.role.slug;
-          if (slug.includes('electric')) skills.add('Electrical');
-          if (slug.includes('mechanic')) skills.add('Mechanical');
-          if (slug.includes('instrument')) skills.add('Instrumentation');
-          if (slug.includes('weld')) skills.add('Welding');
-          skills.add(ur.role.name);
-        }
-        if (skills.size === 0) skills.add('General Maintenance');
-        techSkills.set(tech.id, [...skills]);
+      // Recorded trades, not role-name guesses. The plan remains advisory.
+      const techSkills = new Map<string,string[]>();
+      for(const tech of technicians){
+        techSkills.set(tech.id,[...new Set(tech.userSkills.flatMap(skill=>[skill.trade.name,skill.trade.category].filter((v):v is string=>!!v)))]);
       }
 
       // --- 3. Predictive maintenance additions ---
@@ -231,7 +222,7 @@ export class SchedulingOptimizerService {
 
       if (request.includePredictiveMaintenance !== false) {
         // Get assets with low health scores
-        const assetIds = [...new Set(workOrders.map(wo => wo.assetId).filter(Boolean) as string[])];
+        const assetIds = [...assetMap.keys()];
 
         const healthResults = await Promise.all(
           assetIds.map(id => PredictiveEngine.calculateHealthScore(id).catch(() => null)),
@@ -246,12 +237,13 @@ export class SchedulingOptimizerService {
           );
 
           const prediction = await PredictiveEngine.predictFailure(health.assetId).catch(() => null);
+          if(!prediction||!Number.isFinite(prediction.probability))continue;
 
           predictiveActions.push({
             assetId: health.assetId,
-            assetName: (await db.asset.findUnique({ where: { id: health.assetId }, select: { name: true } }).catch(() => ({ name: 'Unknown' } as any)))?.name || 'Unknown',
+            assetName: assetMap.get(health.assetId)?.name || 'Unknown',
             healthScore: health.score,
-            failureProbability: prediction?.probability || 0.5,
+            failureProbability: prediction.probability,
             suggestedScheduleDate: suggestedDate.toISOString().split('T')[0],
             suggestedPriority: health.score < 30 ? 10 : health.score < 40 ? 8 : 6,
             reasoning: `Health score ${health.score}/100 (${health.level}) — ${prediction?.predictedFailureMode || 'degradation detected'}`,
@@ -276,29 +268,24 @@ export class SchedulingOptimizerService {
 
       for (const wo of scoredWOs) {
         const duration = wo.estimatedHours || 4;
+        if(wo.assetId&&!wo.asset){conflicts.push({type:'resource_overallocation',workOrderId1:wo.id,description:'Asset ownership requires review',severity:'high',suggestedResolution:'Verify work order asset and plant before scheduling'});continue;}
 
         // Find best (technician, date) pair
         let bestPair: { techId: string; techName: string; date: Date; score: number; constraints: ScheduleConstraint[] } | null = null;
 
         for (const tech of technicians) {
-          const techSkillSet = techSkills.get(tech.id) || ['General Maintenance'];
+          const techSkillSet = techSkills.get(tech.id) || [];
           const techConstraints: ScheduleConstraint[] = [];
 
           // Skill constraint
-          const skillMatch = wo.requiredSkills.some(s =>
+          const skillMatch = wo.requiredSkills.every(s =>
             techSkillSet.some(ts => ts.toLowerCase().includes(s.toLowerCase())),
           );
-          if (!skillMatch) {
-            techConstraints.push({
-              type: 'skill',
-              description: `Technician lacks required skills: ${wo.requiredSkills.join(', ')}`,
-              satisfied: false,
-            });
-          }
+          if (!skillMatch) continue;
 
           // Check each working day
           let candidateDate = new Date(startDate);
-          const maxSearch = 30;
+          const maxSearch = 91;
 
           for (let d = 0; d < maxSearch; d++) {
             // Skip weekends
@@ -612,7 +599,7 @@ function inferRequiredSkills(wo: { title?: string | null; description?: string |
   const skillKeywords: Record<string, string[]> = {
     Electrical: ['electrical', 'motor', 'panel', 'wiring', 'cable', 'vfd', 'switchgear', 'breaker', 'relay'],
     Mechanical: ['pump', 'valve', 'bearing', 'seal', 'gasket', 'coupling', 'shaft', 'gear', 'bolt', 'weld', 'pipe'],
-    Instrumentation: ['instrument', 'calibrat', 'sensor', 'transmitter', ' PLC', 'dcs', 'control valve', 'analyzer'],
+    Instrumentation: ['instrument', 'calibrat', 'sensor', 'transmitter', 'plc', 'dcs', 'control valve', 'analyzer'],
     Welding: ['weld', 'welding', 'fabricat', 'pipe fit'],
     Safety: ['loto', 'confined', 'safety', 'fire', 'gas detect', 'respirator'],
     HVAC: ['hvac', 'air condition', 'heating', 'ventilation', 'duct', 'chiller', 'cooling tower'],

@@ -4,6 +4,7 @@
 // ============================================================================
 
 import { db } from '@/lib/db';
+import { documentJson } from '@/lib/document-json';
 import { createLogger } from '@/lib/logger';
 
 const logger = createLogger('EDMService');
@@ -114,6 +115,7 @@ export interface DocumentListOptions {
   area?: string;
   folderPath?: string;
   createdById?: string;
+  plantIds?: string[];
   sortBy?: string;
   sortOrder?: 'asc' | 'desc';
 }
@@ -239,6 +241,7 @@ export class EdmsService {
       status,
       discipline,
       plantId,
+      plantIds,
       area,
       folderPath,
       createdById,
@@ -259,7 +262,8 @@ export class EdmsService {
     if (category) where.category = category;
     if (status) where.status = status;
     if (discipline) where.discipline = discipline;
-    if (plantId) where.plantId = plantId;
+    if (plantIds!==undefined)where.plantId={in:plantIds};
+    else if (plantId) where.plantId = plantId;
     if (area) where.area = area;
     if (folderPath) where.folderPath = { startsWith: folderPath };
     if (createdById) where.createdById = createdById;
@@ -308,18 +312,15 @@ export class EdmsService {
     const existing = await db.engineeringDocument.findUnique({ where: { id } });
     if (!existing) throw new Error(`Document not found: ${id}`);
 
-    // If category changed, regenerate document number
-    let documentNumber = existing.documentNumber;
-    if (input.category && input.category !== existing.category) {
-      documentNumber = await this.generateDocumentNumber(input.category, input.discipline || existing.discipline);
-    }
-
+    if(existing.status!=='draft')throw new Error('Only draft documents can be edited; create a revision first');
+    if(input.plantId!==undefined&&input.plantId!==existing.plantId)throw new Error('Document plant ownership cannot be changed by an edit');
+    if(input.status!==undefined&&input.status!==existing.status)throw new Error('Use the document approval workflow to change status');
+    // Explicit projection prevents arbitrary request keys from bypassing approvals.
+    const {title,description,category,subcategory,discipline,area,folderPath,fileSize,fileMimeType,fileUrl,thumbnailUrl,extractedText,reviewNotes,reviewDate,effectiveDate}=input;
     return db.engineeringDocument.update({
-      where: { id },
-      data: {
-        ...input,
-        documentNumber,
-      },
+      where:{id,status:'draft'},
+      data:{title,description,category,subcategory,discipline,area,folderPath,fileSize,fileMimeType,fileUrl,thumbnailUrl,extractedText,reviewNotes,reviewDate,effectiveDate,
+        metadata:documentJson(input.metadata),tags:documentJson(input.tags),linkedAssetIds:documentJson(input.linkedAssetIds),linkedTagNumbers:documentJson(input.linkedTagNumbers)},
     });
   }
 
@@ -463,7 +464,7 @@ export class EdmsService {
 
           case 'reclassify':
             if (!category) throw new Error('category required for reclassify');
-            const newNumber = await this.generateDocumentNumber(category, doc.discipline);
+            const newNumber = await this.generateDocumentNumber(category, doc.discipline??undefined);
             await db.engineeringDocument.update({
               where: { id: docId },
               data: { category, documentNumber: newNumber },

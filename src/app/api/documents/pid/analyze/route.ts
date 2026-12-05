@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { documentScope,documentPlantFilter,assertDocumentPlant,requireDocument,documentAccessFailure,DocumentAccessError } from '@/lib/document-access';
 import { getSession, hasPermission, isAdmin } from '@/lib/auth';
+import { db } from '@/lib/db';
 import { PidLinkingService } from '@/services/documents/pidLinking.service';
 
 /**
@@ -24,6 +26,10 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'documentId is required' }, { status: 400 });
     }
 
+    const scope=await documentScope(request,session);
+    await requireDocument(scope,session,documentId);
+    // Impact includes work orders and PM data outside the document permission.
+    if(view==='impact'&&!isAdmin(session))throw new DocumentAccessError(403,'Cross-domain impact review requires administrator access');
     switch (view) {
       case 'analysis': {
         const result = await PidLinkingService.analyzeDocument(documentId);
@@ -50,6 +56,9 @@ export async function GET(request: NextRequest) {
         if (!assetId) {
           return NextResponse.json({ success: false, error: 'assetId is required for asset_docs view' }, { status: 400 });
         }
+        const asset=await db.asset.findUnique({where:{id:assetId},select:{plantId:true}});
+        if(!asset)throw new DocumentAccessError(404,'Asset not found');
+        await assertDocumentPlant(scope,session,asset.plantId);
         const result = await PidLinkingService.getDocumentsForAsset(assetId);
         return NextResponse.json({ success: true, data: result });
       }
@@ -58,6 +67,7 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ success: false, error: `Unknown view: ${view}` }, { status: 400 });
     }
   } catch (error: unknown) {
+    const denied=documentAccessFailure(error);if(denied)return denied;
     const message = error instanceof Error ? error.message : 'Failed to analyze P&ID';
     return NextResponse.json({ success: false, error: message }, { status: 500 });
   }

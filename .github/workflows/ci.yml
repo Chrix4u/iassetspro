@@ -271,11 +271,16 @@ jobs:
           (cd .release-bundle && node --input-type=module -e "await import('bullmq'); await import('ioredis'); await import('nodemailer')")
 
           ARTIFACT="iassetspro-release-${GITHUB_SHA}.tar.gz"
-          tar --dereference --hard-dereference -C .release-bundle -czf "$ARTIFACT" .
+          # Runtime packages must not propagate the CI runner group-write umask.
+          tar --mode=go-w --dereference --hard-dereference -C .release-bundle -czf "$ARTIFACT" .
           sha256sum "$ARTIFACT" > "${ARTIFACT}.sha256"
           python3 scripts/verify_runtime_archive.py "$ARTIFACT" "${ARTIFACT}.sha256" "$GITHUB_SHA"
           test "$(tar -xOf "$ARTIFACT" ./RELEASE_SHA | tr -d '\r\n')" = "$GITHUB_SHA"
           tar -tvzf "$ARTIFACT" | awk '
+            substr($1,6,1) == "w" || substr($1,9,1) == "w" {
+              print "STOP: writable runtime archive member: " $0 > "/dev/stderr"
+              bad=1
+            }
             substr($1,1,1) == "l" || substr($1,1,1) == "h" {
               print "STOP: release artifact contains link entry: " $0 > "/dev/stderr"
               bad=1

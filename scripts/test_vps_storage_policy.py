@@ -33,6 +33,13 @@ class StoragePolicyTests(unittest.TestCase):
         for name in ("credentials/production.json","secrets/provider-key.json"):
             with self.subTest(name=name),self.assertRaises(ValueError):
                 allowed_member(tarfile.TarInfo(name))
+    def test_new_runtime_package_and_deployer_remove_group_world_write(self):
+        core=(pathlib.Path(__file__).parent/"deploy-production-artifact-core.sh").read_text()
+        workflow=(pathlib.Path(__file__).parent.parent/".github/workflows/ci.yml").read_text()
+        self.assertLess(core.index("umask 022"),core.index('mkdir -p "$NEW_RELEASE"'))
+        self.assertIn("tar --mode=go-w --dereference --hard-dereference",workflow)
+        self.assertIn('substr($1,6,1) == "w" || substr($1,9,1) == "w"',workflow)
+
     def test_retention_is_after_final_health(self):
         core=(pathlib.Path(__file__).parent/"deploy-production-artifact-core.sh").read_text()
         self.assertGreater(core.index("vps-storage-maintenance.py"),core.index("final public health failed"))
@@ -78,7 +85,7 @@ class StoragePolicyTests(unittest.TestCase):
             (release/"server.js").write_text("runtime")
             (release/"prisma").mkdir()
             (release/"prisma/schema.prisma").write_text("schema")
-            (release/".env").write_text("SYNTHETIC=secret")
+            (release/".env").write_text("SYNTHETIC=secret");(release/".env").chmod(0o600)
             current=root/"current";previous=root/"previous"
             current.mkdir();previous.mkdir()
             (current/".env").write_text("SYNTHETIC=secret")
@@ -93,6 +100,31 @@ class StoragePolicyTests(unittest.TestCase):
                 (release/"server.js").write_text("runtime")
                 (release/"unexpected.txt").write_text("not in durable release")
                 with self.assertRaises(ValueError):maintenance.same_runtime(release,archive,current,previous)
+    def test_retired_delta_requires_private_verified_copy_and_rejects_unknown_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=pathlib.Path(d);archive,_,sha=self.fixture(d,("playwright-report/index.html",b"test report"))
+            release=root/f"iassetspro-{sha[:12]}-20261203-120000";release.mkdir()
+            (release/"RELEASE_SHA").write_text(sha);(release/"server.js").write_text("runtime")
+            (release/"prisma").mkdir();(release/"prisma/schema.prisma").write_text("schema")
+            (release/".env").write_text("SYNTHETIC=old");(release/".env").chmod(0o600)
+            current=root/"current";previous=root/"previous";current.mkdir();previous.mkdir()
+            (current/".env").write_text("SYNTHETIC=new");(previous/".env").write_text("SYNTHETIC=new")
+            ops=root/"ops";ops.mkdir(mode=0o700)
+            extra=release/"node_modules/@prisma/engines/schema-engine-rhel-openssl-1.0.x";extra.parent.mkdir(parents=True);extra.write_bytes(b"generated");extra.chmod(0o664)
+            with patch.object(maintenance,"OPS",ops):
+                with self.assertRaises(ValueError):maintenance.same_runtime(release,archive,current,previous)
+                env,files=maintenance.same_runtime(release,archive,current,previous,retired_delta=True,prepare=True)
+                self.assertEqual(set(files),{str(extra.relative_to(release))})
+                maintenance.record_config(env,sha);maintenance.record_generated_supplement(files,sha)
+                maintenance.normalize_inactive_permissions(release)
+                self.assertEqual(extra.stat().st_mode&0o022,0)
+                maintenance.same_runtime(release,archive,current,previous,retired_delta=True)
+                extra.write_bytes(b"modified")
+                with self.assertRaises(ValueError):maintenance.record_generated_supplement(files,sha)
+                (release/"unknown.txt").write_text("private unknown")
+                with self.assertRaisesRegex(ValueError,"unpublished runtime files"):
+                    maintenance.same_runtime(release,archive,current,previous,retired_delta=True)
+
     def test_recovery_report_binds_runtime_and_removed_legacy_sqlite_hash(self):
         sha="a"*40
         runtime="b"*64
@@ -124,7 +156,7 @@ class StoragePolicyTests(unittest.TestCase):
             (release/"server.js").write_text("runtime")
             (release/"prisma").mkdir()
             (release/"prisma/schema.prisma").write_text("schema")
-            (release/".env").write_text("SYNTHETIC=secret")
+            (release/".env").write_text("SYNTHETIC=secret");(release/".env").chmod(0o600)
             current=root/"current";previous=root/"previous"
             current.mkdir();previous.mkdir()
             (current/".env").write_text("SYNTHETIC=secret")

@@ -197,7 +197,15 @@ def recovery_package(sha,tmp):
     return tmp/name
 
 
-def same_runtime(path,archive,current,previous,report=None):
+def known_retired_generated_file(rel, release_name):
+    # Only observed, regenerable host outputs. Preserve them privately before
+    # retirement; never ignore unknown local files or publish these contents.
+    if rel=="node_modules/@prisma/engines/schema-engine-rhel-openssl-1.0.x":return True
+    if re.fullmatch(r"node_modules/\.cache/jiti/"+re.escape(release_name)+r"-prisma\.config\.[0-9a-f]{8}\.mjs",rel):return True
+    return bool(re.fullmatch(r"\.next/server/route-cache/APP_PAGE/[0-9a-f]{64}/\$/[A-Za-z0-9_./-]+\.(?:rsc|html|meta)",rel))
+
+
+def same_runtime(path,archive,current,previous,report=None,*,retired_delta=False,prepare=False):
     # No unrecognized runtime writes, uploaded files, links or local changes may
     # disappear. Only the deployed shared generated-assets link and replicated
     # private runtime configuration differ from the GitHub package.
@@ -213,14 +221,15 @@ def same_runtime(path,archive,current,previous,report=None):
                 raise ValueError("unexpected runtime link")
             if f.is_file():
                 st=f.stat()
-                if st.st_uid!=owner or st.st_nlink!=1 or st.st_mode&0o022:
+                if st.st_uid!=owner or st.st_nlink!=1 or (st.st_mode&0o022 and not prepare):
                     raise ValueError("runtime file ownership or permissions are unsafe")
                 actual[rel]=f
             elif f.is_dir():
                 st=f.stat()
-                if st.st_uid!=owner or st.st_mode&0o022:
+                if st.st_uid!=owner or (st.st_mode&0o022 and not prepare):
                     raise ValueError("runtime directory ownership or permissions are unsafe")
             else:raise ValueError("special runtime file")
+    legacy_files={}
     if report is not None:
         report=validate_recovery_report(report,sha_for(path),digest(archive))
         legacy_meta=report["removed_files"].get("db/custom.db")
@@ -232,20 +241,33 @@ def same_runtime(path,archive,current,previous,report=None):
             if legacy.stat().st_size!=legacy_meta["size"] or digest(legacy)!=legacy_meta["sha256"]:
                 raise ValueError("runtime SQLite payload differs from exact CI artifact")
             actual.pop("db/custom.db")
+            if retired_delta:legacy_files["db/custom.db"]=legacy
     env=actual.pop(".env",None)
-    if env is None or env.stat().st_uid!=owner or env.stat().st_nlink!=1 or env.stat().st_mode&0o022 or not any((x/".env").is_file() and not(x/".env").is_symlink() and digest(x/".env")==digest(env) for x in (current,previous)):
-        raise ValueError("unique, unsafe or missing runtime configuration")
+    if env is None or env.stat().st_uid!=owner or env.stat().st_nlink!=1 or env.stat().st_mode&0o077:
+        raise ValueError("unsafe or missing private runtime configuration")
+    if not retired_delta and not any((x/".env").is_file() and not(x/".env").is_symlink() and digest(x/".env")==digest(env) for x in (current,previous)):
+        raise ValueError("unique runtime configuration")
     with tarfile.open(archive,"r:gz") as t:
         for m in t:
             n=allowed_member(m)
             if not m.isfile():continue
             f=actual.pop(n,None)
+            # Historical packages accidentally included this non-runtime test
+            # report. Its absence is recoverable from the published artifact.
+            if f is None and retired_delta and n=="playwright-report/index.html":continue
             if f is None or f.stat().st_size!=m.size:raise ValueError("runtime differs from published package")
             h=hashlib.sha256()
             with t.extractfile(m) as source:
                 for block in iter(lambda:source.read(1024**2),b""):h.update(block)
             if digest(f)!=h.hexdigest():raise ValueError("runtime file modified")
-    if actual:raise ValueError("unpublished runtime files")
+    if actual:
+        if not retired_delta or any(not known_retired_generated_file(n,path.name) for n in actual):
+            raise ValueError("unpublished runtime files")
+    if retired_delta:
+        actual.update(legacy_files)
+        if len(actual)>1000 or sum(f.stat().st_size for f in actual.values())>256*1024**2:
+            raise ValueError("retired recovery supplement exceeds bound")
+        return env,actual
     return env
 
 def healthy():
@@ -263,11 +285,73 @@ def write_json(path,value):
 def record_config(env,sha):
     dst=OPS/("retired-config-"+sha+".env")
     if dst.exists():
-        if dst.is_symlink() or digest(dst)!=digest(env):raise ValueError("private config archive conflict")
+        if dst.is_symlink() or not dst.is_file() or dst.stat().st_uid!=RELEASE_OWNER or dst.stat().st_nlink!=1 or stat.S_IMODE(dst.stat().st_mode)!=0o600 or digest(dst)!=digest(env):raise ValueError("private config archive conflict")
     else:
-        with open(dst,"xb") as out,open(env,"rb") as source:shutil.copyfileobj(source,out)
+        fd=os.open(dst,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+        with os.fdopen(fd,"wb") as out,open(env,"rb") as source:
+            shutil.copyfileobj(source,out)
+            out.flush();os.fsync(out.fileno())
         os.chmod(dst,0o600)
-    if digest(dst)!=digest(env):raise ValueError("private config copy verification failed")
+    if dst.is_symlink() or dst.stat().st_uid!=RELEASE_OWNER or dst.stat().st_nlink!=1 or stat.S_IMODE(dst.stat().st_mode)!=0o600 or digest(dst)!=digest(env):raise ValueError("private config copy verification failed")
+
+
+def record_generated_supplement(files,sha):
+    if not files:return
+    dst=OPS/("retired-generated-"+sha+".tar.gz")
+    if dst.is_symlink():raise ValueError("unsafe private supplement path")
+    if not dst.exists():
+        with tempfile.NamedTemporaryFile(prefix="retired-generated-",dir=OPS,delete=False) as tmp:
+            temp=P(tmp.name)
+        try:
+            with tarfile.open(temp,"w:gz") as t:
+                for n,f in sorted(files.items()):t.add(f,arcname=n,recursive=False)
+            os.chmod(temp,0o600)
+            verify_generated_supplement(temp,files)
+            with open(temp,"rb") as f:os.fsync(f.fileno())
+            os.link(temp,dst)
+        finally:
+            temp.unlink(missing_ok=True)
+    verify_generated_supplement(dst,files)
+
+
+def verify_generated_supplement(path,files):
+    st=path.lstat()
+    if path.is_symlink() or not path.is_file() or st.st_uid!=RELEASE_OWNER or st.st_nlink!=1 or stat.S_IMODE(st.st_mode)!=0o600:
+        raise ValueError("unsafe private supplement metadata")
+    seen=set()
+    with tarfile.open(path,"r:gz") as t:
+        for member in t:
+            name=member.name
+            if name in seen or name not in files or not member.isfile():raise ValueError("private supplement member mismatch")
+            seen.add(name)
+            source=files[name]
+            if member.size!=source.stat().st_size:raise ValueError("private supplement size mismatch")
+            h=hashlib.sha256()
+            with t.extractfile(member) as f:
+                for block in iter(lambda:f.read(1024**2),b""):h.update(block)
+            if h.hexdigest()!=digest(source):raise ValueError("private supplement digest mismatch")
+    if seen!=set(files):raise ValueError("private supplement incomplete")
+
+
+def normalize_inactive_permissions(path):
+    # Called only under both locks after dependency, content and recovery
+    # checks. Do not follow links or alter ownership or executable bits.
+    for base,dirs,files in os.walk(path,followlinks=False):
+        for n in dirs+files:
+            f=P(base)/n;st=f.lstat()
+            if stat.S_ISLNK(st.st_mode):continue
+            if st.st_uid!=RELEASE_OWNER or not (stat.S_ISREG(st.st_mode) or stat.S_ISDIR(st.st_mode)) or (stat.S_ISREG(st.st_mode) and st.st_nlink!=1):
+                raise ValueError("unsafe inactive permission target")
+            if st.st_mode&0o022:
+                flags=os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK
+                if stat.S_ISDIR(st.st_mode):flags|=os.O_DIRECTORY
+                fd=os.open(f,flags)
+                try:
+                    actual=os.fstat(fd)
+                    if (actual.st_dev,actual.st_ino,actual.st_uid,actual.st_mode,actual.st_nlink)!=(st.st_dev,st.st_ino,st.st_uid,st.st_mode,st.st_nlink):
+                        raise ValueError("inactive permission target changed")
+                    os.fchmod(fd,stat.S_IMODE(st.st_mode)&~0o022)
+                finally:os.close(fd)
 
 
 def cleanup_inbox(report,args):
@@ -310,6 +394,7 @@ def main():
     parser=argparse.ArgumentParser()
     mode=parser.add_mutually_exclusive_group()
     mode.add_argument("--apply",action="store_true")
+    mode.add_argument("--prepare-retired",action="store_true",help="Verify and preserve retired local differences; normalize only inactive release permissions; never delete releases")
     mode.add_argument("--dry-run",action="store_true",help="Report safe candidates without deleting anything (the default)")
     parser.add_argument("--cutover",nargs=2,metavar=("CURRENT","PREVIOUS"))
     parser.add_argument("--lock-fd",type=int)
@@ -359,12 +444,27 @@ def main():
             with tempfile.TemporaryDirectory(prefix="release-check-",dir=OPS) as d:
                 archive=recovery_package(sha,P(d))
                 recovery_report=json.loads((P(d)/(archive.name+".sanitization.json")).read_text(encoding="utf-8"))
-                env=same_runtime(path,archive,current,previous,recovery_report)
+                env,extras=same_runtime(path,archive,current,previous,recovery_report,retired_delta=True,prepare=args.prepare_retired or args.apply)
+                if args.prepare_retired or args.apply:
+                    healthy()
+                    if ACTIVE.resolve()!=current or dependency_reference(path):raise ValueError("runtime dependency changed")
+                    record_config(env,sha)
+                    record_generated_supplement(extras,sha)
+                    normalize_inactive_permissions(path)
+                    env,extras=same_runtime(path,archive,current,previous,recovery_report,retired_delta=True)
+                    record_config(env,sha)
+                    record_generated_supplement(extras,sha)
+                    fd=os.open(OPS,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+                    try:os.fsync(fd)
+                    finally:os.close(fd)
+                    report.setdefault("prepared",[]).append({"path":str(path),"private_supplement_files":len(extras)})
+                    if args.prepare_retired:continue
                 size=int(subprocess.check_output(["du","-sxB1","--",str(path)]).split()[0])
                 if args.apply:
                     healthy()
                     if ACTIVE.resolve()!=current or dependency_reference(path):raise ValueError("runtime dependency changed")
                     record_config(env,sha)
+                    record_generated_supplement(extras,sha)
                     shutil.rmtree(path)
                 report["removed"].append({"path":str(path),"bytes":size,"dry_run":not args.apply})
         except Exception as e:
@@ -372,6 +472,12 @@ def main():
             report["held"].append({"path":str(path),"reason":type(e).__name__})
     # Expired inbox artifacts are removable only when their exact contents
     # match a separately downloadable permanent GitHub recovery release.
+    if args.prepare_retired:
+        report["free_after"]=free()
+        write_json(OPS/"last-prepare.json",report)
+        print(json.dumps(report,indent=2))
+        healthy()
+        return
     cleanup_inbox(report,args)
     # Compress inactive rotated application logs, preserving contents; never
     # truncate active files or delete audit logs. No new shared logrotate job.

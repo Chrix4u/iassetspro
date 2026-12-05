@@ -71,7 +71,7 @@ describe('production deployment workflow gate', () => {
       'utf8',
     );
 
-    expect(workflow).toContain('tar --dereference --hard-dereference -C .release-bundle -czf "$ARTIFACT" .');
+    expect(workflow).toContain('tar --mode=go-w --dereference --hard-dereference -C .release-bundle -czf "$ARTIFACT" .');
     expect(workflow).toContain('release artifact contains link entry');
     expect(workflow).toContain('substr($1,1,1) == "l" || substr($1,1,1) == "h"');
   });

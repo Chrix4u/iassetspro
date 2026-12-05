@@ -33,6 +33,15 @@ class StoragePolicyTests(unittest.TestCase):
         for name in ("credentials/production.json","secrets/provider-key.json"):
             with self.subTest(name=name),self.assertRaises(ValueError):
                 allowed_member(tarfile.TarInfo(name))
+    def test_retired_verifier_bytecode_is_narrowly_recognized(self):
+        name="iassetspro-aaaaaaaaaaaa-20261205-120000"
+        self.assertTrue(maintenance.known_retired_generated_file("scripts/__pycache__/verify_runtime_archive.cpython-39.pyc",name))
+        self.assertTrue(maintenance.known_retired_generated_file("scripts/__pycache__/verify_runtime_archive.cpython-312.pyc",name))
+        for path in ("scripts/__pycache__/unknown.cpython-39.pyc","scripts/__pycache__/verify_runtime_archive.py","scripts/__pycache__/verify_runtime_archive.cpython-39.pyc.bak","private/__pycache__/verify_runtime_archive.cpython-39.pyc"):
+            self.assertFalse(maintenance.known_retired_generated_file(path,name))
+        source=(pathlib.Path(__file__).parent/"vps-storage-maintenance.py").read_text()
+        self.assertLess(source.index("sys.dont_write_bytecode = True"),source.index("from verify_runtime_archive import"))
+
     def test_new_runtime_package_and_deployer_remove_group_world_write(self):
         core=(pathlib.Path(__file__).parent/"deploy-production-artifact-core.sh").read_text()
         workflow=(pathlib.Path(__file__).parent.parent/".github/workflows/ci.yml").read_text()

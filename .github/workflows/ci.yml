@@ -489,6 +489,34 @@ jobs:
             pilot-test-results/
           retention-days: 14
 
+      - name: Provision separate standalone Repairs database
+        shell: bash
+        run: docker exec "${{ job.services.postgres.id }}" createdb -U repairs_uat repairs_standalone_uat
+
+      - name: Verify standalone Repairs without Assets, Inventory, Tools or PM
+        env:
+          DATABASE_URL: postgresql://repairs_uat:repairs_uat_pass@127.0.0.1:5432/repairs_standalone_uat?schema=public
+          REDIS_URL: redis://127.0.0.1:6379/2
+          REPAIRS_STANDALONE_FIXTURE: '1'
+          IASSETSPRO_DEPLOYMENT_PROFILE: full
+          PLAYWRIGHT_HTML_REPORT: standalone-repairs-playwright-report
+        run: |
+          bunx prisma migrate deploy
+          bunx tsx scripts/seed-repairs-uat.ts
+          bunx tsx scripts/seed-repairs-uat-rbac.ts
+          bunx tsx scripts/seed-repairs-uat-costing.ts
+          bunx playwright test --project=repairs-uat --workers=1 --retries=0 --timeout=150000 --output=standalone-repairs-test-results e2e/repairs/scenario-ce-standalone-repairs.spec.ts
+
+      - name: Upload standalone Repairs acceptance results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: standalone-repairs-results
+          path: |
+            standalone-repairs-playwright-report/
+            standalone-repairs-test-results/
+          retention-days: 14
+
       - name: Run Repairs/RWOP Playwright UAT
         run: bun run test:repairs-uat
 

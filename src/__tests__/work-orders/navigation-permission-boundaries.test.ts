@@ -249,8 +249,12 @@ describe('navigation, module, and action permission boundaries', () => {
     expect(uatSeed).toContain("code: 'tools'");
     expect(uatSeed).toContain("where: { code: moduleDef.code }");
     expect(uatSeed).toContain('isSystemLicensed: true');
-    expect(uatSeed).toContain('isEnabled: true');
+    // Full UAT enables the complete fixture; standalone UAT enables only its allowlist.
+    expect(uatSeed).toContain('const enabled = !standalone || standaloneModules.has(moduleDef.code)');
+    expect(uatSeed).toContain('isEnabled: enabled');
     expect(uatSeed).toContain('isActive: true');
+    expect(uatSeed).toContain("new Set(['core','modules','repairs','work_orders','maintenance_requests'])");
+    expect(uatSeed).toContain('Standalone fixture requires a dedicated CI database');
     expect(uatSeed).toContain("code: 'pm_schedules'");
     expect(referenceSeed).toContain("{ code: 'repairs', name: 'Repairs Maintenance'");
     expect(referenceSeed).toContain("code: 'tools'");

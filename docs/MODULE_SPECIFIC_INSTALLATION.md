@@ -25,6 +25,12 @@ The module catalog remains visible to the authorized control-plane administrator
 4. Attempt direct disabled-module routes, APIs, PM creation and trusted PM cron. Require server denial, not just hidden menus. Confirm no new PM jobs, and no changes to historical data. Test a second optional module and restore its previous activation state in a disposable environment.
 5. When ready for PM, license it if needed, activate it on the same company installation, commission engineering-verified parts, meters and task library, then certify PM execution. No database replacement, new binary or product fork is required. Review any queued/due historical work before reactivation.
 
+## Standalone Repairs without Asset Register or Inventory
+
+For a minimal Repairs installation, activate Repairs, Maintenance Requests and Work Orders plus the always-on Core and Module Management. Leave Assets, Inventory, Tools and PM inactive. Requesters enter the machine/asset name manually (not a part) and select the plant; the request and resulting corrective order retain that name without an asset master record. Supervisor approval, planner assignment, technician labor and completion, supervisor verification and planner closure remain the intended workflow. Integrated stock, tools, BOM, asset history and part-level PM are not available in this configuration. Do not claim inventory custody or stock accounting for manually recorded repairs. Enable the relevant modules when the company needs these functions; a previously entered manual asset name does not automatically establish a verified asset registry link.
+
+The dedicated standalone acceptance case runs on a separate CI database and Redis logical database with the normal dynamic profile, not the fixed pilot ceiling. It checks disabled APIs, desktop/mobile manual-machine entry and the corrective lifecycle through closure. Treat the combination as a candidate until the exact-head CI result and deployed canary have been verified.
+
 ## Enforcement implemented in this candidate
 
 - `module-access.ts` and `module-access.server.ts` determine the effective state. Module catalog exposes the computed licensed and operational flags. The page-access contract and lazy PageSwitcher prevent navigation/render/import of denied page components; the shell refreshes registry on login, focus and every 30 seconds. The API check remains authoritative immediately after a committed change.

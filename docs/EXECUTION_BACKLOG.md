@@ -496,3 +496,8 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [x] PR #829 exact head passed all 11 checks, including isolated PostgreSQL licensing acceptance; merged as 6bcedad4.
 - [x] Implement private root-owned customer registry and read-only company/module inspection foundation with explicit installation profile, strict target matching and conservative review flags. Eight focused tests passed.
 - [ ] Execute registry inspection against isolated PostgreSQL in required CI; integrate independent vendor web authentication, registry persistence, approval workflows and company provisioning. No live company registration or license writes performed.
+
+### Private vendor operator console — 2026-12-06
+- [x] PR #829 deployed as 6bcedad4; main CI 11/11 and deployment 47669371243 succeeded. PR #830 and #831 independently passed 11/11 and merged as 19415e19 and c8e9b497; combined main CI pending.
+- [x] Implement separate read-only vendor browser console with loopback-only server, non-root account, authentication, strict host checks, per-company module view, escaped content and no mutation routes. Fourteen focused HTTP/registry/inspection tests passed.
+- [ ] Provision dedicated operator service, private registry and read-only roles; execute witnessed browser canary. Individual vendor identities, approvals, enrollment and license mutation UI are not complete.

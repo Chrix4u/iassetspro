@@ -38,3 +38,5 @@ The list shows only registered metadata. Inspection opens a read-only consistent
 ## Remaining integration
 
 The central console still needs an independently authenticated vendor control plane, secured customer registry persistence, per-company scoped connection management, verified operator identities, an approval and audit workflow, enrollment/provisioning automation, and production canaries. No web-based mutation interface or automatic tenant creation is included in this candidate. The separate entitlement operator is documented in [Vendor entitlement administration](VENDOR_ENTITLEMENT_OPERATIONS.md). Do not make production license changes during acceptance.
+
+The private read-only browser interface is described in [Vendor operator console](VENDOR_OPERATOR_CONSOLE.md). It is distinct from the customer-facing web application.

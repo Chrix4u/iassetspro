@@ -60,12 +60,14 @@ export async function POST(request: NextRequest) {
     // Fetch user with password hash
     const user = await db.user.findUnique({
       where: { id: currentSession.userId },
-      select: { id: true, passwordHash: true },
+      select: { id: true, passwordHash: true, isVendorAdmin: true },
     });
 
     if (!user) {
       return NextResponse.json({ success: false, error: 'User not found' }, { status: 404 });
     }
+
+    if (user.isVendorAdmin) return NextResponse.json({ success: false, error: "Vendor audit identity is non-interactive" }, { status: 403 });
 
     // Verify current password
     const validCurrentPassword = await compare(currentPassword, user.passwordHash);

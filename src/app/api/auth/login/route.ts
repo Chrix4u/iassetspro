@@ -63,7 +63,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (user.status !== 'active') {
+    if (user.status !== 'active' || user.isVendorAdmin === true) {
       return NextResponse.json(
         { success: false, error: 'Account is inactive' },
         { status: 401 }

@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Admin access required' }, { status: 403 });
     }
 
-    const where: Record<string, unknown> = {};
+    const where: Record<string, unknown> = { isVendorAdmin: false };
     if (department) where.department = department;
     if (primaryTrade) where.primaryTrade = primaryTrade;
 

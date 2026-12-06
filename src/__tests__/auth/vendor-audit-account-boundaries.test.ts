@@ -1,0 +1,20 @@
+import {beforeEach,describe,expect,it,vi} from 'vitest';
+import {NextRequest} from 'next/server';
+const f=vi.hoisted(()=>({findUnique:vi.fn(),findFirst:vi.fn(),update:vi.fn(),session:vi.fn(),compare:vi.fn(),hash:vi.fn(),createSession:vi.fn(),audit:vi.fn()}));
+vi.mock('@/lib/db',()=>({db:{user:{findUnique:f.findUnique,findFirst:f.findFirst,update:f.update},auditLog:{create:f.audit}}}));
+vi.mock('@/lib/auth',()=>({getSession:f.session,isAdmin:()=>true,hasPermission:()=>true,createSession:f.createSession,sessionCache:new Map()}));
+vi.mock('bcryptjs',()=>({compare:f.compare,hash:f.hash}));
+import {POST as login} from '@/app/api/auth/login/route';
+import {POST as forgot} from '@/app/api/auth/forgot-password/route';
+import {POST as reset} from '@/app/api/auth/reset-password/route';
+import {PUT,DELETE} from '@/app/api/users/[id]/route';
+import {POST as adminReset} from '@/app/api/users/[id]/reset-password/route';
+const actor={id:'audit-fixture',username:'vendor-audit-fixture',email:'vendor-audit-fixture@example.invalid',status:'active',isVendorAdmin:true,passwordHash:'non-interactive'};
+const req=(body:unknown={},method='POST')=>new NextRequest('http://localhost/api/fixture',{method,headers:{'content-type':'application/json'},body:method==='DELETE'?undefined:JSON.stringify(body)});
+const params={params:Promise.resolve({id:actor.id})};
+describe('vendor audit identities are not interactive customer accounts',()=>{
+ beforeEach(()=>{vi.clearAllMocks();f.findUnique.mockResolvedValue(actor);f.findFirst.mockResolvedValue(actor);f.session.mockReturnValue({userId:'admin-fixture'});});
+ it('refuses login before checking passwords or creating a session',async()=>{expect((await login(req({username:actor.username,password:'fixture'}))).status).toBe(401);expect(f.compare).not.toHaveBeenCalled();expect(f.createSession).not.toHaveBeenCalled();});
+ it('does not issue or redeem reset tokens',async()=>{expect((await forgot(req({username:actor.username}))).status).toBe(200);expect((await reset(req({token:'fixture-token',newPassword:'FixturePassword1!'}))).status).toBe(400);expect(f.update).not.toHaveBeenCalled();expect(f.hash).not.toHaveBeenCalled();});
+ it('denies customer admin changes, deactivation and password resets',async()=>{expect((await PUT(req({fullName:'Changed',status:'inactive',roleIds:[]},'PUT'),params)).status).toBe(403);expect((await DELETE(req({},'DELETE'),params)).status).toBe(403);expect((await adminReset(req({password:'FixturePassword1!'}),params)).status).toBe(403);expect(f.update).not.toHaveBeenCalled();expect(f.audit).not.toHaveBeenCalled();});
+});

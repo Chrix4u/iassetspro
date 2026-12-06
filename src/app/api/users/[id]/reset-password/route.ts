@@ -21,6 +21,8 @@ export async function POST(
       return NextResponse.json({ success: false, error: 'User not found' }, { status: 404 });
     }
 
+    if (user.isVendorAdmin) return NextResponse.json({ success: false, error: "Vendor audit identity is non-interactive" }, { status: 403 });
+
     const body = await request.json();
     const { password } = body;
 

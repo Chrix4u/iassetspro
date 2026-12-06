@@ -502,3 +502,9 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [x] 49 focused contract regressions passed. Added actual reference refresh and fresh-install PostgreSQL gates in isolated CI.
 - [x] Cancelled main CI 47670185749 to prevent older refresh code deploying; current production remains healthy at 6bcedad4.
 - [ ] Verify exact-head CI and corrected deployment, reconcile historical license state against approved contract, and certify actual customer pilot. No direct production license edits performed.
+
+### Vendor audit identity commissioning — 2026-12-06
+- [x] Upgrade-safe entitlement PR #833 passed 11/11 including actual PostgreSQL reference-refresh and fresh-install checks, merged as 8ee5de8d. Main CI pending.
+- [x] Reconciled private console candidate #832 with upgrade-safe main and preserved both backlog sections; new exact-head CI pending.
+- [x] Implement non-interactive vendor audit identity provisioning with target/company validation, first-admin prerequisite, reviewed digest, no account conversion, and transactional attribution. Block login, session creation, customer reset/deactivation/update and directory access. 14 focused tests passed. Extend isolated PostgreSQL acceptance to provision the identity using the actual service rather than a direct synthetic vendor insert.
+- [ ] Exact-head full CI, deploy and separate vendor identity/console commissioning. No production identity or entitlement writes performed.

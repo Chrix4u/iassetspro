@@ -523,3 +523,4 @@ This is the public-safe engineering execution ledger. Do not include customer id
 ### Combined vendor release evidence — 2026-12-06
 - [x] Production upgrade 47674207167 succeeded at 8ee5de8d. Read-only fingerprint of all 36 entitlement records is identical before/after deployment.
 - [x] #834, #835 and #832 each passed all 11 checks; #834 merged as fa2ca581. Integrate identity and scoped console into a single combined candidate; preserve all documentation and require new full CI.
+- [x] Implement independent signed license approval handoff with scoped requester and approver public keys, target/environment binding, expiry, exact reviewed digest and transactional approval attribution; no private keys or live changes. Focused tests and exact-head combined CI required.

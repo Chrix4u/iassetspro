@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { generateKeyPairSync, sign } from 'node:crypto';
+import { approvalSigningBytes, parseApprovalAuthorities, verifyVendorLicenseApproval } from '../src/lib/vendor-license-approval';
 import { spawnSync } from 'node:child_process';
 import { PrismaClient } from '@prisma/client';
 import { createAdapter } from '../src/lib/create-postgres-adapter';
@@ -60,6 +62,23 @@ async function main(){
  assert.equal(state.isSystemLicensed,true);assert.ok(state.companyModules.every(c=>!c.isEnabled&&!c.isActive));
  assert.equal(await db.auditLog.count({where:{userId:actor.id,entityType:'vendor_entitlement'}}),3);
  const customer:VendorCustomer={id:'fixture',companyId:profile.id,database:'repairs_standalone_uat',hostname:'fixture.example.test',environment:'staging',profile:'full'};
+ // Ephemeral signing identities exist only inside this isolated CI process.
+ const requester=generateKeyPairSync('ed25519'),approver=generateKeyPairSync('ed25519');
+ const authorities=parseApprovalAuthorities({version:1,authorities:[{id:'ci-requester',role:'requester',publicKey:requester.publicKey.export({format:'der',type:'spki'}).toString('base64'),customers:{fixture:actor.id}},{id:'ci-approver',role:'approver',publicKey:approver.publicKey.export({format:'der',type:'spki'}).toString('base64'),customers:{fixture:actor.id}}]});
+ const signedPreview=await executeVendorOperation(db,grant,'--preview');
+ const issuedAt=new Date(Date.now()-1000).toISOString(),expiresAt=new Date(Date.now()+600000).toISOString();
+ const payload={version:1,customerId:customer.id,environment:customer.environment,hostname:customer.hostname,databaseHost:target.hostname,databasePort:Number(target.port||5432),manifest:{database:grant.database,companyId:grant.companyId,actorId:grant.actorId,reference:grant.reference,changes:[{code:'assets',action:'grant',...dates}]},planDigest:signedPreview.digest,issuedAt,expiresAt};
+ const bytes=approvalSigningBytes(payload);
+ const envelope={payload,signatures:[{operatorId:'ci-requester',signature:sign(null,bytes,requester.privateKey).toString('base64')},{operatorId:'ci-approver',signature:sign(null,bytes,approver.privateKey).toString('base64')}]};
+ const connection={host:target.hostname,port:Number(target.port||5432),database:customer.database};
+ assert.throws(()=>verifyVendorLicenseApproval({...envelope,payload:{...payload,planDigest:'0'.repeat(64)}},authorities,customer,connection,new Date()),/approval/i);
+ const approved=verifyVendorLicenseApproval(envelope,authorities,customer,connection,new Date());
+ const attribution={operators:approved.operators,approvalFingerprint:approved.approvalFingerprint,expiresAt:approved.expiresAt};
+ await executeVendorOperation(db,approved.manifest,'--apply',approved.digest,attribution);
+ await assert.rejects(executeVendorOperation(db,approved.manifest,'--apply',approved.digest,attribution),/Plan changed/);
+ const events=await db.auditLog.findMany({where:{userId:actor.id,entityType:'vendor_entitlement'},select:{newValues:true}});
+ assert.equal(events.length,4);assert.equal(events.filter(e=>JSON.parse(e.newValues??'{}').approval?.approvalFingerprint===approved.approvalFingerprint).length,1);
+ console.log('Signed review accepted once; tampered approval and stale replay rejected; approval attribution persisted.');
  const snapshot=await inspectVendorCustomer(db,customer);
  assert.equal(snapshot.companyName,profile.companyName);
  const assets=snapshot.modules.find(m=>m.code==='assets');
@@ -78,6 +97,6 @@ async function main(){
  for(const previous of prior) assert.deepEqual(byCode.get(previous.code),previous,'Entitlement changed during reference refresh: '+previous.code);
  for(const added of refreshed.filter(m=>!prior.some(p=>p.code===m.code))) if(!['core','modules'].includes(added.code)){assert.equal(added.isSystemLicensed,false);assert.equal(added.companyModules.length,0);}
  console.log('Reference refresh preserved existing vendor and company entitlements.');
- console.log('Vendor entitlement fixture: preview, target/actor rejection, stale digest denial, renewal preserving activation, revoke, regrant without activation and three audit records verified.');
+ console.log('Vendor entitlement fixture: preview, target/actor rejection, stale digest denial, renewal preserving activation, revoke, regrant without activation and signed approval audit records verified.');
 }
 main().catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>db.$disconnect());

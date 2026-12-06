@@ -259,9 +259,9 @@ describe('navigation, module, and action permission boundaries', () => {
     expect(uatSeed).toContain("code: 'digital_twin'");
     expect(referenceSeed).toContain("{ code: 'repairs', name: 'Repairs Maintenance'");
     expect(referenceSeed).toContain("code: 'tools'");
-    expect(referenceSeed).toContain('isSystemLicensed: mod.licensed');
-    expect(referenceSeed).toContain('isActive: true');
-    expect(referenceSeed).toContain('isEnabled: true');
+    expect(referenceSeed).toContain('isSystemLicensed: mod.isCore');
+    expect(referenceSeed).toContain('if (mod.isCore)');
+    expect(referenceSeed).not.toContain('db.companyModule.update(');
   });
 
   it('matches resource approval buttons to the accountable supervisor rule', () => {

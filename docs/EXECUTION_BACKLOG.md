@@ -501,3 +501,9 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [x] PR #829 deployed as 6bcedad4; main CI 11/11 and deployment 47669371243 succeeded. PR #830 and #831 independently passed 11/11 and merged as 19415e19 and c8e9b497; combined main CI pending.
 - [x] Implement separate read-only vendor browser console with loopback-only server, non-root account, authentication, strict host checks, per-company module view, escaped content and no mutation routes. Fourteen focused HTTP/registry/inspection tests passed.
 - [ ] Provision dedicated operator service, private registry and read-only roles; execute witnessed browser canary. Individual vendor identities, approvals, enrollment and license mutation UI are not complete.
+
+### Upgrade-safe module licensing — 2026-12-06
+- [x] Found deployment reference refresh overwrote vendor authorization and company activation. Corrected metadata refresh to preserve existing entitlement fields; new optional catalog entries start unlicensed. Clean bootstrap checks emptiness before writes.
+- [x] 49 focused contract regressions passed. Added actual reference refresh and fresh-install PostgreSQL gates in isolated CI.
+- [x] Cancelled main CI 47670185749 to prevent older refresh code deploying; current production remains healthy at 6bcedad4.
+- [ ] Verify exact-head CI and corrected deployment, reconcile historical license state against approved contract, and certify actual customer pilot. No direct production license edits performed.

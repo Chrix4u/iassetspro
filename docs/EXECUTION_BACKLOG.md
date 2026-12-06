@@ -508,3 +508,5 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [x] Reconciled private console candidate #832 with upgrade-safe main and preserved both backlog sections; new exact-head CI pending.
 - [x] Implement non-interactive vendor audit identity provisioning with target/company validation, first-admin prerequisite, reviewed digest, no account conversion, and transactional attribution. Block login, session creation, customer reset/deactivation/update and directory access. 14 focused tests passed. Extend isolated PostgreSQL acceptance to provision the identity using the actual service rather than a direct synthetic vendor insert.
 - [ ] Exact-head full CI, deploy and separate vendor identity/console commissioning. No production identity or entitlement writes performed.
+
+- [x] Add exact fresh-company commissioning acceptance on a separate migrated CI database: first-admin creates once, company profile setup, unauthorized company grant refused, vendor grant stays inactive, company licensing and activation separate, standalone Repairs routes available while other module APIs return 403. Execution pending.

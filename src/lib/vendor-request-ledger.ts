@@ -17,7 +17,7 @@ function normalizeDraft(raw:unknown){
 }
 export type RequestReceipt={version:1;id:string;createdAt:string;status:'unsigned';draft:ReturnType<typeof normalizeDraft>};
 const requestId=(draft:ReturnType<typeof normalizeDraft>)=>createHash('sha256').update('iassetspro-license-request-v1\n'+JSON.stringify(draft)).digest('hex');
-function parseReceipt(raw:unknown):RequestReceipt{
+export function parseRequestReceipt(raw:unknown):RequestReceipt{
  if(!object(raw)||!exact(raw,['version','id','createdAt','status','draft'])||raw.version!==1||raw.status!=='unsigned'||!hash(raw.id)||typeof raw.createdAt!=='string'||!Number.isFinite(Date.parse(raw.createdAt))||new Date(raw.createdAt).toISOString()!==raw.createdAt)throw new Error('Invalid request receipt');
  const draft=normalizeDraft(raw.draft);if(requestId(draft)!==raw.id)throw new Error('Request receipt content mismatch');
  return {version:1,id:raw.id,createdAt:raw.createdAt,status:'unsigned',draft};
@@ -29,7 +29,7 @@ export function canReadRequest(receipt:RequestReceipt,customer:VendorCustomer,op
 export function createRequestLedger(root:string,uid:number){
  const check=()=>{const stat=lstatSync(root);if(!isAbsolute(root)||realpathSync(root)!==root||!stat.isDirectory()||stat.uid!==uid||(stat.mode&0o077)!==0)throw new Error('Private request directory required');};
  const names=()=>{check();const entries=readdirSync(root);if(entries.length>5000)throw new Error('Request register capacity requires operator review');return entries.filter(n=>/^[a-f0-9]{64}\.json$/.test(n));};
- const read=(key:string)=>{if(!hash(key))throw new Error('Invalid request ID');check();const fd=openSync(join(root,key+'.json'),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);try{const s=fstatSync(fd);if(!s.isFile()||s.uid!==uid||(s.mode&0o077)!==0||s.size>65536)throw new Error('Invalid private request file');const receipt=parseReceipt(JSON.parse(readFileSync(fd,'utf8')));if(receipt.id!==key)throw new Error('Request filename mismatch');return receipt;}finally{closeSync(fd);}};
+ const read=(key:string)=>{if(!hash(key))throw new Error('Invalid request ID');check();const fd=openSync(join(root,key+'.json'),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);try{const s=fstatSync(fd);if(!s.isFile()||s.uid!==uid||(s.mode&0o077)!==0||s.size>65536)throw new Error('Invalid private request file');const receipt=parseRequestReceipt(JSON.parse(readFileSync(fd,'utf8')));if(receipt.id!==key)throw new Error('Request filename mismatch');return receipt;}finally{closeSync(fd);}};
  check();
  return {
   submit(raw:unknown):RequestReceipt{

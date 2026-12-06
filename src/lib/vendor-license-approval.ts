@@ -1,5 +1,6 @@
 import { createHash, createPublicKey, verify, type KeyObject } from 'node:crypto';
 import { parseVendorManifest } from './vendor-entitlement-plan';
+import { parseRequestReceipt } from './vendor-request-ledger';
 import type { VendorCustomer } from './vendor-customer-registry';
 
 const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
@@ -22,24 +23,27 @@ export function parseApprovalAuthorities(raw:unknown):ApprovalAuthority[]{
  });
 }
 export function parseApprovalPayload(raw:unknown){
- if(!object(raw)||!exact(raw,['version','customerId','environment','hostname','databaseHost','databasePort','manifest','planDigest','issuedAt','expiresAt'])||raw.version!==1||!id(raw.customerId)||!(raw.environment==='production'||raw.environment==='staging')||typeof raw.hostname!=='string'||!/^[a-z0-9][a-z0-9.-]{0,252}$/.test(raw.hostname)||typeof raw.databaseHost!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}$/.test(raw.databaseHost)||typeof raw.databasePort!=='number'||!Number.isInteger(raw.databasePort)||raw.databasePort<1||raw.databasePort>65535||!hash(raw.planDigest)||!date(raw.issuedAt)||!date(raw.expiresAt))throw new Error('Invalid approval payload');
+ if(!object(raw)||!exact(raw,['version','customerId','environment','hostname','databaseHost','databasePort','manifest','planDigest','issuedAt','expiresAt',...(raw.version===2?['requestId']:[])])||!(raw.version===1||raw.version===2)||raw.version===2&&!hash(raw.requestId)||!id(raw.customerId)||!(raw.environment==='production'||raw.environment==='staging')||typeof raw.hostname!=='string'||!/^[a-z0-9][a-z0-9.-]{0,252}$/.test(raw.hostname)||typeof raw.databaseHost!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}$/.test(raw.databaseHost)||typeof raw.databasePort!=='number'||!Number.isInteger(raw.databasePort)||raw.databasePort<1||raw.databasePort>65535||!hash(raw.planDigest)||!date(raw.issuedAt)||!date(raw.expiresAt))throw new Error('Invalid approval payload');
  const manifest=parseVendorManifest(raw.manifest);
  if(Date.parse(raw.expiresAt)<=Date.parse(raw.issuedAt)||Date.parse(raw.expiresAt)-Date.parse(raw.issuedAt)>86400000)throw new Error('Invalid approval lifetime');
- return {version:1,customerId:raw.customerId,environment:raw.environment,hostname:raw.hostname,databaseHost:raw.databaseHost.toLowerCase(),databasePort:raw.databasePort,manifest,planDigest:raw.planDigest,issuedAt:raw.issuedAt,expiresAt:raw.expiresAt};
+ return {version:raw.version,...(raw.version===2?{requestId:raw.requestId as string}:{}),customerId:raw.customerId,environment:raw.environment,hostname:raw.hostname,databaseHost:raw.databaseHost.toLowerCase(),databasePort:raw.databasePort,manifest,planDigest:raw.planDigest,issuedAt:raw.issuedAt,expiresAt:raw.expiresAt};
 }
-export function approvalSigningBytes(raw:unknown){return Buffer.from('iassetspro-vendor-license-approval-v1\n'+JSON.stringify(parseApprovalPayload(raw)),'utf8');}
-export function verifyVendorLicenseApproval(raw:unknown,authorities:ApprovalAuthority[],customer:VendorCustomer,connection:{host:string;port:number;database:string},now:Date){
+export function approvalSigningBytes(raw:unknown){const parsed=parseApprovalPayload(raw);return Buffer.from('iassetspro-vendor-license-approval-v'+parsed.version+'\n'+JSON.stringify(parsed),'utf8');}
+export function verifyVendorLicenseApproval(raw:unknown,authorities:ApprovalAuthority[],customer:VendorCustomer,connection:{host:string;port:number;database:string},now:Date,receiptInput?:unknown){
  if(!object(raw)||!exact(raw,['payload','signatures'])||!Array.isArray(raw.signatures)||raw.signatures.length!==2)throw new Error('Two approvals required');
  const p=parseApprovalPayload(raw.payload);
  if(!Number.isFinite(now.getTime())||now.getTime()<Date.parse(p.issuedAt)||now.getTime()>=Date.parse(p.expiresAt))throw new Error('Approval outside validity');
  if(customer.profile!=='full'||p.customerId!==customer.id||p.environment!==customer.environment||p.hostname!==customer.hostname||p.manifest.companyId!==customer.companyId||p.manifest.database!==customer.database||p.manifest.database!==connection.database||p.databaseHost!==connection.host.toLowerCase()||p.databasePort!==connection.port)throw new Error('Approval target mismatch');
+ const receipt=p.version===2?parseRequestReceipt(receiptInput):undefined;
+ if(receipt&&(receipt.id!==p.requestId||receipt.draft.customerId!==p.customerId||receipt.draft.environment!==p.environment||JSON.stringify(parseVendorManifest(receipt.draft.manifest))!==JSON.stringify(p.manifest)||Date.parse(receipt.createdAt)>Date.parse(p.issuedAt)))throw new Error('Signed approval does not match request receipt');
+ if(p.version===1&&receiptInput!==undefined)throw new Error('Legacy approval cannot authorize a receipt');
  const bytes=approvalSigningBytes(raw.payload),seen=new Set<string>(),roles=new Set<string>();
  for(const s of raw.signatures){
   if(!object(s)||!exact(s,['operatorId','signature'])||!id(s.operatorId)||!b64(s.signature,64)||seen.has(s.operatorId))throw new Error('Invalid or duplicate approval signature');
   const a=authorities.find(x=>x.id===s.operatorId);
-  if(!a||!Object.hasOwn(a.customers,customer.id)||roles.has(a.role)||!verify(null,bytes,a.key,Buffer.from(s.signature,'base64'))||(a.role==='requester'&&a.customers[customer.id]!==p.manifest.actorId))throw new Error('Unauthorized or invalid approval');
+  if(!a||!Object.hasOwn(a.customers,customer.id)||roles.has(a.role)||!verify(null,bytes,a.key,Buffer.from(s.signature,'base64'))||(a.role==='requester'&&(a.customers[customer.id]!==p.manifest.actorId||receipt&&a.id!==receipt.draft.requestedBy)))throw new Error('Unauthorized or invalid approval');
   seen.add(a.id);roles.add(a.role);
  }
  if(!roles.has('requester')||!roles.has('approver'))throw new Error('Independent requester and approver required');
- return {manifest:p.manifest,digest:p.planDigest,operators:[...seen].sort(),expiresAt:p.expiresAt,approvalFingerprint:createHash('sha256').update(bytes).digest('hex')};
+ return {manifest:p.manifest,digest:p.planDigest,operators:[...seen].sort(),expiresAt:p.expiresAt,...(receipt?{requestId:receipt.id}:{}),approvalFingerprint:createHash('sha256').update(bytes).digest('hex')};
 }

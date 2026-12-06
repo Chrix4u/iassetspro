@@ -3,7 +3,7 @@ import { buildVendorPlan, type VendorManifest } from "./vendor-entitlement-plan"
 import { installationProfile, installationAllowsModule } from "./installation-profile";
 
 /** Called only from the vendor-owned operator process or an isolated fixture. */
-export async function executeVendorOperation(db: PrismaClient, manifest: VendorManifest, mode: "--preview" | "--apply", digest?: string, approval?: {operators:string[];approvalFingerprint:string;expiresAt:string}) {
+export async function executeVendorOperation(db: PrismaClient, manifest: VendorManifest, mode: "--preview" | "--apply", digest?: string, approval?: {operators:string[];approvalFingerprint:string;expiresAt:string;requestId?:string}) {
   if (installationProfile()!=="full" || manifest.changes.some(c=>!installationAllowsModule(c.code))) throw new Error("Fixed installation profile cannot be expanded through this tool");
   return db.$transaction(async tx=>{
       const names=await tx.$queryRaw<{name:string}[]>`SELECT current_database() AS name`;
@@ -19,11 +19,17 @@ export async function executeVendorOperation(db: PrismaClient, manifest: VendorM
       if(mode==='--preview') return {mode,company:companies[0],...plan};
       if(digest!==plan.digest) throw new Error('Plan changed; preview and review again');
       if(approval && (!Number.isFinite(Date.parse(approval.expiresAt)) || Date.parse(approval.expiresAt)<=Date.now())) throw new Error('Approval expired before commit');
+      if(approval?.requestId){
+        if(!/^[a-f0-9]{64}$/.test(approval.requestId))throw new Error('Invalid request identity');
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`vendor-license-request:${approval.requestId}`}))`;
+        if(await tx.auditLog.findFirst({where:{entityType:'vendor_license_request_completion',entityId:approval.requestId},select:{id:true}}))throw new Error('Request already completed');
+      }
       for(const entry of plan.entries){
         await tx.systemModule.update({where:{id:entry.id},data:{isSystemLicensed:entry.next.isSystemLicensed,validFrom:entry.next.validFrom?new Date(entry.next.validFrom):null,validUntil:entry.next.validUntil?new Date(entry.next.validUntil):null}});
         if(entry.resetCompany) for(const company of entry.before.companyModules) await tx.companyModule.update({where:{id:company.id},data:{isActive:false,isEnabled:false,activatedAt:null,activatedBy:null}});
         await tx.auditLog.create({data:{userId:manifest.actorId,entityType:'vendor_entitlement',entityId:entry.id,action:'update',oldValues:JSON.stringify(entry.before),newValues:JSON.stringify({code:entry.code,...entry.next,resetCompany:entry.resetCompany,reference:manifest.reference,digest:plan.digest,...(approval?{approval}: {})})}});
       }
+      if(approval?.requestId)await tx.auditLog.create({data:{userId:manifest.actorId,entityType:'vendor_license_request_completion',entityId:approval.requestId,action:'create',newValues:JSON.stringify({reference:manifest.reference,digest:plan.digest,approval,modules:plan.entries.map(e=>e.code)})}});
       return {mode,company:companies[0],digest:plan.digest,updated:plan.entries.map(e=>e.code)};
   },{isolationLevel:'Serializable',timeout:30000});
 }

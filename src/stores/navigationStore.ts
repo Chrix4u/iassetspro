@@ -80,7 +80,7 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
         if(res.data.some((m:any)=>m.installationProfile==='repairs-pilot'))enabled.add(REPAIRS_PILOT_MARKER);
         res.data.forEach((m: any) => {
           const licensed = m.isCore || m.isLicensed === true;
-          const operational = m.isCore || (m.isEnabled === true && m.isActive === true);
+          const operational = m.isCore || m.isOperational === true || (m.isOperational === undefined && m.isEnabled === true && m.isActive === true);
           if (licensed && operational) enabled.add(String(m.code).toLowerCase());
         });
         set({ enabledModules: enabled });

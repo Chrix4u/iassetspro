@@ -1,3 +1,4 @@
+import { getUnavailableOperationalModules } from '@/lib/module-access.server';
 import { validateAssetRelationships } from '@/lib/assets/asset-relationship-integrity';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
@@ -17,6 +18,7 @@ export async function GET(
 
     const { id } = await params;
 
+    const unavailable=new Set(await getUnavailableOperationalModules(['pm_schedules','digital_twin','iot_sensors','maintenance_requests','work_orders','predictive']));
     const asset = await db.asset.findUnique({
       where: { id },
       include: {
@@ -30,12 +32,12 @@ export async function GET(
         },
         assignedTo: { select: { id: true, fullName: true, username: true } },
         createdBy: { select: { id: true, fullName: true, username: true } },
-        pmSchedules: {
+        pmSchedules: unavailable.has('pm_schedules') ? false : {
           where: { isActive: true },
           orderBy: { nextDueDate: 'asc' },
         },
-        digitalTwin: { select: { id: true, name: true, type: true, healthScore: true, isActive: true, lastSynced: true, syncInterval: true } },
-        iotDevices: { select: { id: true, name: true, type: true, parameter: true, unit: true, status: true, lastSeen: true } },
+        digitalTwin: unavailable.has('digital_twin') ? false : { select: { id: true, name: true, type: true, healthScore: true, isActive: true, lastSynced: true, syncInterval: true } },
+        iotDevices: unavailable.has('iot_sensors') ? false : { select: { id: true, name: true, type: true, parameter: true, unit: true, status: true, lastSeen: true } },
       },
     });
 
@@ -54,14 +56,14 @@ export async function GET(
 
     // Also fetch related maintenance requests and work orders by assetId
     const [maintenanceRequests, workOrders] = await Promise.all([
-      db.maintenanceRequest.findMany({
+      unavailable.has('maintenance_requests') ? Promise.resolve([]) : db.maintenanceRequest.findMany({
         where: { assetId: id },
         select: { id: true, requestNumber: true, title: true, status: true, priority: true, createdAt: true },
         orderBy: { createdAt: 'desc' },
         take: 10,
       }),
-      db.workOrder.findMany({
-        where: { assetId: id },
+      unavailable.has('work_orders') ? Promise.resolve([]) : db.workOrder.findMany({
+        where: { assetId: id, ...(unavailable.has('pm_schedules')?{pmScheduleId:null}:{}), type:{notIn:[...(unavailable.has('pm_schedules')?['preventive']:[]),...(unavailable.has('predictive')?['predictive']:[])]} },
         select: { id: true, woNumber: true, title: true, status: true, type: true, priority: true, createdAt: true },
         orderBy: { createdAt: 'desc' },
         take: 10,

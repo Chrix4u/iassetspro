@@ -29,7 +29,7 @@ export function pickEffectiveCompanyModule<T extends CompanyModuleState>(
   return (
     companyModules.find((cm) => cm.companyId === '__default__')
     ?? companyModules.find((cm) => cm.companyId === null)
-    ?? companyModules[0]
+    ?? null
   );
 }
 
@@ -45,7 +45,7 @@ export function isSystemModuleLicensed(
     && (!systemModule.validUntil || systemModule.validUntil >= now);
 
   const companyModule = pickEffectiveCompanyModule(systemModule.companyModules);
-  return systemLicenseValid && Boolean(companyModule?.licensedAt);
+  return systemLicenseValid && companyModule?.isActive === true && Boolean(companyModule?.licensedAt);
 }
 
 export function isSystemModuleOperational(

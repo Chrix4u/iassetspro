@@ -2,7 +2,7 @@ import { installationAllowsModule, isRepairsPilot } from '@/lib/installation-pro
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession, isAdmin } from '@/lib/auth';
-import { isControlPlaneCoreModule, isSystemModuleLicensed, pickEffectiveCompanyModule } from '@/lib/module-access';
+import { isControlPlaneCoreModule, isSystemModuleLicensed, isSystemModuleOperational, pickEffectiveCompanyModule } from '@/lib/module-access';
 
 // Prevent any response caching — module states change dynamically
 export const dynamic = 'force-dynamic';
@@ -71,6 +71,7 @@ export async function GET(request: NextRequest) {
         isCore: isControlPlaneCoreModule(m.code),
         isSystemLicensed: m.isSystemLicensed,
         isLicensed,
+        isOperational: isSystemModuleOperational(m, now),
         licenseKey: isAdm ? m.licenseKey : null,
         validFrom: isAdm ? m.validFrom : null,
         validUntil: isAdm ? m.validUntil : null,

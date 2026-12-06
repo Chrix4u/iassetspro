@@ -469,3 +469,8 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [x] #825 exact-head CI 47576062109 passed all 11 gates, 64 repairs UAT. Integrated UAT-34 now registers a fresh machine, exact hierarchy, real running/standstill checklist, alarm, corrective order, material custody and verified closure in isolated CI. Main CI 47578445542 passed.
 - [ ] Review rendered screenshot evidence (268 screenshots, 133 distinct subjects; reviewed subset identified truncated repair labels, tall inventory cards, overlapping native date captions). Fix these UI defects and extend broad route audits to 768px tablet. Require targeted DOM geometry regressions plus full CI. No physical certification or production data changes.
 - [ ] Real specialist image generation and physical OEM accuracy remain separate acceptance gates; configuration-only checks cannot prove entitlement.
+
+### Dynamic module-specific installation — 2026-12-06
+- [x] Prior fixed-ceiling candidate #827 exact head 226ebac passed CI 47649076398; not merged. Engineer clarified normal installation must be governed by existing Module Licensing and Activation, not a separate fixed profile.
+- [x] Implement dynamic entitlement authority, audit, revocation, truthful settings state and authenticated registry refresh. Extend shared PM/predictive and other known API guards, asset projections, relevant tabs, PM queue scheduler/worker. Preserve independent company DBs and vendor validity. 61 focused tests passed.
+- [ ] Full revised candidate CI and dedicated dynamic module-toggle browser acceptance; remaining cross-domain projection/alias/worker audit and vendor issuance role/provisioning. No production entitlement changes.

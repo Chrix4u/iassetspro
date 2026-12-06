@@ -2665,6 +2665,7 @@ export function CreateWOForm({
   const { user, isAdmin } = useAuthStore();
   const isMobile = useIsMobile();
   const pmEnabled = useModuleEnabled(MODULE_CODES.PM_SCHEDULES);
+  const predictiveEnabled=useModuleEnabled('predictive');
   const repairsPilot = useNavigationStore(s=>s.enabledModules?.has('__repairs_only_pilot__')===true);
   const assetsEnabled = useModuleEnabled(MODULE_CODES.ASSETS);
   const inventoryEnabled = useModuleEnabled(MODULE_CODES.INVENTORY);
@@ -3187,7 +3188,7 @@ export function CreateWOForm({
                 <SelectItem value="emergency">Emergency</SelectItem>
                 {!repairsPilot && <SelectItem value="inspection">Inspection</SelectItem>}
                 {!repairsPilot && <SelectItem value="project">Project</SelectItem>}
-                {!repairsPilot && <SelectItem value="predictive">Predictive</SelectItem>}
+                {predictiveEnabled&&!repairsPilot && <SelectItem value="predictive">Predictive</SelectItem>}
                 {!repairsPilot && <SelectItem value="other">Other</SelectItem>}
               </SelectContent>
             </Select>

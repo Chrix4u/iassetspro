@@ -118,6 +118,7 @@ function SLAIndicator({ createdAt, priority }: { createdAt: string; priority: st
 // ============================================================================
 
 export default function PlannerWorkbench() {
+  const predictiveEnabled=useNavigationStore(s=>s.enabledModules?.has('predictive')===true);
   const pmEnabled=useNavigationStore(s=>s.enabledModules?.has('pm_schedules')===true);
   const repairsPilot=useNavigationStore(s=>s.enabledModules?.has('__repairs_only_pilot__')===true);
   const { hasPermission, isAdmin, user } = useAuthStore();
@@ -1298,7 +1299,7 @@ export default function PlannerWorkbench() {
                 <SelectContent>
                   <SelectItem value="corrective">Corrective</SelectItem>
                   {pmEnabled&&<SelectItem value="preventive">Preventive</SelectItem>}
-                  {!repairsPilot&&<SelectItem value="predictive">Predictive</SelectItem>}
+                  {predictiveEnabled&&!repairsPilot&&<SelectItem value="predictive">Predictive</SelectItem>}
                   <SelectItem value="emergency">Emergency</SelectItem>
                 </SelectContent>
               </Select>

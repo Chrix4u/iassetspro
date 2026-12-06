@@ -1,4 +1,6 @@
-# iAssetsPro — Repairs-only pilot installation and acceptance
+# iAssetsPro — Fixed Repairs-only pilot ceiling (optional)
+
+**Standard company installation:** use [Module-specific installation and company entitlement management](MODULE_SPECIFIC_INSTALLATION.md), including Settings → Modules. This optional fixed ceiling is only for a deployment contract where customer administrators must never change entitlements; it is not the standard licensing mechanism.
 
 **Audience:** Lightworld deployment owner, engineer and pilot company administrator. **Profile:** `repairs-pilot`. **Release status:** candidate until the exact merged revision passes CI, dedicated pilot UAT and deployment verification.
 

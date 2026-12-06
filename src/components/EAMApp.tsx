@@ -498,8 +498,13 @@ function AppShell() {
   const canGoBack = typeof window !== 'undefined' && window.location.hash !== '#/dashboard' && window.location.hash !== '#' && window.location.hash !== '';
 
   React.useEffect(() => {
-    fetchModules();
-  }, [fetchModules]);
+    if (!isAuthenticated || !user) return;
+    const refresh = () => { void useNavigationStore.getState().refreshModules(); };
+    refresh();
+    const timer = window.setInterval(refresh, 30_000);
+    window.addEventListener('focus', refresh);
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', refresh); };
+  }, [isAuthenticated, user?.id, fetchModules]);
 
   React.useEffect(() => {
     if (!isAuthenticated || !user) return;

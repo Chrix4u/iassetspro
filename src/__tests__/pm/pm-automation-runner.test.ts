@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+const unavailable=vi.hoisted(()=>vi.fn(async (_codes:string[]):Promise<string[]>=>[]));
+vi.mock('@/lib/module-access.server',()=>({getUnavailableOperationalModules:unavailable}));
+
 
 import {
   resolvePmAutomationLoopbackUrl,
@@ -9,6 +12,7 @@ describe('PM automation worker runner', () => {
   const fetchMock = vi.fn();
 
   beforeEach(() => {
+    unavailable.mockReset(); unavailable.mockResolvedValue([]);
     fetchMock.mockReset();
     vi.stubGlobal('fetch', fetchMock);
     vi.stubEnv('PM_CRON_SECRET', 'trusted-pm-secret');
@@ -61,6 +65,12 @@ describe('PM automation worker runner', () => {
         cache: 'no-store',
       },
     );
+  });
+
+  it('skips a deactivated PM module even in full installation',async()=>{
+    unavailable.mockResolvedValue(['pm_schedules']);
+    await expect(runPmAutomationTick()).resolves.toEqual({skipped:true,reason:'module-inactive'});
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('does not call the PM endpoint in a Repairs-only installation even with a cron secret', async () => {

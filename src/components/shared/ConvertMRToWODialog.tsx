@@ -342,7 +342,7 @@ export function ConvertMRToWODialog({ open, onOpenChange, mr, onSuccess }: Conve
             <SelectTrigger className="min-h-[44px]"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="breakdown">Breakdown</SelectItem>
-              {!repairsPilot&&<SelectItem value="preventive">Preventive</SelectItem>}
+
               <SelectItem value="corrective">Corrective</SelectItem>
               {!repairsPilot&&<SelectItem value="other">Other</SelectItem>}
             </SelectContent>
@@ -677,7 +677,7 @@ export function ConvertMRToWODialog({ open, onOpenChange, mr, onSuccess }: Conve
               <SelectTrigger className="h-12 rounded-xl"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="breakdown">Breakdown</SelectItem>
-                {!repairsPilot&&<SelectItem value="preventive">Preventive</SelectItem>}
+
                 <SelectItem value="corrective">Corrective</SelectItem>
                 {!repairsPilot&&<SelectItem value="other">Other</SelectItem>}
               </SelectContent>

@@ -1,3 +1,4 @@
+import { getUnavailableOperationalModules } from '@/lib/module-access.server';
 import { isRepairsPilot } from '@/lib/installation-profile';
 import { createLogger } from '@/lib/logger';
 import { jobQueue, QUEUES } from '@/lib/queue';
@@ -36,6 +37,7 @@ export function buildPmAutomationJobId(nowMs: number, intervalMs: number): strin
 
 export async function enqueuePmAutomationTick(nowMs = Date.now()): Promise<string> {
   if(isRepairsPilot())throw new Error('PM automation unavailable in this installation');
+  if((await getUnavailableOperationalModules(['pm_schedules'])).length)return 'module-inactive';
   const inFlight = (await jobQueue.getJobs(QUEUES.MAINTENANCE_SCHEDULING)).find(
     (job) => job.name === 'pm-automation-tick'
       && (job.status === 'waiting' || job.status === 'active' || job.status === 'delayed'),

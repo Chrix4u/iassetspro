@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
-const { mockGetSessionAsync, mockGetUnavailableOperationalModules } = vi.hoisted(() => ({
+const { mockGetSessionAsync, mockGetUnavailableOperationalModules, mockFindWorkOrder } = vi.hoisted(() => ({
   mockGetSessionAsync: vi.fn(),
   mockGetUnavailableOperationalModules: vi.fn(),
+  mockFindWorkOrder: vi.fn(),
 }));
 
 vi.mock('@/lib/auth', () => ({
@@ -13,6 +14,8 @@ vi.mock('@/lib/auth', () => ({
 vi.mock('@/lib/module-access.server', () => ({
   getUnavailableOperationalModules: mockGetUnavailableOperationalModules,
 }));
+
+vi.mock('@/lib/db', () => ({ db: { workOrder: { findUnique: mockFindWorkOrder } } }));
 
 import proxy, { requiredModulesForApiPath, resolveEffectivePlantId } from '@/proxy';
 
@@ -38,6 +41,7 @@ describe('reporting proxy security', () => {
     vi.clearAllMocks();
     setSession(['reports.view']);
     mockGetUnavailableOperationalModules.mockResolvedValue([]);
+    mockFindWorkOrder.mockResolvedValue(null);
   });
 
 
@@ -62,6 +66,19 @@ describe('reporting proxy security', () => {
       expect(requiredModulesForApiPath('/api/meter-readings')).toEqual(['meter_readings']);
       expect(requiredModulesForApiPath('/api/users')).toEqual([]);
     });
+
+    it.each(['/api/v1/digital-twins', '/api/smart-anatomy/models/example/file', '/api/reliability/metrics', '/api/simulation/run'])(
+      'enforces Digital Twin licensing for %s even for administrators', async (path) => {
+        setSession([], ['admin']);
+        expect(requiredModulesForApiPath(path)).toEqual(['digital_twin']);
+        mockGetUnavailableOperationalModules.mockResolvedValue(['digital_twin']);
+        const denied = await proxy(request(path));
+        expect(denied.status).toBe(403);
+        expect((await denied.json()).unavailableModules).toEqual(['digital_twin']);
+        mockGetUnavailableOperationalModules.mockResolvedValue([]);
+        expect((await proxy(request(path))).status).toBe(200);
+      },
+    );
 
     it('rewrites asset-scoped meter reads to the PM source route when the standalone meter module is unavailable', async () => {
       mockGetUnavailableOperationalModules.mockImplementation(async (modules: string[]) =>
@@ -118,6 +135,16 @@ describe('reporting proxy security', () => {
       expect(response.status).toBe(403);
       expect(body.unavailableModules).toEqual(['work_orders']);
       expect(mockGetUnavailableOperationalModules).toHaveBeenCalledWith(['work_orders']);
+      expect(mockFindWorkOrder).not.toHaveBeenCalled();
+    });
+
+    it('blocks a PM work-order subresource after the primary module passes', async () => {
+      mockFindWorkOrder.mockResolvedValue({ type: 'preventive', pmScheduleId: 'pm-1' });
+      mockGetUnavailableOperationalModules.mockImplementation(async (modules: string[]) => modules.includes('pm_schedules') ? ['pm_schedules'] : []);
+      const response = await proxy(request('/api/work-orders/wo-1/time-logs'));
+      expect(response.status).toBe(403);
+      expect(mockFindWorkOrder).toHaveBeenCalledOnce();
+      expect(mockGetUnavailableOperationalModules).toHaveBeenCalledWith(['pm_schedules']);
     });
 
     it('checks composite resource modules together', async () => {

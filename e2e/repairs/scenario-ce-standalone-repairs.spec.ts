@@ -13,7 +13,7 @@ test('Standalone Repairs: manual machine without Assets, Inventory, Tools or PM,
  const enabled=modules.data.data.filter((m:{isOperational:boolean})=>m.isOperational).map((m:{code:string})=>m.code);
  for(const code of ['repairs','work_orders','maintenance_requests'])expect(enabled).toContain(code);
  for(const code of ['assets','inventory','tools','pm_schedules','digital_twin'])expect(enabled).not.toContain(code);
- for(const path of ['/api/assets','/api/inventory','/api/tools','/api/pm-schedules','/api/pm-assignments','/api/digital-twin-scenes','/api/repairs/material-requests','/api/repairs/tool-requests','/api/work-orders?type=preventive'])expect((await apiCall(planner,'GET',path)).status,path).toBe(403);
+ for(const path of ['/api/assets','/api/inventory','/api/tools','/api/pm-schedules','/api/pm-assignments','/api/digital-twin-scenes','/api/v1/digital-twins','/api/smart-anatomy/models','/api/reliability/metrics','/api/simulation/scenarios','/api/repairs/material-requests','/api/repairs/tool-requests','/api/work-orders?type=preventive'])expect((await apiCall(planner,'GET',path)).status,path).toBe(403);
  // Exercise the actual dynamic license lifecycle, not just a preseeded state.
  const db=new PrismaClient({adapter:createAdapter(process.env.DATABASE_URL!)});
  try{

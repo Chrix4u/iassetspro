@@ -1,0 +1,28 @@
+import type { PrismaClient } from "@prisma/client";
+import { buildVendorPlan, type VendorManifest } from "./vendor-entitlement-plan";
+import { installationProfile, installationAllowsModule } from "./installation-profile";
+
+/** Called only from the vendor-owned operator process or an isolated fixture. */
+export async function executeVendorOperation(db: PrismaClient, manifest: VendorManifest, mode: "--preview" | "--apply", digest?: string) {
+  if (installationProfile()!=="full" || manifest.changes.some(c=>!installationAllowsModule(c.code))) throw new Error("Fixed installation profile cannot be expanded through this tool");
+  return db.$transaction(async tx=>{
+      const names=await tx.$queryRaw<{name:string}[]>`SELECT current_database() AS name`;
+      if(names[0]?.name!==manifest.database) throw new Error('Database identity mismatch');
+      const companies=await tx.companyProfile.findMany({select:{id:true,companyName:true},take:2});
+      if(companies.length!==1 || companies[0].id!==manifest.companyId) throw new Error('Company identity is missing, ambiguous or mismatched');
+      const actor=await tx.user.findUnique({where:{id:manifest.actorId},select:{status:true,isVendorAdmin:true}});
+      if(!actor?.isVendorAdmin || actor.status!=='active') throw new Error('Active vendor administrator audit identity required');
+      const candidates=await tx.systemModule.findMany({where:{code:{in:manifest.changes.map(c=>c.code)}},select:{id:true},orderBy:{id:'asc'}});
+      for(const row of candidates) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`module-entitlement:${row.id}`}))`;
+      const rows=await tx.systemModule.findMany({where:{code:{in:manifest.changes.map(c=>c.code)}},select:{id:true,code:true,isSystemLicensed:true,validFrom:true,validUntil:true,updatedAt:true,companyModules:{select:{id:true,companyId:true,isActive:true,isEnabled:true,licensedAt:true,updatedAt:true},orderBy:{id:'asc'}}}});
+      const plan=buildVendorPlan(manifest,rows,new Date());
+      if(mode==='--preview') return {mode,company:companies[0],...plan};
+      if(digest!==plan.digest) throw new Error('Plan changed; preview and review again');
+      for(const entry of plan.entries){
+        await tx.systemModule.update({where:{id:entry.id},data:{isSystemLicensed:entry.next.isSystemLicensed,validFrom:entry.next.validFrom?new Date(entry.next.validFrom):null,validUntil:entry.next.validUntil?new Date(entry.next.validUntil):null}});
+        if(entry.resetCompany) for(const company of entry.before.companyModules) await tx.companyModule.update({where:{id:company.id},data:{isActive:false,isEnabled:false,activatedAt:null,activatedBy:null}});
+        await tx.auditLog.create({data:{userId:manifest.actorId,entityType:'vendor_entitlement',entityId:entry.id,action:'update',oldValues:JSON.stringify(entry.before),newValues:JSON.stringify({code:entry.code,...entry.next,resetCompany:entry.resetCompany,reference:manifest.reference,digest:plan.digest})}});
+      }
+      return {mode,company:companies[0],digest:plan.digest,updated:plan.entries.map(e=>e.code)};
+  },{isolationLevel:'Serializable',timeout:30000});
+}

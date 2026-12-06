@@ -1,0 +1,15 @@
+import { describe, expect, it } from 'vitest';
+import { buildVendorPlan, parseVendorManifest, type VendorModuleRow } from '../vendor-entitlement-plan';
+const now=new Date('2026-12-06T12:00:00.000Z');
+const grant={code:'pm_schedules',action:'grant',validFrom:'2026-12-01T00:00:00.000Z',validUntil:'2027-12-01T00:00:00.000Z'};
+const input=(changes:unknown[]=[grant])=>({database:'company_fixture',companyId:'company-1',actorId:'vendor-1',reference:'contract-1',changes});
+const row=(overrides:Partial<VendorModuleRow>={}):VendorModuleRow=>({id:'pm-1',code:'pm_schedules',isSystemLicensed:true,validFrom:new Date('2026-01-01'),validUntil:new Date('2027-01-01'),updatedAt:now,companyModules:[{id:'local-1',companyId:'__default__',isActive:true,isEnabled:true,licensedAt:now,updatedAt:now}],...overrides});
+const plan=(changes:unknown[],rows:VendorModuleRow[]=[row()])=>buildVendorPlan(parseVendorManifest(input(changes)),rows,now);
+describe('vendor entitlement review plan',()=>{
+ it('preserves existing activation during uninterrupted valid renewal',()=>{expect(plan([grant]).entries[0]).toMatchObject({resetCompany:false,next:{isSystemLicensed:true}});});
+ it('requires fresh company licensing after expiry or initial grant',()=>{for(const previous of [row({isSystemLicensed:false}),row({validUntil:new Date('2026-12-01')})])expect(plan([grant],[previous]).entries[0].resetCompany).toBe(true);});
+ it('resets activation for future grants and revocation',()=>{expect(plan([{...grant,validFrom:'2027-01-01T00:00:00.000Z'}]).entries[0].resetCompany).toBe(true);expect(plan([{code:'pm_schedules',action:'revoke'}]).entries[0]).toMatchObject({resetCompany:true,next:{isSystemLicensed:false,validFrom:null,validUntil:null}});});
+ it('refuses expired grants, unknown codes, and ambiguous or foreign company records',()=>{expect(()=>plan([{...grant,validUntil:'2026-12-02T00:00:00.000Z'}])).toThrow(/expired/);expect(()=>plan([grant],[])).toThrow(/Unknown/);for(const companyId of [null,'foreign'])expect(()=>plan([grant],[row({companyModules:[...row().companyModules,{...row().companyModules[0],id:'other',companyId}]})])).toThrow(/Ambiguous/);});
+ it('rejects core, duplicate, invalid date, extra fields and activation directives',()=>{for(const changes of [[{...grant,code:'core'}],[{...grant,code:'modules'}],[grant,grant],[{...grant,validUntil:'2027-02-30T00:00:00.000Z'}],[{...grant,isEnabled:true}],[{...grant,action:'revoke'}]])expect(()=>parseVendorManifest(input(changes))).toThrow();});
+ it('binds the digest to the reviewed target, actor and prior state',()=>{const first=plan([grant]);expect(first.digest).toEqual(plan([grant]).digest);expect(first.digest).not.toEqual(plan([grant],[row({updatedAt:new Date('2026-12-06T12:01:00Z')})]).digest);expect(first.digest).not.toEqual(buildVendorPlan(parseVendorManifest({...input(),companyId:'company-2'}),[row()],now).digest);expect(first.digest).not.toEqual(buildVendorPlan(parseVendorManifest({...input(),actorId:'vendor-2'}),[row()],now).digest);});
+});

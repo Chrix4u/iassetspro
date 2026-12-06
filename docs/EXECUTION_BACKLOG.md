@@ -484,3 +484,8 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [x] CI 47656866166 (c86515b5) passed the dedicated fixed-profile Repairs pilot and the independent dynamic Standalone Repairs lifecycle, including license/activation transitions. Lint, Repairs TypeScript, unit tests, migration, production build/container and three platform browser shards also passed.
 - [x] The full Repairs suite reported 57 passes, seven failures and two intentional profile-only skips. All seven failures traced to the missing Digital Twin entitlement in the full UAT fixture (six hidden Visual Explorer tabs and one 403). Add explicit fixture entitlement without changing production licensing; assert Digital Twin remains unavailable in standalone acceptance.
 - [ ] Verify corrected exact-head CI, merge and deployment. Physical acceptance, central vendor administration and off-host recovery remain separate requirements.
+
+### Module-specific deployment and vendor operator foundation — 2026-12-06
+- [x] PR #827 exact-head and main CI both passed 11/11. Main commit 5101e296 deployed via 47662924541; HTTPS, database and Redis health verified. PR #828 passed all 11 checks and merged as 086d89c0; combined main release remains subject to its deployment gate.
+- [x] Implement root-owned, explicit-company vendor entitlement preview/apply foundation with separate vendor authority, reviewed state digest, transactional audit, and no implicit company activation. Focused plan and mocked transaction regressions passed.
+- [ ] Disposable PostgreSQL vendor grant/revoke/renew rehearsal, vendor identity provisioning, centralized company registry and authenticated vendor portal, production pilot canary and physical PM acceptance. No live entitlement mutation performed.

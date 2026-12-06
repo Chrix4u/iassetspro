@@ -1,0 +1,18 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PrismaClient } from '@prisma/client';
+import { parseVendorManifest } from '../vendor-entitlement-plan';
+import { executeVendorOperation } from '../vendor-entitlement-service';
+const now=new Date('2026-12-06T12:00:00.000Z');
+const row={id:'module-1',code:'assets',isSystemLicensed:true,validFrom:null,validUntil:null,updatedAt:now,companyModules:[{id:'local-1',companyId:'__default__',isActive:true,isEnabled:true,licensedAt:now,updatedAt:now}]};
+const manifest=parseVendorManifest({database:'test_company',companyId:'company-1',actorId:'vendor-1',reference:'contract-1',changes:[{code:'assets',action:'revoke'}]});
+const tx={$queryRaw:vi.fn(),$executeRaw:vi.fn(),companyProfile:{findMany:vi.fn()},user:{findUnique:vi.fn()},systemModule:{findMany:vi.fn(),update:vi.fn()},companyModule:{update:vi.fn()},auditLog:{create:vi.fn()}};
+const db={$transaction:vi.fn(async (run:(t:typeof tx)=>Promise<unknown>)=>run(tx))} as unknown as PrismaClient;
+describe('vendor transaction boundary (mocked persistence)',()=>{
+ beforeEach(()=>{vi.clearAllMocks();vi.stubEnv('IASSETSPRO_DEPLOYMENT_PROFILE','full');tx.$queryRaw.mockResolvedValue([{name:'test_company'}]);tx.companyProfile.findMany.mockResolvedValue([{id:'company-1',companyName:'Fixture'}]);tx.user.findUnique.mockResolvedValue({status:'active',isVendorAdmin:true});tx.systemModule.findMany.mockResolvedValue([row]);});
+ afterEach(()=>vi.unstubAllEnvs());
+ it('previews with no writes',async()=>{const result=await executeVendorOperation(db,manifest,'--preview');expect(result.digest).toMatch(/^[a-f0-9]{64}$/);expect(tx.systemModule.update).not.toHaveBeenCalled();expect(tx.companyModule.update).not.toHaveBeenCalled();expect(tx.auditLog.create).not.toHaveBeenCalled();});
+ it('rejects mismatched database and company identity',async()=>{tx.$queryRaw.mockResolvedValueOnce([{name:'wrong'}]);await expect(executeVendorOperation(db,manifest,'--preview')).rejects.toThrow(/Database identity/);tx.companyProfile.findMany.mockResolvedValueOnce([{id:'other'}]);await expect(executeVendorOperation(db,manifest,'--preview')).rejects.toThrow(/Company identity/);expect(tx.systemModule.update).not.toHaveBeenCalled();});
+ it('rejects non-vendor and inactive audit identity',async()=>{for(const actor of [{status:'active',isVendorAdmin:false},{status:'inactive',isVendorAdmin:true}]){tx.user.findUnique.mockResolvedValueOnce(actor);await expect(executeVendorOperation(db,manifest,'--preview')).rejects.toThrow(/administrator/);}expect(tx.systemModule.update).not.toHaveBeenCalled();});
+ it('refuses stale approval and applies exact reviewed revocation with audit',async()=>{await expect(executeVendorOperation(db,manifest,'--apply','0'.repeat(64))).rejects.toThrow(/Plan changed/);expect(tx.systemModule.update).not.toHaveBeenCalled();const preview=await executeVendorOperation(db,manifest,'--preview');await executeVendorOperation(db,manifest,'--apply',preview.digest);expect(tx.systemModule.update).toHaveBeenCalledWith({where:{id:'module-1'},data:{isSystemLicensed:false,validFrom:null,validUntil:null}});expect(tx.companyModule.update).toHaveBeenCalledWith({where:{id:'local-1'},data:{isActive:false,isEnabled:false,activatedAt:null,activatedBy:null}});expect(tx.auditLog.create).toHaveBeenCalledOnce();});
+ it('cannot expand a fixed pilot installation',async()=>{vi.stubEnv('IASSETSPRO_DEPLOYMENT_PROFILE','repairs-pilot');await expect(executeVendorOperation(db,manifest,'--preview')).rejects.toThrow(/Fixed installation/);expect(tx.$queryRaw).not.toHaveBeenCalled();});
+});

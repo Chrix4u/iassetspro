@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { PrismaClient } from '@prisma/client';
 import { createAdapter } from '../src/lib/create-postgres-adapter';
 import { parseVendorManifest } from '../src/lib/vendor-entitlement-plan';
@@ -54,6 +55,16 @@ async function main(){
  await assert.rejects(inspectVendorCustomer(db,{...customer,companyId:'wrong-company'}),/Company identity/);
  await assert.rejects(inspectVendorCustomer(db,{...customer,database:'wrong-db'}),/Database identity/);
  console.log('Customer registry read-only inspection and target rejection verified.');
+ // After the isolated vendor lifecycle, exercise the exact production refresh.
+ const entitlements=()=>db.systemModule.findMany({orderBy:{code:'asc'},select:{id:true,code:true,isSystemLicensed:true,licenseKey:true,validFrom:true,validUntil:true,companyModules:{orderBy:{id:'asc'},select:{id:true,companyId:true,isActive:true,isEnabled:true,licensedAt:true,licensedBy:true,activatedAt:true,activatedBy:true,activationLocked:true}}}});
+ const prior=await entitlements();
+ const refresh=spawnSync('bun',['run','prisma/seed-reference-data.ts'],{stdio:'inherit',env:process.env});
+ assert.equal(refresh.status,0,'Reference refresh must succeed');
+ const refreshed=await entitlements();
+ const byCode=new Map(refreshed.map(m=>[m.code,m]));
+ for(const previous of prior) assert.deepEqual(byCode.get(previous.code),previous,'Entitlement changed during reference refresh: '+previous.code);
+ for(const added of refreshed.filter(m=>!prior.some(p=>p.code===m.code))) if(!['core','modules'].includes(added.code)){assert.equal(added.isSystemLicensed,false);assert.equal(added.companyModules.length,0);}
+ console.log('Reference refresh preserved existing vendor and company entitlements.');
  console.log('Vendor entitlement fixture: preview, target/actor rejection, stale digest denial, renewal preserving activation, revoke, regrant without activation and three audit records verified.');
 }
 main().catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>db.$disconnect());

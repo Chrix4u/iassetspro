@@ -52,3 +52,7 @@ The obsolete `/api/modules/ensure-repairs` bootstrap endpoint is retired: it can
 ### Vendor provisioning foundation
 
 See [Vendor entitlement administration](VENDOR_ENTITLEMENT_OPERATIONS.md) for the proposed root-owned preview/apply operator workflow. This candidate separates vendor grant/revocation from company activation and requires company and actor verification, reviewed state digest and atomic audit. It does not yet provide a centralized vendor web portal.
+
+### Upgrade-safe licensing
+
+The deployment reference/RBAC refresh updates catalog metadata, not commercial entitlements. New optional modules start unlicensed and inactive. Existing vendor flags, validity, license keys and company activation records are preserved. A fresh installation starts with Core and Module Management only; after first-admin and company setup, the vendor grants contracted modules and the company licenses and activates them. Never use demo seeds to commission a customer. The clean constants bootstrap checks its operational-data invariant before reference writes. Required CI exercises the actual PostgreSQL refresh and a separately migrated fresh installation. Previous release refreshes may have changed entitlement state; reconcile it with the actual customer contract before commissioning rather than guessing or resetting existing licenses.

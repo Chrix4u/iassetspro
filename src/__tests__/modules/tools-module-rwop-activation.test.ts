@@ -17,7 +17,7 @@ describe('Tools module activation for RWOP', () => {
     expect(line).toContain('licensed: true');
   });
 
-  it('repairs existing production module state without making Tools core', () => {
+  it('refreshes Tools metadata without granting or reactivating an optional module', () => {
     const referenceSeed = read('prisma/seed-reference-data.ts');
     const toolsLine = referenceSeed
       .split('\n')
@@ -25,11 +25,10 @@ describe('Tools module activation for RWOP', () => {
 
     expect(toolsLine).toBeDefined();
     expect(toolsLine).toContain('isCore: false');
-    expect(toolsLine).toContain('licensed: true');
-    expect(referenceSeed).toContain("companyId: '__default__'");
-    expect(referenceSeed).toContain('isActive: true');
-    expect(referenceSeed).toContain('isEnabled: true');
-    expect(referenceSeed).toContain('licensedAt: new Date()');
+    expect(toolsLine).not.toContain('licensed: true');
+    expect(referenceSeed).toContain('isSystemLicensed: mod.isCore');
+    expect(referenceSeed).toContain('if (mod.isCore)');
+    expect(referenceSeed).not.toContain('db.companyModule.update(');
   });
 
   it('continues to enforce Tools at the proxy boundary', () => {

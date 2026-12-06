@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSessionAsync, isAdmin } from '@/lib/auth';
 import { db } from '@/lib/db';
 import bcrypt from 'bcryptjs';
+import { getUnavailableOperationalModules } from '@/lib/module-access.server';
+import { getPlantScope } from '@/lib/plant-scope';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,7 +32,7 @@ interface ImportResult {
 }
 
 // Validation schemas for each module
-const ASSET_REQUIRED_FIELDS = ['name', 'assetTag', 'plantId'];
+const ASSET_REQUIRED_FIELDS = ['name', 'assetTag', 'plantId', 'categoryId'];
 const INVENTORY_REQUIRED_FIELDS = ['itemCode', 'name', 'plantId'];
 const USER_REQUIRED_FIELDS = ['username', 'email', 'fullName', 'password'];
 const PLANT_REQUIRED_FIELDS = ['name', 'code'];
@@ -45,7 +47,7 @@ function validateRequiredFields(record: Record<string, unknown>, requiredFields:
   return null;
 }
 
-async function importAssets(records: Record<string, unknown>[]): Promise<ImportRecord> {
+async function importAssets(records: Record<string, unknown>[], currentUserId: string): Promise<ImportRecord> {
   const result: ImportRecord = { total: records.length, imported: 0, skipped: 0, errors: [] };
 
   for (let i = 0; i < records.length; i++) {
@@ -67,22 +69,15 @@ async function importAssets(records: Record<string, unknown>[]): Promise<ImportR
         continue;
       }
 
-      // Look up or create category (skip if categoryId not provided and no category)
-      let categoryId = record.categoryId as string | undefined;
-      if (!categoryId) {
-        // Try to find a default category or skip
-        const defaultCategory = await db.assetCategory.findFirst();
-        if (defaultCategory) {
-          categoryId = defaultCategory.id;
-        }
-      }
+      // Require the actual category rather than inventing engineering classification.
+      const categoryId = String(record.categoryId);
 
       await db.asset.create({
         data: {
           name: String(record.name),
           assetTag: String(record.assetTag),
           description: record.description ? String(record.description) : null,
-          category: categoryId ? { connect: { id: categoryId } } : undefined,
+          category: { connect: { id: categoryId } },
           serialNumber: record.serialNumber ? String(record.serialNumber) : null,
           manufacturer: record.manufacturer ? String(record.manufacturer) : null,
           model: record.model ? String(record.model) : null,
@@ -102,7 +97,7 @@ async function importAssets(records: Record<string, unknown>[]): Promise<ImportR
           expectedLifeYears: record.expectedLifeYears ? Number(record.expectedLifeYears) : null,
           currentValue: record.currentValue ? Number(record.currentValue) : null,
           depreciationRate: record.depreciationRate ? Number(record.depreciationRate) : null,
-          createdBy: { connect: { id: record.createdById ? String(record.createdById) : '' } },
+          createdBy: { connect: { id: currentUserId } },
           isActive: record.isActive !== false,
           specification: record.specification ? String(record.specification) : '{}',
         },
@@ -215,7 +210,8 @@ async function importUsers(records: Record<string, unknown>[], currentUserId: st
           phone: record.phone ? String(record.phone) : null,
           department: record.department ? String(record.department) : null,
           status: record.status ? String(record.status) : 'active',
-          isVendorAdmin: record.isVendorAdmin === true,
+          // Customer imports cannot create vendor identities.
+          isVendorAdmin: false,
         },
       });
       result.imported++;
@@ -328,6 +324,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Admin access required' }, { status: 403 });
     }
 
+    const scope = await getPlantScope(req, session);
+    if (scope.denyAccess || !scope.isSystemWide || scope.isScoped) {
+      return NextResponse.json({ error: 'Installation-wide administrator scope required' }, { status: 403 });
+    }
+
     // Parse multipart form data
     const formData = await req.formData();
     const file = formData.get('file') as File | null;
@@ -349,6 +350,8 @@ export async function POST(req: NextRequest) {
     } catch {
       return NextResponse.json({ error: 'Invalid JSON file. Please check the file format.' }, { status: 400 });
     }
+
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return NextResponse.json({ error: 'Invalid import payload' }, { status: 400 });
 
     // Validate structure - expect { data: { assets: [...], inventory: [...], ... } }
     // or a flat structure with module keys at root
@@ -373,6 +376,14 @@ export async function POST(req: NextRequest) {
       }, { status: 400 });
     }
 
+    // Preflight the entire payload before any partial import writes.
+    const requestedOperational = foundModules.filter(m => m === 'assets' || m === 'inventory');
+    const unavailable = await getUnavailableOperationalModules(requestedOperational);
+    if (unavailable.length) return NextResponse.json({ error: 'Requested module unavailable', unavailableModules: unavailable }, { status: 403 });
+    if (Array.isArray(importPayload.users) && importPayload.users.some(record => record && typeof record === 'object' && 'isVendorAdmin' in record && record.isVendorAdmin !== false)) {
+      return NextResponse.json({ error: 'Vendor administrator identities cannot be created by customer imports' }, { status: 403 });
+    }
+
     // Import each module
     const result: ImportResult = {
       summary: { totalRecords: 0, importedCount: 0, skippedCount: 0, errorCount: 0 },
@@ -390,7 +401,7 @@ export async function POST(req: NextRequest) {
       let moduleResult: ImportRecord;
       switch (modKey) {
         case 'assets':
-          moduleResult = await importAssets(typedRecords);
+          moduleResult = await importAssets(typedRecords, session.userId);
           break;
         case 'inventory':
           moduleResult = await importInventory(typedRecords);

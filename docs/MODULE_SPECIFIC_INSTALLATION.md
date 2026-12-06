@@ -48,3 +48,7 @@ Require focused module-policy and mutation tests, full CI, isolated browser test
 The Digital Twin entitlement is also required on versioned digital-twin APIs, Smart Anatomy model and scan APIs, reliability engineering and simulation endpoints. Existing role and plant authorization remain mandatory; neither an administrator nor a direct endpoint bypasses module deactivation. The standalone CI scenario probes these aliases.
 
 The obsolete `/api/modules/ensure-repairs` bootstrap endpoint is retired: it cannot create, grant or activate a license. Provision new company catalogs through authorized deployment workflows, not browser requests. Existing entitlements are untouched.
+
+### Vendor provisioning foundation
+
+See [Vendor entitlement administration](VENDOR_ENTITLEMENT_OPERATIONS.md) for the proposed root-owned preview/apply operator workflow. This candidate separates vendor grant/revocation from company activation and requires company and actor verification, reviewed state digest and atomic audit. It does not yet provide a centralized vendor web portal.

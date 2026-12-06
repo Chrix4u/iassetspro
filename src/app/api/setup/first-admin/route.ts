@@ -29,8 +29,8 @@ export async function GET() {
       },
     });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Unable to determine setup status';
-    return NextResponse.json({ success: false, error: message }, { status: 500 });
+    console.error('[first-admin/status]', error instanceof Error ? error.name : 'Unknown');
+    return NextResponse.json({ success: false, error: 'Unable to determine setup status' }, { status: 500 });
   }
 }
 
@@ -76,7 +76,7 @@ export async function POST(request: NextRequest) {
     const passwordHash = await hash(password, 12);
 
     const created = await db.$transaction(async (tx) => {
-      await tx.$queryRawUnsafe(`SELECT pg_advisory_xact_lock(${SETUP_LOCK_KEY})`);
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${SETUP_LOCK_KEY}::bigint)`;
 
       const existingUsers = await tx.user.count();
       if (existingUsers !== 0) {
@@ -122,6 +122,7 @@ export async function POST(request: NextRequest) {
         { status: 503 },
       );
     }
-    return NextResponse.json({ success: false, error: message }, { status: 500 });
+    console.error('[first-admin/create]', error instanceof Error ? error.name : 'Unknown');
+    return NextResponse.json({ success: false, error: 'Unable to create first administrator' }, { status: 500 });
   }
 }

@@ -502,3 +502,4 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [x] 49 focused contract regressions passed. Added actual reference refresh and fresh-install PostgreSQL gates in isolated CI.
 - [x] Cancelled main CI 47670185749 to prevent older refresh code deploying; current production remains healthy at 6bcedad4.
 - [ ] Verify exact-head CI and corrected deployment, reconcile historical license state against approved contract, and certify actual customer pilot. No direct production license edits performed.
+- [x] Add exact fresh-company commissioning acceptance on a separate migrated CI database: first-admin creates once, company profile setup, unauthorized company grant refused, vendor grant stays inactive, company licensing and activation separate, standalone Repairs routes available while other module APIs return 403. Execution pending.

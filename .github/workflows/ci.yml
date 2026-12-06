@@ -1,11 +1,8 @@
-# =============================================================================
-# iAssetsPro EAM — Main CI Pipeline
-# =============================================================================
-# Triggers on pushes to main/develop, pull requests, and manual dispatch.
+# ======================================================================# iAssetsPro EAM — Main CI Pipeline
+# ======================================================================# Triggers on pushes to main/develop, pull requests, and manual dispatch.
 # Jobs: lint/typecheck/unit → app build + container build → Repairs UAT + platform E2E
 # Full-repository TypeScript debt is ratcheted inside the typecheck job.
-# =============================================================================
-
+# ======================================================================
 name: CI
 
 on:
@@ -526,6 +523,15 @@ jobs:
           bun run prisma/seed-constants.ts
           bunx tsx scripts/verify-fresh-installation-fixture.ts
 
+      - name: Verify actual first-admin and initial Repairs licensing lifecycle
+        env:
+          DATABASE_URL: postgresql://repairs_uat:repairs_uat_pass@127.0.0.1:5432/repairs_fresh_install_uat?schema=public
+          REDIS_URL: redis://127.0.0.1:6379/3
+          REPAIRS_FRESH_INSTALL_FIXTURE: '1'
+          IASSETSPRO_DEPLOYMENT_PROFILE: full
+          PLAYWRIGHT_HTML_REPORT: fresh-installation-playwright-report
+        run: bunx playwright test --project=repairs-uat --workers=1 --retries=0 --timeout=120000 --output=fresh-installation-test-results e2e/repairs/scenario-cf-fresh-company-commissioning.spec.ts
+
       - name: Upload standalone Repairs acceptance results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -534,6 +540,8 @@ jobs:
           path: |
             standalone-repairs-playwright-report/
             standalone-repairs-test-results/
+            fresh-installation-playwright-report/
+            fresh-installation-test-results/
           retention-days: 14
 
       - name: Run Repairs/RWOP Playwright UAT

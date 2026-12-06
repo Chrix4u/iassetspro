@@ -55,12 +55,12 @@ import {
   type DragStartEvent,
   type DragEndEvent,
   type DragOverEvent,
+  type UniqueIdentifier,
 } from '@dnd-kit/core';
 import {
   SortableContext,
   useSortable,
   verticalListSortingStrategy,
-  type UniqueIdentifier,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 
@@ -246,7 +246,7 @@ export default function PlannerWorkbench() {
     try {
       const [detailRes, milestoneRes] = await Promise.all([
         api.get(`/api/sto/events/${event.id}`),
-        api.get(`/api/sto/events/${event.id}/milestones`).catch(() => ({ success: false })),
+        api.get(`/api/sto/events/${event.id}/milestones`).catch(() => ({ success: false, data: undefined })),
       ]);
       if (detailRes.success && detailRes.data) setStoDetailData(detailRes.data);
       if (milestoneRes.success && milestoneRes.data) {

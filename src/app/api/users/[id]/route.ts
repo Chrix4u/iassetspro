@@ -44,7 +44,7 @@ export async function GET(
       return NextResponse.json({ success: false, error: 'User not found' }, { status: 404 });
     }
 
-    const { passwordHash: _, ...safeUser } = user;
+    const { passwordHash: _, resetToken: _reset, resetTokenExpires: _expiry, ...safeUser } = user;
 
     return NextResponse.json({
       success: true,
@@ -84,6 +84,8 @@ export async function PUT(
     if (!existing) {
       return NextResponse.json({ success: false, error: 'User not found' }, { status: 404 });
     }
+
+    if (existing.isVendorAdmin) return NextResponse.json({ success: false, error: "Vendor audit identity is managed by the vendor" }, { status: 403 });
 
     // If email is being changed, check for duplicates
     if (email && email !== existing.email) {
@@ -172,7 +174,7 @@ export async function PUT(
       },
     });
 
-    const { passwordHash: _, ...safeUser } = finalUser;
+    const { passwordHash: _, resetToken: _reset, resetTokenExpires: _expiry, ...safeUser } = finalUser;
 
     return NextResponse.json({
       success: true,
@@ -205,6 +207,8 @@ export async function DELETE(
     if (!user) {
       return NextResponse.json({ success: false, error: 'User not found' }, { status: 404 });
     }
+
+    if (user.isVendorAdmin) return NextResponse.json({ success: false, error: "Vendor audit identity is managed by the vendor" }, { status: 403 });
 
     if (user.status === 'inactive') {
       return NextResponse.json({ success: false, error: 'User is already inactive' }, { status: 400 });

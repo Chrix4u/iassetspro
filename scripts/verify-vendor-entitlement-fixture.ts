@@ -5,6 +5,7 @@ import { createAdapter } from '../src/lib/create-postgres-adapter';
 import { parseVendorManifest } from '../src/lib/vendor-entitlement-plan';
 import { executeVendorOperation } from '../src/lib/vendor-entitlement-service';
 import { inspectVendorCustomer } from '../src/lib/vendor-customer-inspection';
+import { parseVendorIdentityManifest, provisionVendorAuditIdentity } from '../src/lib/vendor-audit-identity';
 import type { VendorCustomer } from '../src/lib/vendor-customer-registry';
 
 const url=process.env.DATABASE_URL;
@@ -16,7 +17,19 @@ async function main(){
  const profiles=await db.companyProfile.findMany({take:2});
  assert.ok(profiles.length<=1);
  const profile=profiles[0]??await db.companyProfile.create({data:{companyName:'Vendor entitlement isolated fixture'}});
- const actor=await db.user.create({data:{username:'vendor-entitlement-ci',email:'vendor-entitlement-ci@example.invalid',fullName:'Vendor CI',passwordHash:'unusable-fixture',isVendorAdmin:true,status:'active'}});
+ // Commission the disposable fixture before provisioning a non-login vendor audit identity.
+ await db.companyProfile.update({where:{id:profile.id},data:{isSetupComplete:true}});
+ const adminRole=await db.role.findUniqueOrThrow({where:{slug:'admin'}});
+ if(!await db.user.count({where:{status:'active',isVendorAdmin:false,userRoles:{some:{roleId:adminRole.id}}}})) await db.user.create({data:{username:'fixture-customer-admin',email:'fixture-customer-admin@example.invalid',fullName:'Fixture admin',passwordHash:'unusable-fixture',status:'active',userRoles:{create:{roleId:adminRole.id}}}});
+ const identity=parseVendorIdentityManifest({database:'repairs_standalone_uat',companyId:profile.id,operatorId:'ci-operator',reference:'ci-approved-identity'});
+ const reviewed=await provisionVendorAuditIdentity(db,identity,'--preview');
+ await assert.rejects(provisionVendorAuditIdentity(db,identity,'--apply','0'.repeat(64)),/digest/);
+ const provisioned=await provisionVendorAuditIdentity(db,identity,'--apply',reviewed.digest);
+ assert.ok(provisioned.actorId);
+ const actor=await db.user.findUniqueOrThrow({where:{id:provisioned.actorId},include:{userRoles:true}});
+ assert.equal(actor.isVendorAdmin,true);assert.equal(actor.userRoles.length,0);
+ await assert.rejects(provisionVendorAuditIdentity(db,identity,'--preview'),/already exists/);
+ assert.equal(await db.auditLog.count({where:{userId:actor.id,entityType:'vendor_audit_identity'}}),1);
  const now=Date.now();
  const dates={validFrom:new Date(now-60000).toISOString(),validUntil:new Date(now+86400000).toISOString()};
  const make=(change:unknown,overrides:Record<string,unknown>={})=>parseVendorManifest({database:'repairs_standalone_uat',companyId:profile.id,actorId:actor.id,reference:'ci-vendor-contract',changes:[change],...overrides});

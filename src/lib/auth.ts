@@ -49,6 +49,7 @@ async function resolveEffectiveAuthorization(userId: string): Promise<EffectiveA
     where: { id: userId },
     select: {
       status: true,
+      isVendorAdmin: true,
       userRoles: {
         select: {
           role: {
@@ -71,7 +72,7 @@ async function resolveEffectiveAuthorization(userId: string): Promise<EffectiveA
     },
   });
 
-  if (!user || user.status !== 'active') return null;
+  if (!user || user.status !== 'active' || user.isVendorAdmin) return null;
 
   const roleSlugs = new Set<string>();
   const permissionSlugs = new Set<string>();
@@ -131,7 +132,7 @@ export async function createSession(userId: string): Promise<{ token: string; se
     },
   });
 
-  if (!user) throw new Error('User not found');
+  if (!user || user.status !== 'active' || user.isVendorAdmin) throw new Error('Interactive account unavailable');
 
   // Collect role-based permissions
   const roleSlugsSet = new Set<string>();

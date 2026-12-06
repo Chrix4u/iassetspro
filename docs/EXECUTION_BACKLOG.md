@@ -497,9 +497,29 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [x] Implement private root-owned customer registry and read-only company/module inspection foundation with explicit installation profile, strict target matching and conservative review flags. Eight focused tests passed.
 - [ ] Execute registry inspection against isolated PostgreSQL in required CI; integrate independent vendor web authentication, registry persistence, approval workflows and company provisioning. No live company registration or license writes performed.
 
+### Private vendor operator console — 2026-12-06
+- [x] PR #829 deployed as 6bcedad4; main CI 11/11 and deployment 47669371243 succeeded. PR #830 and #831 independently passed 11/11 and merged as 19415e19 and c8e9b497; combined main CI pending.
+- [x] Implement separate read-only vendor browser console with loopback-only server, non-root account, authentication, strict host checks, per-company module view, escaped content and no mutation routes. Fourteen focused HTTP/registry/inspection tests passed.
+- [ ] Provision dedicated operator service, private registry and read-only roles; execute witnessed browser canary. Individual vendor identities, approvals, enrollment and license mutation UI are not complete.
+
 ### Upgrade-safe module licensing — 2026-12-06
 - [x] Found deployment reference refresh overwrote vendor authorization and company activation. Corrected metadata refresh to preserve existing entitlement fields; new optional catalog entries start unlicensed. Clean bootstrap checks emptiness before writes.
 - [x] 49 focused contract regressions passed. Added actual reference refresh and fresh-install PostgreSQL gates in isolated CI.
 - [x] Cancelled main CI 47670185749 to prevent older refresh code deploying; current production remains healthy at 6bcedad4.
 - [ ] Verify exact-head CI and corrected deployment, reconcile historical license state against approved contract, and certify actual customer pilot. No direct production license edits performed.
+
+### Vendor audit identity commissioning — 2026-12-06
+- [x] Upgrade-safe entitlement PR #833 passed 11/11 including actual PostgreSQL reference-refresh and fresh-install checks, merged as 8ee5de8d. Main CI pending.
+- [x] Reconciled private console candidate #832 with upgrade-safe main and preserved both backlog sections; new exact-head CI pending.
+- [x] Implement non-interactive vendor audit identity provisioning with target/company validation, first-admin prerequisite, reviewed digest, no account conversion, and transactional attribution. Block login, session creation, customer reset/deactivation/update and directory access. 14 focused tests passed. Extend isolated PostgreSQL acceptance to provision the identity using the actual service rather than a direct synthetic vendor insert.
+- [ ] Exact-head full CI, deploy and separate vendor identity/console commissioning. No production identity or entitlement writes performed.
+
 - [x] Add exact fresh-company commissioning acceptance on a separate migrated CI database: first-admin creates once, company profile setup, unauthorized company grant refused, vendor grant stays inactive, company licensing and activation separate, standalone Repairs routes available while other module APIs return 403. Execution pending.
+
+### Scoped vendor console access — 2026-12-06
+- [x] Replace shared console credential with individual operator credential digests and explicit per-customer scope. Fail closed on unknown credentials, denied direct access, duplicate credentials and invalid operator configuration. Audit authenticated list/inspection activity with no secret values.
+- [ ] Exact-head CI and private deployment; durable audit-log retention, approval workflow and actual customer commissioning remain outstanding.
+
+### Combined vendor release evidence — 2026-12-06
+- [x] Production upgrade 47674207167 succeeded at 8ee5de8d. Read-only fingerprint of all 36 entitlement records is identical before/after deployment.
+- [x] #834, #835 and #832 each passed all 11 checks; #834 merged as fa2ca581. Integrate identity and scoped console into a single combined candidate; preserve all documentation and require new full CI.

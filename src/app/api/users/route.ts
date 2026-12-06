@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Admin access required' }, { status: 403 });
     }
 
-    const where: Record<string, unknown> = {};
+    const where: Record<string, unknown> = { isVendorAdmin: false };
     if (department) where.department = department;
     if (primaryTrade) where.primaryTrade = primaryTrade;
 
@@ -122,20 +122,14 @@ export async function GET(request: NextRequest) {
               plant: { select: { id: true, name: true, code: true } },
             },
           },
-          ...(includeSkills
-            ? {
-                userSkills: {
-                  select: {
-                    trade: {
-                      select: { id: true, name: true, code: true, category: true, color: true },
-                    },
-                    proficiencyLevel: true,
-                    yearsExperience: true,
-                    certified: true,
-                  },
-                },
-              }
-            : {}),
+          userSkills: {
+            select: {
+              trade: { select: { id: true, name: true, code: true, category: true, color: true } },
+              proficiencyLevel: true,
+              yearsExperience: true,
+              certified: true,
+            },
+          },
         },
         orderBy: { fullName: 'asc' },
         take: 100,
@@ -154,14 +148,12 @@ export async function GET(request: NextRequest) {
         ...(includeSkills
           ? {
               skills:
-                'userSkills' in user && Array.isArray(user.userSkills)
-                  ? user.userSkills.map((us) => ({
+                user.userSkills.map((us) => ({
                       ...us.trade,
                       proficiencyLevel: us.proficiencyLevel,
                       yearsExperience: us.yearsExperience,
                       certified: us.certified,
-                    }))
-                  : [],
+                    })),
             }
           : {}),
       }));

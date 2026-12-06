@@ -31,4 +31,13 @@ describe('PostgreSQL reference-data refresh after commissioning', () => {
     expect(referenceSeed).toContain("runSeed('scripts/seed-transitions.ts')");
     expect(referenceSeed).toContain('db.systemModule.upsert');
   });
+  it('refreshes catalog metadata without rewriting vendor or company licenses', () => {
+    const update = referenceSeed.split('await db.systemModule.upsert')[1].split('create: {')[0];
+    expect(update).not.toMatch(/isSystemLicensed|validFrom|validUntil|licenseKey/);
+    expect(referenceSeed).toContain('isSystemLicensed: mod.isCore');
+    expect(referenceSeed).not.toMatch(/db\.companyModule\.(update|delete)/);
+    expect(referenceSeed).toContain('if (mod.isCore)');
+    expect(cleanSeed.indexOf('Constants-only seed invariant failed')).toBeLessThan(cleanSeed.indexOf("runSeed('prisma/seed-reference-data.ts')"));
+  });
+
 });

@@ -27,9 +27,6 @@ function runSeed(script: string) {
 async function main() {
   console.log('🌱 iAssetsPro clean PostgreSQL bootstrap');
 
-  // Keep reference/RBAC maintenance in one non-destructive authoritative path.
-  runSeed('prisma/seed-reference-data.ts');
-
   const operationalCounts = {
     plants: await db.plant.count(),
     departments: await db.department.count(),
@@ -48,6 +45,8 @@ async function main() {
     }
   }
 
+  // Check before any reference writes, not afterwards.
+  runSeed('prisma/seed-reference-data.ts');
   console.log('✅ Operational staging tables are empty and ready for manual commissioning');
 }
 

@@ -514,6 +514,18 @@ jobs:
           IASSETSPRO_DEPLOYMENT_PROFILE: full
         run: bunx tsx scripts/verify-vendor-entitlement-fixture.ts
 
+      - name: Provision separate fresh installation acceptance database
+        run: docker exec "${{ job.services.postgres.id }}" createdb -U repairs_uat repairs_fresh_install_uat
+
+      - name: Verify fresh installation defaults to core only
+        env:
+          DATABASE_URL: postgresql://repairs_uat:repairs_uat_pass@127.0.0.1:5432/repairs_fresh_install_uat?schema=public
+          IASSETSPRO_DEPLOYMENT_PROFILE: full
+        run: |
+          bunx prisma migrate deploy
+          bun run prisma/seed-constants.ts
+          bunx tsx scripts/verify-fresh-installation-fixture.ts
+
       - name: Upload standalone Repairs acceptance results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

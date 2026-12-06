@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionAsync, isAdmin } from '@/lib/auth';
 import { db } from '@/lib/db';
+import { getUnavailableOperationalModules } from '@/lib/module-access.server';
+import { getPlantScope } from '@/lib/plant-scope';
+import { isRepairsPilot, REPAIRS_PILOT_WORK_ORDER_TYPES } from '@/lib/installation-profile';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,15 +13,15 @@ const RATE_LIMIT_MS = 5 * 60 * 1000; // 5 minutes
 
 // Supported export modules and their Prisma model names
 const SUPPORTED_MODULES: Record<string, string> = {
-  'assets': 'assets',
-  'work-orders': 'workOrders',
-  'maintenance-requests': 'maintenanceRequests',
-  'inventory': 'inventoryItems',
-  'users': 'users',
-  'safety-incidents': 'safetyIncidents',
-  'quality-inspections': 'qualityInspections',
-  'production-orders': 'productionOrders',
-  'pm-schedules': 'pmSchedules',
+  'assets': 'asset',
+  'work-orders': 'workOrder',
+  'maintenance-requests': 'maintenanceRequest',
+  'inventory': 'inventoryItem',
+  'users': 'user',
+  'safety-incidents': 'safetyIncident',
+  'quality-inspections': 'qualityInspection',
+  'production-orders': 'productionOrder',
+  'pm-schedules': 'pmSchedule',
 };
 
 // Module display labels for CSV section headers
@@ -66,7 +69,7 @@ const MODULE_FIELDS: Record<string, string[]> = {
   ],
   'users': [
     'id', 'username', 'email', 'fullName', 'staffId', 'phone', 'department',
-    'status', 'isVendorAdmin', 'createdAt', 'updatedAt',
+    'status', 'createdAt', 'updatedAt',
   ],
   'safety-incidents': [
     'id', 'incidentNumber', 'title', 'description', 'type', 'severity', 'status',
@@ -95,7 +98,9 @@ const MODULE_FIELDS: Record<string, string[]> = {
 
 // CSV escape helper
 function csvEscape(val: unknown): string {
-  const str = val === null || val === undefined ? '' : String(val);
+  // Spreadsheet formula prefixes must be treated as literal text.
+  const raw = val === null || val === undefined ? '' : String(val);
+  const str = typeof val === 'string' && /^[\s\uFEFF]*[=+@-]/.test(raw) ? "'" + raw : raw;
   if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
     return `"${str.replace(/"/g, '""')}"`;
   }
@@ -141,6 +146,11 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Admin access required' }, { status: 403 });
     }
 
+    const scope = await getPlantScope(req, session);
+    if (scope.denyAccess || !scope.isSystemWide || scope.isScoped) {
+      return NextResponse.json({ error: 'Installation-wide administrator scope required' }, { status: 403 });
+    }
+
     // Rate limiting check
     const now = Date.now();
     const lastExport = rateLimitMap.get(session.userId);
@@ -170,6 +180,15 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'No valid modules specified for export' }, { status: 400 });
     }
 
+    const owners: Record<string, string> = { assets: 'assets', 'work-orders': 'work_orders', 'maintenance-requests': 'maintenance_requests', inventory: 'inventory', 'safety-incidents': 'safety', 'quality-inspections': 'quality', 'production-orders': 'production', 'pm-schedules': 'pm_schedules' };
+    const unavailable = await getUnavailableOperationalModules(modulesToExport.map(key => owners[key]).filter(Boolean));
+    const disabled = modulesToExport.filter(key => unavailable.includes(owners[key]));
+    if (modulesParam && disabled.length) return NextResponse.json({ error: 'Requested module unavailable', unavailableModules: unavailable }, { status: 403 });
+    modulesToExport = modulesToExport.filter(key => !disabled.includes(key));
+    const inactiveOrderModules = modulesToExport.includes('work-orders') ? await getUnavailableOperationalModules(['pm_schedules', 'predictive']) : [];
+    const excludedTypes = [...(inactiveOrderModules.includes('pm_schedules') ? ['preventive'] : []), ...(inactiveOrderModules.includes('predictive') ? ['predictive'] : [])];
+    const workOrderWhere = { ...(inactiveOrderModules.includes('pm_schedules') ? { pmScheduleId: null } : {}), ...(isRepairsPilot() ? { type: { in: [...REPAIRS_PILOT_WORK_ORDER_TYPES] } } : excludedTypes.length ? { type: { notIn: excludedTypes } } : {}) };
+
     // Fetch data for each module in parallel
     const moduleData: Record<string, unknown[]> = {};
     const moduleCounts: Record<string, number> = {};
@@ -188,6 +207,7 @@ export async function GET(req: NextRequest) {
         // @ts-ignore - dynamic model access via string key
         const records = await db[modelName].findMany({
           select: selectObj,
+          ...(moduleKey === 'work-orders' ? { where: workOrderWhere } : {}),
           orderBy: { createdAt: 'desc' },
         });
 
@@ -195,8 +215,7 @@ export async function GET(req: NextRequest) {
         moduleCounts[moduleKey] = records.length;
       } catch (err) {
         console.error(`Export error for module ${moduleKey}:`, err);
-        moduleData[moduleKey] = [];
-        moduleCounts[moduleKey] = 0;
+        throw new Error('Export failed for requested module: ' + moduleKey);
       }
     }));
 
@@ -234,6 +253,7 @@ export async function GET(req: NextRequest) {
         status: 200,
         headers: {
           'Content-Type': 'text/csv; charset=utf-8',
+          'Cache-Control': 'private, no-store',
           'Content-Disposition': `attachment; filename="${filename}"`,
           'X-Total-Records': String(totalRecords),
           'X-Modules-Exported': String(modulesToExport.length),
@@ -259,6 +279,7 @@ export async function GET(req: NextRequest) {
       status: 200,
       headers: {
         'Content-Type': 'application/json',
+        'Cache-Control': 'private, no-store',
         'Content-Disposition': `attachment; filename="${filename}"`,
       },
     });

@@ -1,0 +1,26 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { NextRequest } from 'next/server';
+const f=vi.hoisted(()=>({session:vi.fn(),scope:vi.fn(),unavailable:vi.fn(),findAsset:vi.fn(),findWO:vi.fn(),findUser:vi.fn(),findPM:vi.fn(),createUser:vi.fn(),findExisting:vi.fn(),createPlant:vi.fn(),hash:vi.fn()}));
+vi.mock('@/lib/auth',()=>({getSessionAsync:f.session,isAdmin:(s:{roles:string[]})=>s.roles.includes('admin')}));
+vi.mock('@/lib/plant-scope',()=>({getPlantScope:f.scope}));
+vi.mock('@/lib/module-access.server',()=>({getUnavailableOperationalModules:f.unavailable}));
+vi.mock('@/lib/db',()=>({db:{asset:{findMany:f.findAsset},workOrder:{findMany:f.findWO},pmSchedule:{findMany:f.findPM},user:{findMany:f.findUser,findFirst:f.findExisting,create:f.createUser},plant:{create:f.createPlant}}}));
+vi.mock('bcryptjs',()=>({default:{hash:f.hash}}));
+import { GET } from '../data-export/route';
+import { POST } from '../import-data/route';
+const allScope={isSystemWide:true,isScoped:false,denyAccess:false};
+const user={username:'fixture-user',email:'fixture@example.test',fullName:'Fixture User',password:'fixture-password'};
+const exportRequest=(query='')=>new NextRequest('http://localhost/api/admin/data-export'+query,{headers:{authorization:'Bearer fixture'}});
+const importRequest=(data:unknown)=>({headers:new Headers({authorization:'Bearer fixture'}),formData:async()=>({get:()=>({name:'fixture.json',text:async()=>JSON.stringify(data)})})}) as unknown as NextRequest;
+let sequence=0;
+describe('administrative bulk-data module and vendor boundaries',()=>{
+ beforeEach(()=>{vi.clearAllMocks();f.session.mockResolvedValue({userId:'admin-'+sequence++,roles:['admin']});f.scope.mockResolvedValue(allScope);f.unavailable.mockImplementation(async(codes:string[])=>codes.filter(c=>c!=='work_orders'));f.findWO.mockResolvedValue([{id:'wo-1',type:'corrective'}]);f.findUser.mockResolvedValue([{id:'user-1',fullName:'Fixture'}]);f.findExisting.mockResolvedValue(null);f.hash.mockResolvedValue('fixture-hash');});
+ it('denies explicitly disabled export before any operational query',async()=>{const res=await GET(exportRequest('?modules=assets,work-orders'));expect(res.status).toBe(403);expect(f.findAsset).not.toHaveBeenCalled();expect(f.findWO).not.toHaveBeenCalled();});
+ it('default export omits disabled domains and filters PM/predictive orders',async()=>{const res=await GET(exportRequest());expect(res.status).toBe(200);expect((await res.json()).modules).toEqual(['work-orders','users']);expect(f.findWO).toHaveBeenCalledWith(expect.objectContaining({where:{pmScheduleId:null,type:{notIn:['preventive','predictive']}}}));expect(f.findAsset).not.toHaveBeenCalled();expect(f.findPM).not.toHaveBeenCalled();expect(f.findUser.mock.calls[0][0].select.isVendorAdmin).toBeUndefined();});
+ it('denies scoped admin bulk transfers',async()=>{f.scope.mockResolvedValue({isSystemWide:false,isScoped:true});expect((await GET(exportRequest())).status).toBe(403);expect((await POST(importRequest({users:[user]}))).status).toBe(403);expect(f.createUser).not.toHaveBeenCalled();});
+ it('rejects a disabled import before any partial writes',async()=>{expect((await POST(importRequest({assets:[{name:'fixture'}],users:[user]}))).status).toBe(403);expect(f.createUser).not.toHaveBeenCalled();expect(f.createPlant).not.toHaveBeenCalled();});
+ it('rejects attempted vendor privilege import before writes',async()=>{expect((await POST(importRequest({users:[user,{...user,isVendorAdmin:true}]}))).status).toBe(403);expect(f.createUser).not.toHaveBeenCalled();expect(f.hash).not.toHaveBeenCalled();});
+ it('imports ordinary users without vendor privileges',async()=>{const res=await POST(importRequest({users:[{...user,isVendorAdmin:false}]}));expect(res.status).toBe(200);expect(f.createUser).toHaveBeenCalledWith({data:expect.objectContaining({isVendorAdmin:false})});});
+ it('does not report a failed query as an empty successful export',async()=>{f.findWO.mockRejectedValueOnce(new Error('fixture query error'));expect((await GET(exportRequest('?modules=work-orders'))).status).toBe(500);});
+ it('neutralizes spreadsheet formulas in exported text',async()=>{f.findUser.mockResolvedValue([{id:'user-1',fullName:'=1+1'}]);const res=await GET(exportRequest('?modules=users&format=csv'));expect(res.status).toBe(200);expect(await res.text()).toContain("'=1+1");});
+});

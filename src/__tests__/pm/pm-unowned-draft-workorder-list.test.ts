@@ -4,7 +4,7 @@ import { NextRequest } from 'next/server';
 const mocks = vi.hoisted(() => ({
   session: vi.fn(), permission: vi.fn(), admin: vi.fn(),
   plantScope: vi.fn(), applyScope: vi.fn(),
-  list: vi.fn(), count: vi.fn(), locations: vi.fn(),
+  list: vi.fn(), count: vi.fn(), locations: vi.fn(), unavailable: vi.fn(),
 }));
 vi.mock('@/lib/auth', () => ({
   getSession: mocks.session,
@@ -30,6 +30,7 @@ vi.mock('@/lib/db', () => ({
   },
 }));
 
+vi.mock('@/lib/module-access.server',()=>({getUnavailableOperationalModules:mocks.unavailable}));
 import { GET } from '@/app/api/work-orders/route';
 
 async function get(query = '') {
@@ -50,6 +51,7 @@ describe('Unassigned draft PM work order listing: authorization, exact scope, no
     mocks.applyScope.mockImplementation((where: Record<string, unknown>) => {
       where.plantId = 'plant-1';
     });
+    mocks.unavailable.mockResolvedValue([]);
     mocks.list.mockResolvedValue([]);
     mocks.count.mockResolvedValue(10);
     mocks.locations.mockResolvedValue(new Map());
@@ -71,6 +73,12 @@ describe('Unassigned draft PM work order listing: authorization, exact scope, no
     expect((await get('?pmPlannerState=all')).status).toBe(400);
     expect((await get('?pmPlannerState=unassigned&status=closed')).status).toBe(400);
     expect((await get('?pmPlannerState=unassigned&overdue=true')).status).toBe(400);
+    expect(mocks.list).not.toHaveBeenCalled();
+  });
+
+  it('denies disabled PM before querying work orders',async()=>{
+    mocks.unavailable.mockResolvedValue(['pm_schedules']);
+    expect((await get('?pmPlannerState=unassigned')).status).toBe(403);
     expect(mocks.list).not.toHaveBeenCalled();
   });
 

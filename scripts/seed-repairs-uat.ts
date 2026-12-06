@@ -119,6 +119,9 @@ const UAT_USERS: UatUserDef[] = [
 ];
 
 async function main() {
+  const standalone = process.env.REPAIRS_STANDALONE_FIXTURE === '1';
+  if (standalone && (process.env.CI !== 'true' || !process.env.DATABASE_URL?.includes('/repairs_standalone_uat?schema=public'))) throw new Error('Standalone fixture requires a dedicated CI database');
+  const standaloneModules = new Set(['core','modules','repairs','work_orders','maintenance_requests']);
   console.log('🌱 Starting Repairs UAT seed script...');
   const passwordHash = await hash(PASSWORD, 12);
 
@@ -216,6 +219,7 @@ async function main() {
   ] as const;
 
   for (const moduleDef of uatModules) {
+    const enabled = !standalone || standaloneModules.has(moduleDef.code);
     const systemModule = await db.systemModule.upsert({
       where: { code: moduleDef.code },
       update: {
@@ -254,9 +258,9 @@ async function main() {
         data: {
           companyId: '__default__',
           isActive: true,
-          isEnabled: true,
+          isEnabled: enabled,
           licensedAt: new Date('2024-01-01T00:00:00.000Z'),
-          activatedAt: new Date('2024-01-01T00:00:00.000Z'),
+          activatedAt: enabled ? new Date('2024-01-01T00:00:00.000Z') : null,
         },
       });
     } else {
@@ -265,9 +269,9 @@ async function main() {
           systemModuleId: systemModule.id,
           companyId: '__default__',
           isActive: true,
-          isEnabled: true,
+          isEnabled: enabled,
           licensedAt: new Date('2024-01-01T00:00:00.000Z'),
-          activatedAt: new Date('2024-01-01T00:00:00.000Z'),
+          activatedAt: enabled ? new Date('2024-01-01T00:00:00.000Z') : null,
         },
       });
     }

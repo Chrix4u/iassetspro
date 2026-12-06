@@ -33,3 +33,5 @@ Use `{ "code": "pm_schedules", "action": "revoke" }` for an approved revocation.
 ## Acceptance limitations
 
 The pure plan and mocked transaction tests cover target/actor checks, renewal, revocation, expiry, digest verification and no implicit activation. The required Repairs UAT pipeline now includes an isolated PostgreSQL transaction rehearsal after the standalone browser case, covering preview, wrong target and actor rejection, stale digest denial, renewal, revocation, regrant and audit evidence. Its exact-revision result must pass before acceptance. A central vendor customer registry, authenticated vendor web console, authorization/approval integration and per-company deployment canaries remain outstanding. This operator foundation is not a production-certified centralized licensing portal and must not be represented as one.
+
+For private operator inventory and explicit installation inspection, see [Vendor customer registry](VENDOR_CUSTOMER_REGISTRY.md). The read-only registry foundation is distinct from a deployed centralized web portal.

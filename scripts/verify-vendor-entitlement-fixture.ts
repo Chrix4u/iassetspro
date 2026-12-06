@@ -3,6 +3,8 @@ import { PrismaClient } from '@prisma/client';
 import { createAdapter } from '../src/lib/create-postgres-adapter';
 import { parseVendorManifest } from '../src/lib/vendor-entitlement-plan';
 import { executeVendorOperation } from '../src/lib/vendor-entitlement-service';
+import { inspectVendorCustomer } from '../src/lib/vendor-customer-inspection';
+import type { VendorCustomer } from '../src/lib/vendor-customer-registry';
 
 const url=process.env.DATABASE_URL;
 if(process.env.CI!=='true'||process.env.REPAIRS_STANDALONE_FIXTURE!=='1'||!url) throw new Error('CI standalone fixture required');
@@ -43,6 +45,15 @@ async function main(){
  state=await db.systemModule.findUniqueOrThrow({where:{code:'assets'},include:{companyModules:true}});
  assert.equal(state.isSystemLicensed,true);assert.ok(state.companyModules.every(c=>!c.isEnabled&&!c.isActive));
  assert.equal(await db.auditLog.count({where:{userId:actor.id,entityType:'vendor_entitlement'}}),3);
+ const customer:VendorCustomer={id:'fixture',companyId:profile.id,database:'repairs_standalone_uat',hostname:'fixture.example.test',environment:'staging',profile:'full'};
+ const snapshot=await inspectVendorCustomer(db,customer);
+ assert.equal(snapshot.companyName,profile.companyName);
+ const assets=snapshot.modules.find(m=>m.code==='assets');
+ assert.ok(assets?.vendorAuthorized);assert.equal(assets.licensed,false);assert.equal(assets.operational,false);
+ assert.ok(snapshot.modules.find(m=>m.code==='repairs')?.operational);
+ await assert.rejects(inspectVendorCustomer(db,{...customer,companyId:'wrong-company'}),/Company identity/);
+ await assert.rejects(inspectVendorCustomer(db,{...customer,database:'wrong-db'}),/Database identity/);
+ console.log('Customer registry read-only inspection and target rejection verified.');
  console.log('Vendor entitlement fixture: preview, target/actor rejection, stale digest denial, renewal preserving activation, revoke, regrant without activation and three audit records verified.');
 }
 main().catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>db.$disconnect());

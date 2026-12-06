@@ -491,3 +491,8 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [ ] Disposable PostgreSQL vendor grant/revoke/renew rehearsal, vendor identity provisioning, centralized company registry and authenticated vendor portal, production pilot canary and physical PM acceptance. No live entitlement mutation performed.
 
 - [x] Add the required vendor transaction rehearsal to the isolated standalone PostgreSQL CI job. Verifies renewal preserves activation, revocation clears it, regrant remains inactive, preview does not write, wrong identity/stale digest refuse, and audit entries are persisted. Exact-head CI result pending.
+
+### Vendor customer inventory — 2026-12-06
+- [x] PR #829 exact head passed all 11 checks, including isolated PostgreSQL licensing acceptance; merged as 6bcedad4.
+- [x] Implement private root-owned customer registry and read-only company/module inspection foundation with explicit installation profile, strict target matching and conservative review flags. Eight focused tests passed.
+- [ ] Execute registry inspection against isolated PostgreSQL in required CI; integrate independent vendor web authentication, registry persistence, approval workflows and company provisioning. No live company registration or license writes performed.

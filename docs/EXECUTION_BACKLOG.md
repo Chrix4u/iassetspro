@@ -507,3 +507,7 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [x] 49 focused contract regressions passed. Added actual reference refresh and fresh-install PostgreSQL gates in isolated CI.
 - [x] Cancelled main CI 47670185749 to prevent older refresh code deploying; current production remains healthy at 6bcedad4.
 - [ ] Verify exact-head CI and corrected deployment, reconcile historical license state against approved contract, and certify actual customer pilot. No direct production license edits performed.
+
+### Scoped vendor console access — 2026-12-06
+- [x] Replace shared console credential with individual operator credential digests and explicit per-customer scope. Fail closed on unknown credentials, denied direct access, duplicate credentials and invalid operator configuration. Audit authenticated list/inspection activity with no secret values.
+- [ ] Exact-head CI and private deployment; durable audit-log retention, approval workflow and actual customer commissioning remain outstanding.

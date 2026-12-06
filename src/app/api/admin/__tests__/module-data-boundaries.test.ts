@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-const f=vi.hoisted(()=>({session:vi.fn(),scope:vi.fn(),unavailable:vi.fn(),findAsset:vi.fn(),findWO:vi.fn(),findUser:vi.fn(),findPM:vi.fn(),createUser:vi.fn(),findExisting:vi.fn(),createPlant:vi.fn(),hash:vi.fn()}));
+const f=vi.hoisted(()=>({session:vi.fn(),scope:vi.fn(),unavailable:vi.fn(),findAsset:vi.fn(),findAssetTag:vi.fn(),createAsset:vi.fn(),findWO:vi.fn(),findUser:vi.fn(),findPM:vi.fn(),createUser:vi.fn(),findExisting:vi.fn(),createPlant:vi.fn(),hash:vi.fn()}));
 vi.mock('@/lib/auth',()=>({getSessionAsync:f.session,isAdmin:(s:{roles:string[]})=>s.roles.includes('admin')}));
 vi.mock('@/lib/plant-scope',()=>({getPlantScope:f.scope}));
 vi.mock('@/lib/module-access.server',()=>({getUnavailableOperationalModules:f.unavailable}));
-vi.mock('@/lib/db',()=>({db:{asset:{findMany:f.findAsset},workOrder:{findMany:f.findWO},pmSchedule:{findMany:f.findPM},user:{findMany:f.findUser,findFirst:f.findExisting,create:f.createUser},plant:{create:f.createPlant}}}));
+vi.mock('@/lib/db',()=>({db:{asset:{findMany:f.findAsset,findUnique:f.findAssetTag,create:f.createAsset},workOrder:{findMany:f.findWO},pmSchedule:{findMany:f.findPM},user:{findMany:f.findUser,findFirst:f.findExisting,create:f.createUser},plant:{create:f.createPlant}}}));
 vi.mock('bcryptjs',()=>({default:{hash:f.hash}}));
 import { GET } from '../data-export/route';
 import { POST } from '../import-data/route';
@@ -19,6 +19,7 @@ describe('administrative bulk-data module and vendor boundaries',()=>{
  it('default export omits disabled domains and filters PM/predictive orders',async()=>{const res=await GET(exportRequest());expect(res.status).toBe(200);expect((await res.json()).modules).toEqual(['work-orders','users']);expect(f.findWO).toHaveBeenCalledWith(expect.objectContaining({where:{pmScheduleId:null,type:{notIn:['preventive','predictive']}}}));expect(f.findAsset).not.toHaveBeenCalled();expect(f.findPM).not.toHaveBeenCalled();expect(f.findUser.mock.calls[0][0].select.isVendorAdmin).toBeUndefined();});
  it('denies scoped admin bulk transfers',async()=>{f.scope.mockResolvedValue({isSystemWide:false,isScoped:true});expect((await GET(exportRequest())).status).toBe(403);expect((await POST(importRequest({users:[user]}))).status).toBe(403);expect(f.createUser).not.toHaveBeenCalled();});
  it('rejects a disabled import before any partial writes',async()=>{expect((await POST(importRequest({assets:[{name:'fixture'}],users:[user]}))).status).toBe(403);expect(f.createUser).not.toHaveBeenCalled();expect(f.createPlant).not.toHaveBeenCalled();});
+ it('requires explicit engineering category and attributes import to authenticated actor',async()=>{f.unavailable.mockResolvedValue([]);f.findAssetTag.mockResolvedValue(null);const asset={name:'Fixture',assetTag:'F-1',plantId:'plant-1'};const missing=await POST(importRequest({assets:[asset]}));expect((await missing.json()).data.summary.errorCount).toBe(1);expect(f.createAsset).not.toHaveBeenCalled();const result=await POST(importRequest({assets:[{...asset,categoryId:'category-1',createdById:'spoofed'}]}));expect((await result.json()).data.summary.importedCount).toBe(1);expect(f.createAsset).toHaveBeenCalledWith({data:expect.objectContaining({category:{connect:{id:'category-1'}},createdBy:{connect:{id:expect.stringMatching(/^admin-/)}}})});});
  it('rejects attempted vendor privilege import before writes',async()=>{expect((await POST(importRequest({users:[user,{...user,isVendorAdmin:true}]}))).status).toBe(403);expect(f.createUser).not.toHaveBeenCalled();expect(f.hash).not.toHaveBeenCalled();});
  it('imports ordinary users without vendor privileges',async()=>{const res=await POST(importRequest({users:[{...user,isVendorAdmin:false}]}));expect(res.status).toBe(200);expect(f.createUser).toHaveBeenCalledWith({data:expect.objectContaining({isVendorAdmin:false})});});
  it('does not report a failed query as an empty successful export',async()=>{f.findWO.mockRejectedValueOnce(new Error('fixture query error'));expect((await GET(exportRequest('?modules=work-orders'))).status).toBe(500);});

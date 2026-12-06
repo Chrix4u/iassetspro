@@ -40,7 +40,7 @@ const MODULE_LABELS: Record<string, string> = {
 // Fields to select for each module (exclude sensitive fields like passwordHash)
 const MODULE_FIELDS: Record<string, string[]> = {
   'assets': [
-    'id', 'name', 'assetTag', 'description', 'serialNumber', 'manufacturer', 'model',
+    'id', 'name', 'assetTag', 'categoryId', 'description', 'serialNumber', 'manufacturer', 'model',
     'condition', 'status', 'criticality', 'location', 'building', 'floor', 'area',
     'plantId', 'departmentId', 'purchaseDate', 'purchaseCost', 'warrantyExpiry',
     'installedDate', 'expectedLifeYears', 'currentValue', 'depreciationRate',

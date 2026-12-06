@@ -1,3 +1,4 @@
+import { readInspectionCompanies,readInspectionCompletions } from './vendor-inspection-projection';
 import { verifyInspectionRole } from './vendor-inspection-role';
 import type { InspectionEndpoint } from './vendor-inspection-target';
 import type { PrismaClient } from '@prisma/client';
@@ -26,8 +27,8 @@ export async function inspectRequestStatuses(db:PrismaClient,customer:VendorCust
     if(endpoint)await verifyInspectionRole(tx,endpoint);
   const names=await tx.$queryRaw<{name:string}[]>`SELECT current_database() AS name`;
   if(names[0]?.name!==customer.database)throw new Error('Database identity mismatch');
-  const companies=await tx.companyProfile.findMany({select:{id:true},take:2});if(companies.length!==1||companies[0].id!==customer.companyId)throw new Error('Company identity mismatch');
-  const rows=await tx.auditLog.findMany({where:{entityType:'vendor_license_request_completion',entityId:{in:receipts.map(r=>r.id)}},select:{entityId:true,userId:true,newValues:true,createdAt:true},take:201});
+  const companies=endpoint?await readInspectionCompanies(tx):await tx.companyProfile.findMany({select:{id:true},take:2});if(companies.length!==1||companies[0].id!==customer.companyId)throw new Error('Company identity mismatch');
+  const rows=endpoint?await readInspectionCompletions(tx,receipts.map(r=>r.id)):await tx.auditLog.findMany({where:{entityType:'vendor_license_request_completion',entityId:{in:receipts.map(r=>r.id)}},select:{entityId:true,userId:true,newValues:true,createdAt:true},take:201});
   if(rows.length===201)throw new Error('Unexpected completion record volume');
   return new Map(receipts.map(r=>[r.id,classifyRequestCompletion(r,rows)]));
  },{isolationLevel:'RepeatableRead',timeout:15000});

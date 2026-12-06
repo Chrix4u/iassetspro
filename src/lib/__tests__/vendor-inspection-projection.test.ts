@@ -1,0 +1,8 @@
+import {describe,it,expect,vi} from 'vitest';
+import type {Prisma} from '@prisma/client';
+import {groupInspectionModules,readInspectionCompletions,readInspectionCompanies,readInspectionModules,type InspectionModuleRow} from '../vendor-inspection-projection';
+const row:InspectionModuleRow={code:'repairs',isCore:false,isSystemLicensed:true,validFrom:null,validUntil:null,hasCompanyModule:true,companyId:'__default__',isActive:true,isEnabled:true,licensedAt:new Date('2026-12-01')};
+describe('narrow vendor inspection projections',()=>{
+ it('preserves ambiguous company states and empty module relationships',()=>{const rows=groupInspectionModules([row,{...row,companyId:'foreign'},{...row,code:'assets',hasCompanyModule:false,companyId:null,isActive:null,isEnabled:null,licensedAt:null}]);expect(rows[0].companyModules).toHaveLength(2);expect(rows[1].companyModules).toEqual([]);expect(()=>groupInspectionModules([{...row,isEnabled:null}])).toThrow();});
+ it('uses only dedicated projection queries and parameterized receipt identifiers',async()=>{const q=vi.fn().mockResolvedValueOnce([{id:'company',companyName:'Fixture'}]).mockResolvedValueOnce([row]).mockResolvedValueOnce([]);const tx={$queryRaw:q} as unknown as Prisma.TransactionClient;expect(await readInspectionCompanies(tx)).toHaveLength(1);expect(await readInspectionModules(tx)).toHaveLength(1);const ids=['a'.repeat(64)];await readInspectionCompletions(tx,ids);expect(q.mock.calls[0][0].join('')).toContain('public.vendor_inspection_company');expect(q.mock.calls[1][0].join('')).toContain('public.vendor_inspection_modules');expect(q.mock.calls[2][0].join('')).toContain('public.vendor_inspection_completions');expect(q.mock.calls[2][1]).toEqual(ids);});
+});

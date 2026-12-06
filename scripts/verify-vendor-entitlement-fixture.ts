@@ -1,4 +1,9 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createRequestLedger } from '../src/lib/vendor-request-ledger';
+import { classifyRequestCompletion } from '../src/lib/vendor-request-status';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { approvalSigningBytes, parseApprovalAuthorities, verifyVendorLicenseApproval } from '../src/lib/vendor-license-approval';
 import { spawnSync } from 'node:child_process';
@@ -6,7 +11,8 @@ import { PrismaClient } from '@prisma/client';
 import { createAdapter } from '../src/lib/create-postgres-adapter';
 import { parseVendorManifest } from '../src/lib/vendor-entitlement-plan';
 import { executeVendorOperation } from '../src/lib/vendor-entitlement-service';
-import { preflightInspectionRole } from '../src/lib/vendor-inspection-role';
+import { readInspectionCompanies,readInspectionModules,readInspectionCompletions } from '../src/lib/vendor-inspection-projection';
+import { preflightInspectionRole,verifyInspectionRole } from '../src/lib/vendor-inspection-role';
 import { inspectVendorCustomer } from '../src/lib/vendor-customer-inspection';
 import { parseVendorIdentityManifest, provisionVendorAuditIdentity } from '../src/lib/vendor-audit-identity';
 import type { VendorCustomer } from '../src/lib/vendor-customer-registry';
@@ -80,6 +86,21 @@ async function main(){
  const events=await db.auditLog.findMany({where:{userId:actor.id,entityType:'vendor_entitlement'},select:{newValues:true}});
  assert.equal(events.length,4);assert.equal(events.filter(e=>JSON.parse(e.newValues??'{}').approval?.approvalFingerprint===approved.approvalFingerprint).length,1);
  console.log('Signed review accepted once; tampered approval and stale replay rejected; approval attribution persisted.');
+ // Full saved-receipt lifecycle on the existing disposable CI installation.
+ const ledger=createRequestLedger(mkdtempSync(join(tmpdir(),'iassetspro-ci-receipts-')),process.getuid!());
+ const receipt=ledger.submit({draftOnly:true,customerId:customer.id,environment:customer.environment,requestedBy:'ci-requester',manifest:payload.manifest});
+ const receiptPreview=await executeVendorOperation(db,grant,'--preview');
+ const receiptPayload={...payload,version:2,requestId:receipt.id,issuedAt:new Date().toISOString(),planDigest:receiptPreview.digest};
+ const makeEnvelope=(p:typeof receiptPayload)=>{const b=approvalSigningBytes(p);return {payload:p,signatures:[{operatorId:'ci-requester',signature:sign(null,b,requester.privateKey).toString('base64')},{operatorId:'ci-approver',signature:sign(null,b,approver.privateKey).toString('base64')}]};};
+ const receiptApproval=verifyVendorLicenseApproval(makeEnvelope(receiptPayload),authorities,customer,connection,new Date(),receipt);
+ const receiptAttribution={operators:receiptApproval.operators,approvalFingerprint:receiptApproval.approvalFingerprint,expiresAt:receiptApproval.expiresAt,requestId:receiptApproval.requestId};
+ await executeVendorOperation(db,receiptApproval.manifest,'--apply',receiptApproval.digest,receiptAttribution);
+ const fresh=await executeVendorOperation(db,grant,'--preview');
+ const repeat=verifyVendorLicenseApproval(makeEnvelope({...receiptPayload,planDigest:fresh.digest}),authorities,customer,connection,new Date(),receipt);
+ await assert.rejects(executeVendorOperation(db,repeat.manifest,'--apply',repeat.digest,{...receiptAttribution,approvalFingerprint:repeat.approvalFingerprint}),/Request already completed/);
+ assert.equal(await db.auditLog.count({where:{entityType:'vendor_license_request_completion',entityId:receipt.id}}),1);
+ console.log('Saved receipt approval and duplicate-execution denial passed in isolated PostgreSQL.');
+
  await assert.rejects(preflightInspectionRole(db,{customerId:customer.id,host:target.hostname,port:Number(target.port||5432),database:customer.database,user:decodeURIComponent(target.username)}),/least-privilege/);
  console.log('Dedicated inspection preflight refused the privileged CI database owner.');
  const snapshot=await inspectVendorCustomer(db,customer);
@@ -90,6 +111,24 @@ async function main(){
  await assert.rejects(inspectVendorCustomer(db,{...customer,companyId:'wrong-company'}),/Company identity/);
  await assert.rejects(inspectVendorCustomer(db,{...customer,database:'wrong-db'}),/Database identity/);
  console.log('Customer registry read-only inspection and target rejection verified.');
+ // The role and its grants exist only in this rollback-only, isolated CI transaction.
+ const rollback=new Error('Fixture permission rehearsal rollback');
+ await assert.rejects(db.$transaction(async tx=>{
+  await tx.$executeRaw`CREATE ROLE iassetspro_ci_projection_reader NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`;
+  await tx.$executeRaw`GRANT USAGE ON SCHEMA public TO iassetspro_ci_projection_reader`;
+  await tx.$executeRaw`GRANT SELECT ON public.vendor_inspection_company,public.vendor_inspection_modules,public.vendor_inspection_completions TO iassetspro_ci_projection_reader`;
+  await tx.$executeRaw`SET LOCAL ROLE iassetspro_ci_projection_reader`;
+  await verifyInspectionRole(tx,{customerId:customer.id,host:target.hostname,port:Number(target.port||5432),database:customer.database,user:'iassetspro_ci_projection_reader'});
+  const companies=await readInspectionCompanies(tx);assert.deepEqual(companies,[{id:profile.id,companyName:profile.companyName}]);
+  const modules=await readInspectionModules(tx);assert.ok(modules.some(m=>m.code==='repairs'));
+  const completion=await readInspectionCompletions(tx,[receipt.id]);assert.equal(completion.length,1);assert.equal(classifyRequestCompletion(receipt,completion),'completed');
+  assert.deepEqual(await readInspectionCompletions(tx,['a'.repeat(64)]),[]);
+  const access=await tx.$queryRaw<{audit:boolean;users:boolean;licenses:boolean}[]>`SELECT has_table_privilege(current_user,'public.audit_logs','SELECT') AS audit,has_table_privilege(current_user,'public.users','SELECT') AS users,has_table_privilege(current_user,'public.system_modules','SELECT') AS licenses`;
+  assert.deepEqual(access,[{audit:false,users:false,licenses:false}]);
+  throw rollback;
+ },{timeout:15000}),error=>error===rollback);
+ console.log('Rollback-only least-privilege role accepted; base audit, users and license tables inaccessible.');
+
  // After the isolated vendor lifecycle, exercise the exact production refresh.
  const entitlements=()=>db.systemModule.findMany({orderBy:{code:'asc'},select:{id:true,code:true,isSystemLicensed:true,licenseKey:true,validFrom:true,validUntil:true,companyModules:{orderBy:{id:'asc'},select:{id:true,companyId:true,isActive:true,isEnabled:true,licensedAt:true,licensedBy:true,activatedAt:true,activatedBy:true,activationLocked:true}}}});
  const prior=await entitlements();

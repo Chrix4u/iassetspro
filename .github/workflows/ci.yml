@@ -507,6 +507,13 @@ jobs:
           bunx tsx scripts/seed-repairs-uat-costing.ts
           bunx playwright test --project=repairs-uat --workers=1 --retries=0 --timeout=150000 --output=standalone-repairs-test-results e2e/repairs/scenario-ce-standalone-repairs.spec.ts
 
+      - name: Verify vendor licensing transaction in isolated standalone database
+        env:
+          DATABASE_URL: postgresql://repairs_uat:repairs_uat_pass@127.0.0.1:5432/repairs_standalone_uat?schema=public
+          REPAIRS_STANDALONE_FIXTURE: '1'
+          IASSETSPRO_DEPLOYMENT_PROFILE: full
+        run: bunx tsx scripts/verify-vendor-entitlement-fixture.ts
+
       - name: Upload standalone Repairs acceptance results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

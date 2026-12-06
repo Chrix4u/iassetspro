@@ -489,3 +489,5 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [x] PR #827 exact-head and main CI both passed 11/11. Main commit 5101e296 deployed via 47662924541; HTTPS, database and Redis health verified. PR #828 passed all 11 checks and merged as 086d89c0; combined main release remains subject to its deployment gate.
 - [x] Implement root-owned, explicit-company vendor entitlement preview/apply foundation with separate vendor authority, reviewed state digest, transactional audit, and no implicit company activation. Focused plan and mocked transaction regressions passed.
 - [ ] Disposable PostgreSQL vendor grant/revoke/renew rehearsal, vendor identity provisioning, centralized company registry and authenticated vendor portal, production pilot canary and physical PM acceptance. No live entitlement mutation performed.
+
+- [x] Add the required vendor transaction rehearsal to the isolated standalone PostgreSQL CI job. Verifies renewal preserves activation, revocation clears it, regrant remains inactive, preview does not write, wrong identity/stale digest refuse, and audit entries are persisted. Exact-head CI result pending.

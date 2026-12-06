@@ -1,11 +1,8 @@
-# =============================================================================
-# iAssetsPro EAM — Main CI Pipeline
-# =============================================================================
-# Triggers on pushes to main/develop, pull requests, and manual dispatch.
+# ======================================================================# iAssetsPro EAM — Main CI Pipeline
+# ======================================================================# Triggers on pushes to main/develop, pull requests, and manual dispatch.
 # Jobs: lint/typecheck/unit → app build + container build → Repairs UAT + platform E2E
 # Full-repository TypeScript debt is ratcheted inside the typecheck job.
-# =============================================================================
-
+# ======================================================================
 name: CI
 
 on:

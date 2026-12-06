@@ -16,7 +16,7 @@ test('Fresh company: first administrator, vendor grant and standalone Repairs ac
   const ready=await request.get('/api/setup/first-admin');expect(ready.status()).toBe(200);expect((await ready.json()).data).toMatchObject({setupRequired:true,constantsReady:true});
   const password='Aa1!'+randomBytes(24).toString('hex');
   const credentials={username:'fixture-admin',email:'fixture-admin@example.invalid',fullName:'Installation Fixture Admin',password,confirmPassword:password};
-  expect((await request.post('/api/setup/first-admin',{data:credentials})).status()).toBe(201);
+  const firstAdmin=await request.post('/api/setup/first-admin',{data:credentials});expect(firstAdmin.status(),await firstAdmin.text()).toBe(201);
   expect((await request.post('/api/setup/first-admin',{data:credentials})).status()).toBe(409);
   const login=await request.post('/api/auth/login',{data:{username:credentials.username,password}});expect(login.status()).toBe(200);const headers={authorization:'Bearer '+(await login.json()).data.token};
   const profile=await request.put('/api/company-profile',{headers,data:{companyName:'Isolated commissioning fixture',isSetupComplete:true}});expect(profile.status()).toBe(200);const company=(await profile.json()).data;

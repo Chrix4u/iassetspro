@@ -48,7 +48,7 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    if (!user) {
+    if (!user || user.isVendorAdmin) {
       return NextResponse.json(
         { success: false, error: 'Invalid or expired reset token' },
         { status: 400 }

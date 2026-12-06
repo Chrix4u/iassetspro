@@ -26,7 +26,7 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    if (!user) {
+    if (!user || user.isVendorAdmin) {
       // Don't reveal whether the user exists — always return success for security
       return NextResponse.json({
         success: true,

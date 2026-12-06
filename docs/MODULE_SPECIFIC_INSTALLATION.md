@@ -42,3 +42,7 @@ The dedicated standalone acceptance case runs on a separate CI database and Redi
 ## Acceptance and release
 
 Require focused module-policy and mutation tests, full CI, isolated browser test that toggles existing valid module licenses/activations, and deployed canary. Do not change live production entitlement while performing software acceptance. Review shared reports, search, notification payloads, all API aliases and background services for residual cross-module leakage. Record approved module combinations, evidence, and the tested revision. A candidate or partial API inventory does not establish universal module isolation.
+
+### Engineering API alias boundary
+
+The Digital Twin entitlement is also required on versioned digital-twin APIs, Smart Anatomy model and scan APIs, reliability engineering and simulation endpoints. Existing role and plant authorization remain mandatory; neither an administrator nor a direct endpoint bypasses module deactivation. The standalone CI scenario probes these aliases.

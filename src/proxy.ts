@@ -108,6 +108,11 @@ const API_MODULE_RULES: ReadonlyArray<{ prefix: string; modules: string[] }> = [
   { prefix: '/api/bom-revisions', modules: ['bom'] },
   { prefix: '/api/failure-analysis', modules: ['failure_analysis'] },
   { prefix: '/api/failure-records', modules: ['failure_analysis'] },
+  // Alternate engineering endpoints must observe the same license as their workspace.
+  { prefix: '/api/v1/digital-twins', modules: ['digital_twin'] },
+  { prefix: '/api/smart-anatomy', modules: ['digital_twin'] },
+  { prefix: '/api/reliability', modules: ['digital_twin'] },
+  { prefix: '/api/simulation', modules: ['digital_twin'] },
   { prefix: '/api/digital-twins', modules: ['digital_twin'] },
   { prefix: '/api/digital-twin-scenes', modules: ['digital_twin'] },
   { prefix: '/api/system-diagrams', modules: ['digital_twin'] },
@@ -209,6 +214,19 @@ async function moduleGateResponse(
     );
   }
 
+  // Reject disabled primary/composite modules before loading any work-order record.
+  const requiredModules = requiredModulesForApiPath(pathname);
+  if (requiredModules.length > 0) {
+    const unavailable = await getUnavailableOperationalModules(requiredModules);
+    if (unavailable.length > 0) {
+      return withSecurityHeaders(NextResponse.json({
+        success: false,
+        error: 'Required module is not licensed, enabled, and active',
+        unavailableModules: unavailable,
+      }, { status: 403 }));
+    }
+  }
+
   // Type-specific work-order subresources must not bypass deactivation by ID.
   const orderMatch=pathname.match(/^\/api\/work-orders\/([^/]+)(?:\/|$)/);
   if(orderMatch&&session&&!['reports','stats','dashboard','bulk','export'].includes(orderMatch[1])){
@@ -217,22 +235,7 @@ async function moduleGateResponse(
     const owner=order?.pmScheduleId||order?.type==='preventive'?'pm_schedules':order?.type==='predictive'?'predictive':null;
     if(owner&&(await getUnavailableOperationalModules([owner])).length)return withSecurityHeaders(NextResponse.json({success:false,error:'Work order module unavailable'},{status:403}));
   }
-  const requiredModules = requiredModulesForApiPath(pathname);
-  if (requiredModules.length === 0) return null;
-
-  const unavailable = await getUnavailableOperationalModules(requiredModules);
-  if (unavailable.length === 0) return null;
-
-  return withSecurityHeaders(
-    NextResponse.json(
-      {
-        success: false,
-        error: 'Required module is not licensed, enabled, and active',
-        unavailableModules: unavailable,
-      },
-      { status: 403 },
-    ),
-  );
+  return null;
 }
 
 // Security headers applied to all API responses

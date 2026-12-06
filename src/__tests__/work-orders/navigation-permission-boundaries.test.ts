@@ -256,6 +256,7 @@ describe('navigation, module, and action permission boundaries', () => {
     expect(uatSeed).toContain("new Set(['core','modules','repairs','work_orders','maintenance_requests'])");
     expect(uatSeed).toContain('Standalone fixture requires a dedicated CI database');
     expect(uatSeed).toContain("code: 'pm_schedules'");
+    expect(uatSeed).toContain("code: 'digital_twin'");
     expect(referenceSeed).toContain("{ code: 'repairs', name: 'Repairs Maintenance'");
     expect(referenceSeed).toContain("code: 'tools'");
     expect(referenceSeed).toContain('isSystemLicensed: mod.licensed');

@@ -198,6 +198,14 @@ async function main() {
       description: 'Work centers, resource planning, scheduling, and capacity management',
       version: '1.5.0',
     },
+    // Full UAT exercises the licensed Visual Explorer and private CAD APIs.
+    // The standalone allowlist and fixed pilot ceiling still exclude this module.
+    {
+      code: 'digital_twin',
+      name: 'Digital Twin',
+      description: 'Visual Explorer, source-backed CAD and machine geometry acceptance',
+      version: '1.0.0',
+    },
     {
       code: 'pm_schedules',
       name: 'PM Schedules',

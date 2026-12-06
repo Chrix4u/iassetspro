@@ -1,0 +1,22 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+export type VendorConsoleOperator={id:string;tokenHash:string;customers:'all'|string[]};
+const identifier=(v:unknown):v is string=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,63}$/.test(v);
+const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
+export function parseConsoleOperators(value:unknown):VendorConsoleOperator[]{
+ if(!object(value)||Object.keys(value).some(k=>!['version','operators'].includes(k))||value.version!==1||!Array.isArray(value.operators)||value.operators.length<1||value.operators.length>100)throw new Error('Invalid console operator registry');
+ const ids=new Set<string>(),hashes=new Set<string>();
+ return value.operators.map((row:unknown)=>{
+  if(!object(row)||Object.keys(row).some(k=>!['id','tokenHash','customers'].includes(k))||!identifier(row.id)||typeof row.tokenHash!=='string'||!/^[a-f0-9]{64}$/.test(row.tokenHash)||!(row.customers==='all'||Array.isArray(row.customers)&&row.customers.length>0&&row.customers.length<=1000&&row.customers.every(identifier)&&new Set(row.customers).size===row.customers.length))throw new Error('Invalid console operator');
+  if(ids.has(row.id)||hashes.has(row.tokenHash))throw new Error('Duplicate operator or credential');ids.add(row.id);hashes.add(row.tokenHash);
+  return {id:row.id,tokenHash:row.tokenHash,customers:row.customers as 'all'|string[]};
+ });
+}
+export function authenticateConsoleOperator(header:string|undefined,operators:VendorConsoleOperator[]):VendorConsoleOperator|null{
+ const encoded=header?.match(/^Basic ([A-Za-z0-9+/]+={0,2})$/)?.[1];if(!encoded||encoded.length>256)return null;
+ const decoded=Buffer.from(encoded,'base64');if(decoded.toString('base64')!==encoded)return null;
+ const match=/^([a-zA-Z0-9_-]{1,63}):([a-f0-9]{64})$/.exec(decoded.toString('utf8'));if(!match)return null;
+ const candidate=createHash('sha256').update(match[2]).digest();let found:VendorConsoleOperator|null=null;
+ for(const operator of operators){const matches=timingSafeEqual(candidate,Buffer.from(operator.tokenHash,'hex'));if(matches&&operator.id===match[1])found=operator;}
+ return found;
+}
+export const canInspectCustomer=(operator:VendorConsoleOperator,id:string)=>operator.customers==='all'||operator.customers.includes(id);

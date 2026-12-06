@@ -15,7 +15,7 @@ Core and Module Management cannot be disabled. Assets, Maintenance Requests, Wor
 | License revoked | Deactivated atomically; relicensing does not automatically activate |
 | Core | Always available to authorized users |
 
-The module catalog remains visible to the authorized control-plane administrator so disabled modules can be selected later. Do not interpret this catalog as an operational workspace. License and activation writes are audited and serialized; they no longer delete duplicate company records. Foreign company entitlements are not borrowed. Ambiguous historical records require review.
+The module catalog remains visible to the authorized control-plane administrator or delegated licensing/activation manager so disabled modules can be selected later. Ordinary users receive only operational entries from the registry. Do not interpret this catalog as an operational workspace. License and activation writes are audited and serialized; they no longer delete duplicate company records. Foreign company entitlements are not borrowed. Ambiguous historical records require review.
 
 ## Set up the engineer's Repairs pilot
 
@@ -29,7 +29,7 @@ The module catalog remains visible to the authorized control-plane administrator
 
 For a minimal Repairs installation, activate Repairs, Maintenance Requests and Work Orders plus the always-on Core and Module Management. Leave Assets, Inventory, Tools and PM inactive. Requesters enter the machine/asset name manually (not a part) and select the plant; the request and resulting corrective order retain that name without an asset master record. Supervisor approval, planner assignment, technician labor and completion, supervisor verification and planner closure remain the intended workflow. Integrated stock, tools, BOM, asset history and part-level PM are not available in this configuration. Do not claim inventory custody or stock accounting for manually recorded repairs. Enable the relevant modules when the company needs these functions; a previously entered manual asset name does not automatically establish a verified asset registry link.
 
-The dedicated standalone acceptance case runs on a separate CI database and Redis logical database with the normal dynamic profile, not the fixed pilot ceiling. It checks disabled APIs, desktop/mobile manual-machine entry and the corrective lifecycle through closure. Treat the combination as a candidate until the exact-head CI result and deployed canary have been verified.
+The dedicated standalone acceptance case runs on a separate CI database and Redis logical database with the normal dynamic profile, not the fixed pilot ceiling. It checks the live activation, deactivation, revocation and relicensing lifecycle, ordinary-user catalog filtering, disabled APIs, desktop/mobile manual-machine entry and the corrective lifecycle through closure. Treat the combination as a candidate until the exact-head CI result and deployed canary have been verified.
 
 ## Enforcement implemented in this candidate
 

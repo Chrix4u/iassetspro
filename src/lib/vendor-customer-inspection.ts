@@ -1,11 +1,14 @@
+import { verifyInspectionRole } from './vendor-inspection-role';
+import type { InspectionEndpoint } from './vendor-inspection-target';
 import type { PrismaClient } from '@prisma/client';
 import { summarizeVendorModules, type VendorCustomer } from './vendor-customer-registry';
 
 /** Read-only installation inventory. Never use a caller-supplied database connection in a web route. */
-export async function inspectVendorCustomer(db: PrismaClient, customer: VendorCustomer) {
+export async function inspectVendorCustomer(db: PrismaClient, customer: VendorCustomer, endpoint?:InspectionEndpoint) {
   return db.$transaction(async tx=>{
     await tx.$executeRaw`SET TRANSACTION READ ONLY`;
     await tx.$executeRaw`SET LOCAL statement_timeout = '10000ms'`;
+    if(endpoint)await verifyInspectionRole(tx,endpoint);
     const names=await tx.$queryRaw<{name:string}[]>`SELECT current_database() AS name`;
     if(names[0]?.name!==customer.database) throw new Error('Database identity mismatch');
     const companies=await tx.companyProfile.findMany({select:{id:true,companyName:true},take:2});

@@ -6,6 +6,7 @@ import { PrismaClient } from '@prisma/client';
 import { createAdapter } from '../src/lib/create-postgres-adapter';
 import { parseVendorManifest } from '../src/lib/vendor-entitlement-plan';
 import { executeVendorOperation } from '../src/lib/vendor-entitlement-service';
+import { preflightInspectionRole } from '../src/lib/vendor-inspection-role';
 import { inspectVendorCustomer } from '../src/lib/vendor-customer-inspection';
 import { parseVendorIdentityManifest, provisionVendorAuditIdentity } from '../src/lib/vendor-audit-identity';
 import type { VendorCustomer } from '../src/lib/vendor-customer-registry';
@@ -79,6 +80,8 @@ async function main(){
  const events=await db.auditLog.findMany({where:{userId:actor.id,entityType:'vendor_entitlement'},select:{newValues:true}});
  assert.equal(events.length,4);assert.equal(events.filter(e=>JSON.parse(e.newValues??'{}').approval?.approvalFingerprint===approved.approvalFingerprint).length,1);
  console.log('Signed review accepted once; tampered approval and stale replay rejected; approval attribution persisted.');
+ await assert.rejects(preflightInspectionRole(db,{customerId:customer.id,host:target.hostname,port:Number(target.port||5432),database:customer.database,user:decodeURIComponent(target.username)}),/least-privilege/);
+ console.log('Dedicated inspection preflight refused the privileged CI database owner.');
  const snapshot=await inspectVendorCustomer(db,customer);
  assert.equal(snapshot.companyName,profile.companyName);
  const assets=snapshot.modules.find(m=>m.code==='assets');

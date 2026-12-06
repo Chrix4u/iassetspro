@@ -87,6 +87,8 @@ export interface Module {
   isEnabled?: boolean; // company activation
   // Vendor licensing fields
   isSystemLicensed?: boolean;
+  isLicensed?: boolean;
+  isOperational?: boolean;
   licenseKey?: string;
   validFrom?: string;
   validUntil?: string;

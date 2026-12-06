@@ -1,3 +1,4 @@
+import { isRepairsPilot, pilotApiAllowed } from '@/lib/installation-profile';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionAsync, type SessionData } from '@/lib/auth';
 import { getUnavailableOperationalModules } from '@/lib/module-access.server';
@@ -46,6 +47,23 @@ const API_MODULE_RULES: ReadonlyArray<{ prefix: string; modules: string[] }> = [
   { prefix: '/api/reports/repeat-failures', modules: ['reports', 'work_orders'] },
   { prefix: '/api/reports', modules: ['reports'] },
 
+  // Related routes that previously fell through the generic authenticated API gate.
+  { prefix: '/api/suppliers', modules: ['inventory'] },
+  { prefix: '/api/purchase-orders', modules: ['inventory'] },
+  { prefix: '/api/receiving-records', modules: ['inventory'] },
+  { prefix: '/api/alternate-parts', modules: ['inventory'] },
+  { prefix: '/api/spare-analysis', modules: ['inventory'] },
+  { prefix: '/api/corrective-actions', modules: ['quality'] },
+  { prefix: '/api/loto-records', modules: ['safety'] },
+  { prefix: '/api/telemetry', modules: ['iot_sensors'] },
+  { prefix: '/api/mesh-bindings', modules: ['digital_twin'] },
+  { prefix: '/api/mesh-mappings', modules: ['digital_twin'] },
+  { prefix: '/api/twin-annotations', modules: ['digital_twin'] },
+  { prefix: '/api/twin-camera-presets', modules: ['digital_twin'] },
+  { prefix: '/api/twin-collaboration', modules: ['digital_twin'] },
+  { prefix: '/api/twin-hotspots', modules: ['digital_twin'] },
+  { prefix: '/api/twin-optimization', modules: ['digital_twin'] },
+  { prefix: '/api/twin-simulation', modules: ['digital_twin'] },
   // Primary operational domains and their supporting APIs.
   { prefix: '/api/assets', modules: ['assets'] },
   { prefix: '/api/asset-categories', modules: ['assets'] },
@@ -57,6 +75,10 @@ const API_MODULE_RULES: ReadonlyArray<{ prefix: string; modules: string[] }> = [
   { prefix: '/api/inventory', modules: ['inventory'] },
   { prefix: '/api/tools', modules: ['tools'] },
   { prefix: '/api/pm-inspections', modules: ['pm_schedules'] },
+  { prefix: '/api/pm-assignments', modules: ['pm_schedules'] },
+  { prefix: '/api/pm-tasks', modules: ['pm_schedules'] },
+  { prefix: '/api/pm-guide', modules: ['pm_schedules'] },
+  { prefix: '/api/pm-automation', modules: ['pm_schedules'] },
   { prefix: '/api/pm-schedules', modules: ['pm_schedules'] },
   { prefix: '/api/pm-templates', modules: ['pm_schedules'] },
   { prefix: '/api/pm-triggers', modules: ['pm_schedules'] },
@@ -101,6 +123,7 @@ function matchesApiPrefix(pathname: string, prefix: string): boolean {
 }
 
 export function requiredModulesForApiPath(pathname: string): string[] {
+  if (/^\/api\/work-orders\/[^/]+\/(?:pm-planning-readiness|claim-planning)(?:\/|$)/.test(pathname)) return ['work_orders','pm_schedules'];
   // Nested Work Order resource endpoints expose cross-module data and actions.
   // Check them before the generic /api/work-orders prefix.
   if (/^\/api\/work-orders\/[^/]+\/materials(?:\/|$)/.test(pathname)) {
@@ -127,6 +150,7 @@ async function moduleGateResponse(
   session?: SessionData,
 ): Promise<NextResponse | null> {
   const { pathname } = request.nextUrl;
+  if(isRepairsPilot()&&!pilotApiAllowed(pathname,request.method))return withSecurityHeaders(NextResponse.json({success:false,error:'Not available in this installation'}, {status:403}));
 
   // Asset-scoped meter history is a shared read dependency of canonical Meter PM.
   // Keep the standalone Meter Readings workspace/writes under meter_readings, but
@@ -185,6 +209,14 @@ async function moduleGateResponse(
     );
   }
 
+  // Type-specific work-order subresources must not bypass deactivation by ID.
+  const orderMatch=pathname.match(/^\/api\/work-orders\/([^/]+)(?:\/|$)/);
+  if(orderMatch&&session&&!['reports','stats','dashboard','bulk','export'].includes(orderMatch[1])){
+    const {db}=await import('@/lib/db');
+    const order=await db.workOrder.findUnique({where:{id:orderMatch[1]},select:{type:true,pmScheduleId:true}});
+    const owner=order?.pmScheduleId||order?.type==='preventive'?'pm_schedules':order?.type==='predictive'?'predictive':null;
+    if(owner&&(await getUnavailableOperationalModules([owner])).length)return withSecurityHeaders(NextResponse.json({success:false,error:'Work order module unavailable'},{status:403}));
+  }
   const requiredModules = requiredModulesForApiPath(pathname);
   if (requiredModules.length === 0) return null;
 

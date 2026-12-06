@@ -1,26 +1,14 @@
+import { installationAllowsModule, isRepairsPilot } from '@/lib/installation-profile';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { getSession, isAdmin } from '@/lib/auth';
-import { isControlPlaneCoreModule, isSystemModuleLicensed, pickEffectiveCompanyModule } from '@/lib/module-access';
+import { getSession, hasPermission, isAdmin } from '@/lib/auth';
+import { isControlPlaneCoreModule, isSystemModuleLicensed, isSystemModuleOperational, pickEffectiveCompanyModule } from '@/lib/module-access';
 
 // Prevent any response caching — module states change dynamically
 export const dynamic = 'force-dynamic';
 
-/**
- * Pick the correct CompanyModule record for a given system module.
- *
- * Background: MariaDB treats NULL as distinct in unique indexes, so
- * @@unique([systemModuleId, companyId]) allows multiple rows with the same
- * systemModuleId when companyId IS NULL.  The seed creates records with
- * companyId=NULL, while later code uses the sentinel '__default__'.  This
- * helper ensures we consistently pick the "right" record.
- *
- * Priority:
- *  1. companyId = '__default__'  (deterministic, created by the fix code)
- *  2. companyId IS NULL           (legacy seed data)
- *  3. companyId = any other value (multi-tenant future-proofing)
- *  4. any record at all (last resort)
- */
+// Only control-plane managers may browse inactive or unlicensed catalog entries.
+// Ordinary users receive the operational registry needed for navigation.
 export async function GET(request: NextRequest) {
   try {
     const session = getSession(request);
@@ -29,13 +17,18 @@ export async function GET(request: NextRequest) {
     }
 
     const isAdm = isAdmin(session);
+    const canManageCatalog = isAdm || hasPermission(session, 'modules.activate') || hasPermission(session, 'modules.manage');
+    const now = new Date();
 
-    const modules = await db.systemModule.findMany({
+    const allModules = await db.systemModule.findMany({
       include: {
         companyModules: true,
       },
       orderBy: { createdAt: 'asc' },
     });
+
+    const modules = allModules.filter(m => installationAllowsModule(m.code)
+      && (canManageCatalog || isSystemModuleOperational(m, now)));
 
     // Collect all licensedBy user IDs to batch-fetch
     const picked = modules.map((m) => pickEffectiveCompanyModule(m.companyModules));
@@ -53,7 +46,6 @@ export async function GET(request: NextRequest) {
       licensedByUsers = Object.fromEntries(users.map((u) => [u.id, { id: u.id, fullName: u.fullName }]));
     }
 
-    const now = new Date();
     const data = modules.map((m, idx) => {
       const companyModule = picked[idx];
       const isLicensed = isSystemModuleLicensed(m, now);
@@ -68,6 +60,7 @@ export async function GET(request: NextRequest) {
         isCore: isControlPlaneCoreModule(m.code),
         isSystemLicensed: m.isSystemLicensed,
         isLicensed,
+        isOperational: isSystemModuleOperational(m, now),
         licenseKey: isAdm ? m.licenseKey : null,
         validFrom: isAdm ? m.validFrom : null,
         validUntil: isAdm ? m.validUntil : null,
@@ -85,7 +78,7 @@ export async function GET(request: NextRequest) {
       };
     });
 
-    return NextResponse.json({ success: true, data });
+    return NextResponse.json({ success: true, data: data.map(m=>({...m, installationProfile: isRepairsPilot()?'repairs-pilot':'full'})) }, {headers:{'Cache-Control':'private, no-store'}});
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to load modules';
     return NextResponse.json({ success: false, error: message }, { status: 500 });

@@ -36,7 +36,7 @@ describe('Create Maintenance Request UX contract', () => {
   it('keeps a selected registered asset available after search reset', () => {
     expect(form).toContain('!q && assetId && !assets.some');
     expect(form).toContain('/api/assets/${encodeURIComponent(assetId)}');
-    expect(form).toContain('}, [assetId]);');
+    expect(form).toContain('}, [assetId, assetsEnabled]);');
   });
 
   it('does not clear Location when switching registered/manual modes', () => {

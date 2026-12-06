@@ -56,6 +56,7 @@ import { AssetSetupReview } from '@/components/assets/AssetSetupReview';
 import { AssetBulkOnboarding } from '@/components/assets/AssetBulkOnboarding';
 
 export function AssetsPage() {
+  const repairsPilot=useNavigationStore(s=>s.enabledModules?.has('__repairs_only_pilot__')===true);
   const [assets, setAssets] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
   const [plantList, setPlantList] = useState<any[]>([]);
@@ -92,7 +93,7 @@ export function AssetsPage() {
   const [form, setForm] = useState(emptyForm);
   const [machineParameters, setMachineParameters] = useState<ParameterDraft[]>([]);
   const [machineMeters, setMachineMeters] = useState<MeterDraft[]>([]);
-  const canCreateMeters=isAdmin()||hasPermission('meters.create');
+  const canCreateMeters=!repairsPilot&&(isAdmin()||hasPermission('meters.create'));
 
 
   const [showAllAssets, setShowAllAssets] = useState(false);
@@ -296,17 +297,17 @@ export function AssetsPage() {
             )}
             {(hasPermission('assets.create') || isAdmin()) && (
               <>
-                {isAdmin()&&<Button variant='outline' onClick={()=>setShowBulkOnboarding(x=>!x)} className='flex-1 sm:flex-none'><Upload className='mr-1.5 h-4 w-4'/>Import Excel</Button>}
+                {!repairsPilot&&isAdmin()&&<Button variant='outline' onClick={()=>setShowBulkOnboarding(x=>!x)} className='flex-1 sm:flex-none'><Upload className='mr-1.5 h-4 w-4'/>Import Excel</Button>}
                 <Button onClick={openCreate} className='flex-1 bg-emerald-600 hover:bg-emerald-700 text-white sm:flex-none'><Plus className='h-4 w-4 mr-1.5' />Add Asset</Button>
-                <Button onClick={() => setAiGeneratorOpen(true)} variant='outline' className='flex-1 border-violet-300 text-violet-700 hover:bg-violet-50 dark:border-violet-700 dark:text-violet-400 dark:hover:bg-violet-950/30 gap-1.5 sm:flex-none'><Sparkles className='h-4 w-4' />AI Generate</Button>
+                {!repairsPilot&&<Button onClick={() => setAiGeneratorOpen(true)} variant='outline' className='flex-1 border-violet-300 text-violet-700 hover:bg-violet-50 dark:border-violet-700 dark:text-violet-400 dark:hover:bg-violet-950/30 gap-1.5 sm:flex-none'><Sparkles className='h-4 w-4' />AI Generate</Button>}
               </>
             )}
           </div>
         )}
       </div>
 
-      {showBulkOnboarding&&isAdmin()&&<AssetBulkOnboarding onImported={()=>{setShowBulkOnboarding(false);loadData();}}/>}
-      {(isAdmin()||hasPermission('assets.view')||hasPermission('assets.view_all')||hasPermission('assets.update')||hasPermission('digital_twin.manage'))&&<AssetSetupReview/>}
+      {!repairsPilot&&showBulkOnboarding&&isAdmin()&&<AssetBulkOnboarding onImported={()=>{setShowBulkOnboarding(false);loadData();}}/>}
+      {!repairsPilot&&(isAdmin()||hasPermission('assets.view')||hasPermission('assets.view_all')||hasPermission('assets.update')||hasPermission('digital_twin.manage'))&&<AssetSetupReview/>}
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {[
@@ -431,7 +432,7 @@ export function AssetsPage() {
         }
       >
           <div className="grid min-w-0 gap-4 py-2" data-testid="asset-create-form">
-            {!editId&&dialogOpen&&<NameplateDraftPanel key={form.plantId||'no-plant'} plantId={form.plantId} onApply={values=>setForm(current=>({...current,...values}))}/>}
+            {!repairsPilot&&!editId&&dialogOpen&&<NameplateDraftPanel key={form.plantId||'no-plant'} plantId={form.plantId} onApply={values=>setForm(current=>({...current,...values}))}/>}
             <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="min-w-0 space-y-1.5"><Label htmlFor="asset-form-name">Name *</Label><Input id="asset-form-name" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} /></div>
               <div className="min-w-0 space-y-1.5"><Label htmlFor="asset-form-assetTag">Asset Tag *</Label><Input id="asset-form-assetTag" value={form.assetTag} onChange={e => setForm(f => ({ ...f, assetTag: e.target.value }))} /></div>
@@ -537,7 +538,7 @@ export function AssetsPage() {
               />
             )}
             <p className="text-xs text-muted-foreground">Select an installation point in the primary functional location hierarchy. If none is available, ask the administrator to create an assignable position for this plant. The coded location is used for maintenance and reporting.</p>
-            <CommissioningParameterFields items={machineParameters} onChange={setMachineParameters}/>
+            {!repairsPilot&&<CommissioningParameterFields items={machineParameters} onChange={setMachineParameters}/>}
             {!editId&&canCreateMeters&&<CommissioningMeterFields items={machineMeters} onChange={setMachineMeters}/>}
             <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="min-w-0 space-y-1.5"><Label>Assigned To</Label>
@@ -614,7 +615,7 @@ export function AssetsPage() {
       </Sheet>
 
       {/* AI Asset Generator Dialog */}
-      <AIAssetGenerator open={aiGeneratorOpen} onOpenChange={setAiGeneratorOpen} onSuccess={loadData} />
+      {!repairsPilot&&<AIAssetGenerator open={aiGeneratorOpen} onOpenChange={setAiGeneratorOpen} onSuccess={loadData} />}
     </div>
   );
 }

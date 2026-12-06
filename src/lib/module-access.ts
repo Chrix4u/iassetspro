@@ -1,3 +1,5 @@
+import { installationAllowsModule } from '@/lib/installation-profile';
+
 export const CONTROL_PLANE_CORE_MODULE_CODES = new Set(['core', 'modules']);
 
 export function isControlPlaneCoreModule(code: string): boolean {
@@ -27,7 +29,7 @@ export function pickEffectiveCompanyModule<T extends CompanyModuleState>(
   return (
     companyModules.find((cm) => cm.companyId === '__default__')
     ?? companyModules.find((cm) => cm.companyId === null)
-    ?? companyModules[0]
+    ?? null
   );
 }
 
@@ -35,6 +37,7 @@ export function isSystemModuleLicensed(
   systemModule: SystemModuleState,
   now = new Date(),
 ): boolean {
+  if (!installationAllowsModule(systemModule.code)) return false;
   if (isControlPlaneCoreModule(systemModule.code)) return true;
 
   const systemLicenseValid = systemModule.isSystemLicensed === true
@@ -42,13 +45,14 @@ export function isSystemModuleLicensed(
     && (!systemModule.validUntil || systemModule.validUntil >= now);
 
   const companyModule = pickEffectiveCompanyModule(systemModule.companyModules);
-  return systemLicenseValid && Boolean(companyModule?.licensedAt);
+  return systemLicenseValid && companyModule?.isActive === true && Boolean(companyModule?.licensedAt);
 }
 
 export function isSystemModuleOperational(
   systemModule: SystemModuleState,
   now = new Date(),
 ): boolean {
+  if (!installationAllowsModule(systemModule.code)) return false;
   if (isControlPlaneCoreModule(systemModule.code)) return true;
 
   const companyModule = pickEffectiveCompanyModule(systemModule.companyModules);

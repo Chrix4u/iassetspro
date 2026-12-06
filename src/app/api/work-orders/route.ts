@@ -1,3 +1,4 @@
+import { isRepairsPilot, pilotRepairType, REPAIRS_PILOT_WORK_ORDER_TYPES } from '@/lib/installation-profile';
 import { maintenanceWorkTarget, assertPmPartTarget,isPreventiveWorkOrder,isRepairWorkOrder,hasPartTarget,MaintenanceTargetError,PM_PART_REQUIRED } from '@/lib/maintenance-target-policy';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
@@ -78,6 +79,15 @@ export async function GET(request: NextRequest) {
       where.isLocked = false;
     }
     if (type) where.type = type;
+    if(isRepairsPilot()){
+      if(pmPlannerState || (type&&!pilotRepairType(type)))return NextResponse.json({success:false,error:'Not available in this installation'},{status:403});
+      where.type=type||{in:[...REPAIRS_PILOT_WORK_ORDER_TYPES]};
+    }
+    const inactiveOrderModules=await getUnavailableOperationalModules(['pm_schedules','predictive']);
+    const excludedTypes=[...(inactiveOrderModules.includes('pm_schedules')?['preventive']:[]),...(inactiveOrderModules.includes('predictive')?['predictive']:[])];
+    if((type&&excludedTypes.includes(type.toLowerCase()))||(pmPlannerState&&inactiveOrderModules.includes('pm_schedules')))return NextResponse.json({success:false,error:'Work order module unavailable'},{status:403});
+    if(!type&&!isRepairsPilot()&&excludedTypes.length)where.type={notIn:excludedTypes};
+    if(inactiveOrderModules.includes('pm_schedules'))where.pmScheduleId=null;
     if (overdue === 'true') {
       where.plannedEnd = { lt: new Date() };
       where.status = { notIn: ['completed', 'verified', 'closed', 'cancelled'] };
@@ -321,7 +331,10 @@ export async function POST(request: NextRequest) {
       sourceMaintenanceRequest = mr;
     }
 
+    if(isRepairsPilot()&&!pilotRepairType(type||'corrective'))return NextResponse.json({success:false,error:'Only repair work order types are available'},{status:403});
     const preventive=isPreventiveWorkOrder(type);
+    const typeModule=preventive?'pm_schedules':String(type||'').toLowerCase()==='predictive'?'predictive':null;
+    if(typeModule&&(await getUnavailableOperationalModules([typeModule])).length)return NextResponse.json({success:false,error:'Work order module unavailable'},{status:403});
     if(preventive&&sourceMaintenanceRequest)return NextResponse.json({success:false,error:'Repair requests cannot create preventive work orders'},{status:400});
     if(!preventive&&hasPartTarget(body))return NextResponse.json({success:false,error:'Repair work orders target the asset, not a part; diagnostic component links are separate'},{status:400});
     if(sourceMaintenanceRequest&&assetId&&assetId!==sourceMaintenanceRequest.assetId)return NextResponse.json({success:false,error:'Work order must inherit the repair request asset'},{status:400});

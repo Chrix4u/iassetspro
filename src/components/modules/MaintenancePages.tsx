@@ -530,12 +530,14 @@ export function CreateMRForm({
 
 }) {
   const { user, isAdmin } = useAuthStore();
+  const assetsEnabled = useModuleEnabled(MODULE_CODES.ASSETS);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState(
     initialComponentName ? 'Component: ' + initialComponentName : '',
   );
   const [priority, setPriority] = useState('medium');
-  const [assetMode, setAssetMode] = useState<'registered' | 'manual'>('registered');
+  const [selectedAssetMode, setAssetMode] = useState<'registered' | 'manual'>('registered');
+  const assetMode = assetsEnabled ? selectedAssetMode : 'manual';
   const [assetId, setAssetId] = useState(initialAssetId);
   const [manualAssetName, setManualAssetName] = useState('');
   const [departmentId, setDepartmentId] = useState('');
@@ -550,6 +552,7 @@ export function CreateMRForm({
   const lastAutoPriorityRef = useRef('');
 
   const fetchAssetOptions = useCallback(async (query: string) => {
+    if (!assetsEnabled) return [];
     const params = new URLSearchParams({ limit: '100' });
     const q = query.trim();
     if (q) params.set('search', q);
@@ -581,7 +584,7 @@ export function CreateMRForm({
         badge: a.status,
       };
     });
-  }, [assetId]);
+  }, [assetId, assetsEnabled]);
 
   const handleRegisteredAssetChange = useCallback((value: string) => {
     setAssetId(value);
@@ -698,7 +701,7 @@ export function CreateMRForm({
         <Textarea value={description} onChange={e => setDescription(e.target.value)} placeholder="Describe the fault, symptoms, observations, and any immediate action taken" rows={3} />
       </div>
 
-      <div className="space-y-2">
+      {assetsEnabled && <div className="space-y-2">
         <Label>Asset Source *</Label>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <button
@@ -720,7 +723,7 @@ export function CreateMRForm({
             <span>Manual Entry</span>
           </button>
         </div>
-      </div>
+      </div>}
 
       {assetMode === 'registered' ? (
         <div className="space-y-2">
@@ -2250,6 +2253,7 @@ export function MRDetailPage({ id, onUpdate, autoOpenConvert, onDelete }: { id: 
 // ============================================================================
 
 export function WorkOrdersPage() {
+  const pmEnabled=useModuleEnabled(MODULE_CODES.PM_SCHEDULES);
   const [workOrders, setWorkOrders] = useState<WorkOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [filterStatus, setFilterStatus] = useState<string>('all');
@@ -2269,8 +2273,8 @@ export function WorkOrdersPage() {
   // WO IDs that have pending team member requests (for planner/admin indicator badges)
   const [woIdsWithPendingTeamReqs, setWoIdsWithPendingTeamReqs] = useState<Set<string>>(new Set());
   const isPlannerOrAdmin = isAdmin() || hasPermission('work_orders.assign_supervisor');
-  const canReviewUnownedPm = isAdmin() || (hasPermission('work_orders.update')
-    && user?.roles?.some((role: any) => ['planner', 'maintenance_planner', 'maintenance_manager', 'plant_manager'].includes(role.slug)));
+  const canReviewUnownedPm = pmEnabled && (isAdmin() || (hasPermission('work_orders.update')
+    && user?.roles?.some((role: any) => ['planner', 'maintenance_planner', 'maintenance_manager', 'plant_manager'].includes(role.slug))));
 
   // WO KPI state
   const [woKpi, setWoKpi] = useState<{
@@ -2663,6 +2667,9 @@ export function CreateWOForm({
 }) {
   const { user, isAdmin } = useAuthStore();
   const isMobile = useIsMobile();
+  const pmEnabled = useModuleEnabled(MODULE_CODES.PM_SCHEDULES);
+  const predictiveEnabled=useModuleEnabled('predictive');
+  const repairsPilot = useNavigationStore(s=>s.enabledModules?.has('__repairs_only_pilot__')===true);
   const assetsEnabled = useModuleEnabled(MODULE_CODES.ASSETS);
   const inventoryEnabled = useModuleEnabled(MODULE_CODES.INVENTORY);
   const toolsEnabled = useModuleEnabled(MODULE_CODES.TOOLS);
@@ -2673,6 +2680,7 @@ export function CreateWOForm({
     title: '',
     description: '',
     assetId: initialAssetId,
+    assetName: '',
     // Section: WO Details
     type: 'corrective' as string,
     priority: 'medium' as string,
@@ -2874,6 +2882,7 @@ export function CreateWOForm({
   const handleSubmit = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if(assetsEnabled&&['breakdown','corrective','emergency','preventive'].includes(form.type)&&!form.assetId){toast.error('Select the registered machine / asset');return;}
+    if(!assetsEnabled&&['breakdown','corrective','emergency'].includes(form.type)&&!form.assetName.trim()){toast.error('Enter the machine / asset name');return;}
     if(form.type==='preventive'&&(form.componentIds.length!==1||!availableComponents.some(c=>c.id===form.componentIds[0]&&c.componentType==='part'))){toast.error('Select one registered part for preventive work');return;}
     if (form.assignType === 'technician' && form.selectedWorkerIds.length > 0 && !form.responsibleSupervisorId) {
       toast.error('Select the responsible supervisor who will verify this work order');
@@ -2890,6 +2899,7 @@ export function CreateWOForm({
       type: form.type,
       priority: form.priority,
       assetId: assetsEnabled ? (form.assetId || undefined) : undefined,
+      assetName: !assetsEnabled ? form.assetName.trim() : undefined,
       departmentId: form.departmentId || undefined,
       tradeActivity: form.tradeActivity,
       technicalDescription: form.technicalDescription || undefined,
@@ -2963,11 +2973,11 @@ export function CreateWOForm({
                   <SelectContent>
                     <SelectItem value="breakdown">Breakdown</SelectItem>
                     <SelectItem value="corrective">Corrective</SelectItem>
-                    <SelectItem value="preventive">Preventive</SelectItem>
+                    {pmEnabled && assetsEnabled && <SelectItem value="preventive">Preventive</SelectItem>}
                     <SelectItem value="emergency">Emergency</SelectItem>
-                    <SelectItem value="inspection">Inspection</SelectItem>
-                    <SelectItem value="project">Project</SelectItem>
-                    <SelectItem value="other">Other</SelectItem>
+                    {!repairsPilot && <SelectItem value="inspection">Inspection</SelectItem>}
+                    {!repairsPilot && <SelectItem value="project">Project</SelectItem>}
+                    {!repairsPilot && <SelectItem value="other">Other</SelectItem>}
                   </SelectContent>
                 </Select>
               </div>
@@ -2992,6 +3002,7 @@ export function CreateWOForm({
                 fetchOptions={async () => { const r = await api.get('/api/assets'); if (r.success && r.data) return (Array.isArray(r.data) ? r.data : []).map((a: any) => ({ value: a.id, label: `${a.name} [${a.assetTag}]`, badge: a.status })); return []; }}
                 placeholder="Select asset..." searchPlaceholder="Search assets..." />
             </div>}
+            {!assetsEnabled && <div className="space-y-1"><Label>Machine / asset name *</Label><Input aria-label="Machine / asset name" value={form.assetName} onChange={e=>updateField('assetName',e.target.value)} placeholder="Enter machine name" required /></div>}
             {/* Mobile: Component selector */}
             {assetsEnabled && form.assetId && (
               <div className="space-y-1">
@@ -3092,6 +3103,7 @@ export function CreateWOForm({
               searchPlaceholder="Search assets by name or tag..."
             />
           </div>}
+          {!assetsEnabled && <div className="space-y-2"><Label>Machine / asset name *</Label><Input aria-label="Machine / asset name" value={form.assetName} onChange={e=>updateField('assetName',e.target.value)} placeholder="Enter machine name" required /></div>}
           <div className="space-y-2">
             <Label>Department {isDepartmentLocked && <span className="text-xs text-muted-foreground">(auto-filled)</span>}</Label>
             {isDepartmentLocked ? (
@@ -3180,12 +3192,12 @@ export function CreateWOForm({
               <SelectContent>
                 <SelectItem value="breakdown">Breakdown</SelectItem>
                 <SelectItem value="corrective">Corrective</SelectItem>
-                <SelectItem value="preventive">Preventive</SelectItem>
+                {pmEnabled && assetsEnabled && <SelectItem value="preventive">Preventive</SelectItem>}
                 <SelectItem value="emergency">Emergency</SelectItem>
-                <SelectItem value="inspection">Inspection</SelectItem>
-                <SelectItem value="project">Project</SelectItem>
-                <SelectItem value="predictive">Predictive</SelectItem>
-                <SelectItem value="other">Other</SelectItem>
+                {!repairsPilot && <SelectItem value="inspection">Inspection</SelectItem>}
+                {!repairsPilot && <SelectItem value="project">Project</SelectItem>}
+                {predictiveEnabled&&!repairsPilot && <SelectItem value="predictive">Predictive</SelectItem>}
+                {!repairsPilot && <SelectItem value="other">Other</SelectItem>}
               </SelectContent>
             </Select>
           </div>
@@ -3214,7 +3226,7 @@ export function CreateWOForm({
                 <SelectItem value="facility">Facility</SelectItem>
                 <SelectItem value="workshop">Workshop</SelectItem>
                 <SelectItem value="instrumentation">Instrumentation</SelectItem>
-                <SelectItem value="other">Other</SelectItem>
+                {!repairsPilot && <SelectItem value="other">Other</SelectItem>}
               </SelectContent>
             </Select>
           </div>

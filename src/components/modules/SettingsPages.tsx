@@ -895,10 +895,10 @@ export function SettingsModulesPage() {
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('licensing');
   const [searchQuery, setSearchQuery] = useState('');
-  const { hasPermission } = useAuthStore();
+  const { hasPermission, isAdmin } = useAuthStore();
   const refreshModules = useNavigationStore(s => s.refreshModules);
-  const canLicense = hasPermission('modules.activate');
-  const canManage = hasPermission('modules.manage');
+  const canLicense = isAdmin() || hasPermission('modules.activate');
+  const canManage = isAdmin() || hasPermission('modules.manage');
 
   useEffect(() => {
     let active = true;
@@ -916,8 +916,8 @@ export function SettingsModulesPage() {
   // Derived stats
   const stats = useMemo(() => {
     const total = modules.length;
-    const licensed = modules.filter(m => m.isActive || m.isCore).length;
-    const active = modules.filter(m => m.isEnabled || m.isCore).length;
+    const licensed = modules.filter(m => m.isLicensed || m.isCore).length;
+    const active = modules.filter(m => m.isOperational || m.isCore).length;
     const core = modules.filter(m => m.isCore).length;
     return { total, licensed, active, core };
   }, [modules]);
@@ -936,16 +936,17 @@ export function SettingsModulesPage() {
   // Licensing tab shows all modules
   const licensingModules = filteredModules;
   // Activation tab shows only licensed modules
-  const activationModules = filteredModules.filter(m => m.isActive || m.isCore);
+  const activationModules = filteredModules.filter(m => m.isLicensed || m.isCore);
 
   const handleLicenseToggle = async (mod: Module) => {
     if (mod.isCore) return;
     const nextIsActive = !mod.isActive;
     const res = await api.patch(`/api/modules/${mod.id}`, { isActive: nextIsActive });
     if (res.success) {
-      setModules(prev => prev.map(m => m.id === mod.id ? { ...m, isActive: nextIsActive, isEnabled: nextIsActive ? m.isEnabled : false } : m));
+      const snapshot = await api.get<Module[]>('/api/modules');
+      if (snapshot.success && snapshot.data) setModules(snapshot.data);
       toast.success(`${mod.name} ${nextIsActive ? 'licensed successfully' : 'license revoked'}`);
-      refreshModules(); // sync sidebar immediately
+      await refreshModules(); // sync sidebar immediately
     } else {
       toast.error(res.error || 'Failed to update module license');
     }
@@ -953,16 +954,17 @@ export function SettingsModulesPage() {
 
   const handleEnableToggle = async (mod: Module) => {
     if (mod.isCore && mod.isEnabled) return;
-    if (!mod.isActive && !mod.isCore) {
+    if (!mod.isLicensed && !mod.isCore) {
       toast.error('Module must be licensed by vendor before it can be enabled');
       return;
     }
     const nextIsEnabled = !mod.isEnabled;
     const res = await api.put(`/api/modules/${mod.id}`, { isEnabled: nextIsEnabled });
     if (res.success) {
-      setModules(prev => prev.map(m => m.id === mod.id ? { ...m, isEnabled: nextIsEnabled } : m));
+      const snapshot = await api.get<Module[]>('/api/modules');
+      if (snapshot.success && snapshot.data) setModules(snapshot.data);
       toast.success(`${mod.name} ${nextIsEnabled ? 'activated' : 'deactivated'}`);
-      refreshModules(); // sync sidebar immediately
+      await refreshModules(); // sync sidebar immediately
     } else {
       toast.error(res.error || 'Failed to update module');
     }
@@ -970,13 +972,13 @@ export function SettingsModulesPage() {
 
   const getLicenseStatus = (mod: Module): { label: string; color: string } => {
     if (mod.isCore) return { label: 'Licensed (Core)', color: 'text-emerald-700 bg-emerald-50' };
-    if (!mod.isActive) return { label: 'Unlicensed', color: 'text-slate-500 bg-slate-100' };
     if (mod.validUntil && new Date(mod.validUntil) < new Date()) return { label: 'Expired', color: 'text-red-600 bg-red-50' };
+    if (!mod.isLicensed) return { label: 'Unlicensed', color: 'text-slate-500 bg-slate-100' };
     return { label: 'Licensed', color: 'text-emerald-700 bg-emerald-50' };
   };
 
   const getCardBorderStyle = (mod: Module): string => {
-    const isEnabled = mod.isEnabled || mod.isCore;
+    const isEnabled = mod.isOperational || mod.isCore;
     const isActive = mod.isActive || mod.isCore;
     if (isEnabled) return 'ring-1 ring-emerald-200 dark:ring-emerald-800 border-0';
     if (isActive) return 'ring-1 ring-amber-200 dark:ring-amber-800 border-0';
@@ -1112,7 +1114,7 @@ export function SettingsModulesPage() {
                       <Switch
                         checked={mod.isActive || mod.isCore}
                         onCheckedChange={() => handleLicenseToggle(mod)}
-                        disabled={mod.isCore}
+                        disabled={mod.isCore || mod.activationLocked}
                         className="shrink-0"
                       />
                     )}
@@ -1135,8 +1137,8 @@ export function SettingsModulesPage() {
                     <div>
                       <p className="text-[10px] text-muted-foreground mb-0.5">Activation</p>
                       <div className="flex items-center gap-1.5">
-                        <div className={`h-1.5 w-1.5 rounded-full ${mod.isEnabled || mod.isCore ? 'bg-emerald-500' : 'bg-slate-300'}`} />
-                        <span className="text-[11px] font-medium">{mod.isEnabled || mod.isCore ? 'Active' : 'Inactive'}</span>
+                        <div className={`h-1.5 w-1.5 rounded-full ${mod.isOperational || mod.isCore ? 'bg-emerald-500' : 'bg-slate-300'}`} />
+                        <span className="text-[11px] font-medium">{mod.isOperational || mod.isCore ? 'Active' : 'Inactive'}</span>
                       </div>
                     </div>
                   </div>
@@ -1179,7 +1181,7 @@ export function SettingsModulesPage() {
           {activationModules.map(mod => {
             const Icon = moduleIconMap[mod.code] || Boxes;
             const borderStyle = getCardBorderStyle(mod);
-            const isEnabled = mod.isEnabled || mod.isCore;
+            const isEnabled = mod.isOperational || mod.isCore;
 
             return (
               <Card key={mod.id} className={`shadow-sm transition-all hover:shadow-md ${borderStyle}`}>
@@ -1208,7 +1210,7 @@ export function SettingsModulesPage() {
                       <Switch
                         checked={isEnabled}
                         onCheckedChange={() => handleEnableToggle(mod)}
-                        disabled={mod.isCore && mod.isEnabled}
+                        disabled={mod.isCore || mod.activationLocked}
                         className="shrink-0"
                       />
                     )}

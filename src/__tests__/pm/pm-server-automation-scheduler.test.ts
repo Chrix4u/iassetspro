@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+const unavailable=vi.hoisted(()=>vi.fn(async (_codes:string[]):Promise<string[]>=>[]));
+vi.mock('@/lib/module-access.server',()=>({getUnavailableOperationalModules:unavailable}));
+
 
 const { add, getJobs } = vi.hoisted(() => ({
   add: vi.fn(async () => 'job-id'),
@@ -21,6 +24,7 @@ import {
 
 describe('server-owned PM automation scheduler', () => {
   beforeEach(() => {
+    unavailable.mockReset(); unavailable.mockResolvedValue([]);
     vi.useFakeTimers();
     add.mockClear();
     getJobs.mockReset();
@@ -99,6 +103,20 @@ describe('server-owned PM automation scheduler', () => {
     expect(reloaded.isPmAutomationSchedulerStarted()).toBe(true);
     reloaded.stopPmAutomationScheduler();
     expect(reloaded.isPmAutomationSchedulerStarted()).toBe(false);
+  });
+
+  it('skips a deactivated PM module even in full installation',async()=>{
+    unavailable.mockResolvedValue(['pm_schedules']);
+    await expect(enqueuePmAutomationTick()).resolves.toBe('module-inactive');
+    expect(getJobs).not.toHaveBeenCalled();expect(add).not.toHaveBeenCalled();
+  });
+
+  it('does not start or enqueue PM in Repairs pilot with a trusted secret', async () => {
+    vi.stubEnv('IASSETSPRO_DEPLOYMENT_PROFILE','repairs-pilot');
+    expect(startPmAutomationScheduler()).toBe(false);
+    await expect(enqueuePmAutomationTick()).rejects.toThrow(/unavailable/);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(getJobs).not.toHaveBeenCalled();expect(add).not.toHaveBeenCalled();
   });
 
   it('does not start when the trusted PM automation secret is absent', async () => {

@@ -12,6 +12,10 @@
 - The previous release remains active until the new PostgreSQL-backed canary passes.
 - Database backups are created with `pg_dump` and verified with `pg_restore --list` before pending migrations are applied.
 
+## Repairs-only company pilot
+
+For a separate company pilot that must not expose PM or unrelated modules, follow [Repairs-only installation and acceptance](REPAIRS_ONLY_PILOT_INSTALLATION.md). Use `IASSETSPRO_DEPLOYMENT_PROFILE=repairs-pilot` only with a dedicated company database, cache, storage, runtime and tested release. Keep the shared engineering installation full.
+
 ## Database configuration
 
 Use a PostgreSQL URL only:

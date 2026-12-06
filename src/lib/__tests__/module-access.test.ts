@@ -111,6 +111,13 @@ describe('module access contract', () => {
     expect(chosen?.isEnabled).toBe(false);
   });
 
+  it('does not borrow another company entitlement or treat a revoked license as valid',()=>{
+    const foreign=moduleState({companyModules:[{companyId:'other-company',isActive:true,isEnabled:true,licensedAt:new Date()}]});
+    expect(pickEffectiveCompanyModule(foreign.companyModules)).toBeNull();
+    expect(isSystemModuleLicensed(foreign)).toBe(false);
+    expect(isSystemModuleLicensed(moduleState({companyModules:[{companyId:'__default__',isActive:false,isEnabled:true,licensedAt:new Date()}]}))).toBe(false);
+  });
+
   it('builds an operational set containing only usable modules', () => {
     const set = buildOperationalModuleSet([
       moduleState({ code: 'assets' }),

@@ -1,4 +1,5 @@
 'use client';
+import { useNavigationStore } from '@/stores/navigationStore';
 
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { toast } from 'sonner';
@@ -54,12 +55,12 @@ import {
   type DragStartEvent,
   type DragEndEvent,
   type DragOverEvent,
+  type UniqueIdentifier,
 } from '@dnd-kit/core';
 import {
   SortableContext,
   useSortable,
   verticalListSortingStrategy,
-  type UniqueIdentifier,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 
@@ -117,6 +118,9 @@ function SLAIndicator({ createdAt, priority }: { createdAt: string; priority: st
 // ============================================================================
 
 export default function PlannerWorkbench() {
+  const predictiveEnabled=useNavigationStore(s=>s.enabledModules?.has('predictive')===true);
+  const pmEnabled=useNavigationStore(s=>s.enabledModules?.has('pm_schedules')===true);
+  const repairsPilot=useNavigationStore(s=>s.enabledModules?.has('__repairs_only_pilot__')===true);
   const { hasPermission, isAdmin, user } = useAuthStore();
 
   // Data state
@@ -243,7 +247,7 @@ export default function PlannerWorkbench() {
     try {
       const [detailRes, milestoneRes] = await Promise.all([
         api.get(`/api/sto/events/${event.id}`),
-        api.get(`/api/sto/events/${event.id}/milestones`).catch(() => ({ success: false })),
+        api.get(`/api/sto/events/${event.id}/milestones`).catch(() => ({ success: false, data: undefined })),
       ]);
       if (detailRes.success && detailRes.data) setStoDetailData(detailRes.data);
       if (milestoneRes.success && milestoneRes.data) {
@@ -1294,8 +1298,8 @@ export default function PlannerWorkbench() {
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="corrective">Corrective</SelectItem>
-                  <SelectItem value="preventive">Preventive</SelectItem>
-                  <SelectItem value="predictive">Predictive</SelectItem>
+                  {pmEnabled&&<SelectItem value="preventive">Preventive</SelectItem>}
+                  {predictiveEnabled&&!repairsPilot&&<SelectItem value="predictive">Predictive</SelectItem>}
                   <SelectItem value="emergency">Emergency</SelectItem>
                 </SelectContent>
               </Select>

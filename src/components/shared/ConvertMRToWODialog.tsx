@@ -1,4 +1,5 @@
 'use client';
+import { useNavigationStore } from '@/stores/navigationStore';
 
 import React, { useEffect, useState, useCallback } from 'react';
 import { toast } from 'sonner';
@@ -63,6 +64,7 @@ interface ConvertForm {
 
 export function ConvertMRToWODialog({ open, onOpenChange, mr, onSuccess }: ConvertMRToWODialogProps) {
   const isMobile = useIsMobile();
+  const repairsPilot=useNavigationStore(s=>s.enabledModules?.has('__repairs_only_pilot__')===true);
 
   const [form, setForm] = useState<ConvertForm>(defaultForm());
   const [loading, setLoading] = useState(false);
@@ -340,9 +342,9 @@ export function ConvertMRToWODialog({ open, onOpenChange, mr, onSuccess }: Conve
             <SelectTrigger className="min-h-[44px]"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="breakdown">Breakdown</SelectItem>
-              <SelectItem value="preventive">Preventive</SelectItem>
+
               <SelectItem value="corrective">Corrective</SelectItem>
-              <SelectItem value="other">Other</SelectItem>
+              {!repairsPilot&&<SelectItem value="other">Other</SelectItem>}
             </SelectContent>
           </Select>
         </div>
@@ -368,7 +370,7 @@ export function ConvertMRToWODialog({ open, onOpenChange, mr, onSuccess }: Conve
               <SelectItem value="civil">Civil</SelectItem>
               <SelectItem value="facility">Facility</SelectItem>
               <SelectItem value="workshop">Workshop</SelectItem>
-              <SelectItem value="other">Other</SelectItem>
+              {!repairsPilot&&<SelectItem value="other">Other</SelectItem>}
             </SelectContent>
           </Select>
         </div>
@@ -675,9 +677,9 @@ export function ConvertMRToWODialog({ open, onOpenChange, mr, onSuccess }: Conve
               <SelectTrigger className="h-12 rounded-xl"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="breakdown">Breakdown</SelectItem>
-                <SelectItem value="preventive">Preventive</SelectItem>
+
                 <SelectItem value="corrective">Corrective</SelectItem>
-                <SelectItem value="other">Other</SelectItem>
+                {!repairsPilot&&<SelectItem value="other">Other</SelectItem>}
               </SelectContent>
             </Select>
           </div>
@@ -704,7 +706,7 @@ export function ConvertMRToWODialog({ open, onOpenChange, mr, onSuccess }: Conve
                   <SelectItem value="civil">Civil</SelectItem>
                   <SelectItem value="facility">Facility</SelectItem>
                   <SelectItem value="workshop">Workshop</SelectItem>
-                  <SelectItem value="other">Other</SelectItem>
+                  {!repairsPilot&&<SelectItem value="other">Other</SelectItem>}
                 </SelectContent>
               </Select>
             </div>

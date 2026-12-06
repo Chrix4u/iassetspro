@@ -469,3 +469,18 @@ This is the public-safe engineering execution ledger. Do not include customer id
 - [x] #825 exact-head CI 47576062109 passed all 11 gates, 64 repairs UAT. Integrated UAT-34 now registers a fresh machine, exact hierarchy, real running/standstill checklist, alarm, corrective order, material custody and verified closure in isolated CI. Main CI 47578445542 passed.
 - [ ] Review rendered screenshot evidence (268 screenshots, 133 distinct subjects; reviewed subset identified truncated repair labels, tall inventory cards, overlapping native date captions). Fix these UI defects and extend broad route audits to 768px tablet. Require targeted DOM geometry regressions plus full CI. No physical certification or production data changes.
 - [ ] Real specialist image generation and physical OEM accuracy remain separate acceptance gates; configuration-only checks cannot prove entitlement.
+
+### Dynamic module-specific installation — 2026-12-06
+- [x] Prior fixed-ceiling candidate #827 exact head 226ebac passed CI 47649076398; not merged. Engineer clarified normal installation must be governed by existing Module Licensing and Activation, not a separate fixed profile.
+- [x] Implement dynamic entitlement authority, audit, revocation, truthful settings state and authenticated registry refresh. Extend shared PM/predictive and other known API guards, asset projections, relevant tabs, PM queue scheduler/worker. Preserve independent company DBs and vendor validity. 61 focused tests passed.
+- [ ] Full revised candidate CI and dedicated dynamic module-toggle browser acceptance; remaining cross-domain projection/alias/worker audit and vendor issuance role/provisioning. No production entitlement changes.
+
+### Standalone Repairs gate — 2026-12-06
+- [x] Correct the outdated UAT fixture source assertion to verify the full-versus-standalone allowlist and dedicated-database guard; 66/66 focused navigation and module policy tests passed.
+- [x] Wire the standalone manual-machine acceptance into mandatory Repairs UAT with its own database, Redis logical database and first-attempt browser result. Document optional Assets/Inventory/Tools and manual machine-name limitations.
+- [ ] Exact-head full CI, normal merge, deployed canary, and independent engineer pilot acceptance remain required. No production entitlements or records changed.
+
+### Exact-head pilot acceptance and full-suite fixture repair — 2026-12-06
+- [x] CI 47656866166 (c86515b5) passed the dedicated fixed-profile Repairs pilot and the independent dynamic Standalone Repairs lifecycle, including license/activation transitions. Lint, Repairs TypeScript, unit tests, migration, production build/container and three platform browser shards also passed.
+- [x] The full Repairs suite reported 57 passes, seven failures and two intentional profile-only skips. All seven failures traced to the missing Digital Twin entitlement in the full UAT fixture (six hidden Visual Explorer tabs and one 403). Add explicit fixture entitlement without changing production licensing; assert Digital Twin remains unavailable in standalone acceptance.
+- [ ] Verify corrected exact-head CI, merge and deployment. Physical acceptance, central vendor administration and off-host recovery remain separate requirements.

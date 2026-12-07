@@ -6,7 +6,7 @@ import type {CustomerInstallationPlan} from './customer-installation-plan';
 type ProbeResult={status:number|null;stdout:string};
 export type HostReservationProbe={run:(command:string,args:string[])=>ProbeResult;path:(path:string)=>'absent'|'present'|'unsafe';freeBytes:(path:string)=>number};
 export const hostReservationProbe:HostReservationProbe={
- run(command,args){const r=spawnSync(command,args,{encoding:'utf8',timeout:5000,maxBuffer:4*1024*1024,env:{PATH:'/usr/sbin:/usr/bin:/sbin:/bin',LANG:'C',LC_ALL:'C'}});return {status:r.error?null:r.status,stdout:r.stdout??''};},
+ run(command,args){const r=spawnSync(command,args,{encoding:'utf8',timeout:5000,maxBuffer:4*1024*1024,env:{NODE_ENV:'production',PATH:'/usr/sbin:/usr/bin:/sbin:/bin',LANG:'C',LC_ALL:'C'}});return {status:r.error?null:r.status,stdout:r.stdout??''};},
  path(path){
   // Check existing ancestors as well as the leaf: dangling symlinks are not free paths.
   const parents:string[]=[];for(let p=path;p!=='/';p=dirname(p))parents.unshift(p);

@@ -11,7 +11,7 @@ export async function GET(request: NextRequest) {
 
     const dashboard = await ObservabilityService.getDashboard();
 
-    return NextResponse.json({ success: true, data: dashboard });
+    return NextResponse.json({ success: true, data: dashboard }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error: unknown) {
     return NextResponse.json({ success: false, error: 'Dashboard failed' }, { status: 500 });
   }

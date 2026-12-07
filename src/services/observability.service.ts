@@ -3,6 +3,7 @@
 // ============================================================================
 
 import { createLogger } from '@/lib/logger';
+import { loadavg } from 'node:os';
 
 const logger = createLogger('observability');
 
@@ -46,11 +47,12 @@ export interface SystemSnapshot {
   timestamp: string;
   uptime: number;
   memory: { rssMB: number; heapUsedMB: number; heapTotalMB: number; externalMB: number };
-  cpu: { loadAvg: number[] };
-  eventLoop: { lagMs: number };
-  activeConnections: number;
-  pendingRequests: number;
-  queueSize: number;
+  cpu: { loadAvg: number[]; usageSeconds: { user: number; system: number } };
+  // null denotes a metric without an installed measurement source.
+  eventLoop: { lagMs: number | null };
+  activeConnections: number | null;
+  pendingRequests: number | null;
+  queueSize: number | null;
 }
 
 // In-memory metrics store
@@ -64,6 +66,7 @@ export class ObservabilityService {
    * Record a metric data point
    */
   static recordMetric(name: string, value: number, tags: Record<string, string> = {}, unit?: string): void {
+    if (!Number.isFinite(value)) return;
     metricsBuffer.push({
       name,
       value,
@@ -142,6 +145,7 @@ export class ObservabilityService {
    */
   static getSystemSnapshot(): SystemSnapshot {
     const mem = process.memoryUsage();
+    const cpu = process.cpuUsage();
 
     return {
       timestamp: new Date().toISOString(),
@@ -152,11 +156,11 @@ export class ObservabilityService {
         heapTotalMB: Math.round(mem.heapTotal / 1024 / 1024),
         externalMB: Math.round(mem.external / 1024 / 1024),
       },
-      cpu: { loadAvg: process.cpuUsage ? [0, 0, 0] : [] },
-      eventLoop: { lagMs: 0 }, // Would need perf_hooks in production
-      activeConnections: 0,
-      pendingRequests: 0,
-      queueSize: 0,
+      cpu: { loadAvg: loadavg(), usageSeconds: { user: cpu.user / 1_000_000, system: cpu.system / 1_000_000 } },
+      eventLoop: { lagMs: null },
+      activeConnections: null,
+      pendingRequests: null,
+      queueSize: null,
     };
   }
 
@@ -209,7 +213,7 @@ export class ObservabilityService {
       const values = points.map(p => p.value);
       return {
         name,
-        latest: values[values.length - 1] || 0,
+        latest: values[values.length - 1],
         avg: values.length > 0 ? Math.round(values.reduce((s, v) => s + v, 0) / values.length * 100) / 100 : 0,
         count: points.length,
       };

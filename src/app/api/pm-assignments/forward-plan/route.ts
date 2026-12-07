@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import type { Prisma } from '@prisma/client';
 import { db } from '@/lib/db';
 import { getSession, hasPermission, isAdmin } from '@/lib/auth';
+import { getUnavailableOperationalModules } from '@/lib/module-access.server';
+import { isPmPartTarget } from '@/lib/maintenance-target-policy';
 import { canAccessPlantStrict, getPlantScope } from '@/lib/plant-scope';
 import type { PmForwardTask, PmForwardBasis } from '@/lib/pm-forward-capacity';
 
@@ -23,10 +25,11 @@ export async function GET(request: NextRequest) {
     }, { status: 401 });
     if (!isAdmin(session) && ![
       'pm_schedules.view', 'pm_schedules.create', 'pm_schedules.update',
-      'pm_analytics.view', 'work_orders.view',
+      'pm_analytics.view',
     ].some((permission) => hasPermission(session, permission))) {
       return NextResponse.json({ success: false, error: 'Insufficient PM planning permission' }, { status: 403 });
     }
+    if ((await getUnavailableOperationalModules(['pm_schedules', 'assets'])).length) return NextResponse.json({ success: false, error: 'PM planning modules unavailable' }, { status: 403 });
     const scope = await getPlantScope(request, session);
     if (scope.denyAccess) return NextResponse.json({
       success: false, error: 'Plant access denied',
@@ -41,6 +44,7 @@ export async function GET(request: NextRequest) {
         ? {}
         : { plantId: { in: scope.isScoped && scope.plantId
           ? [scope.plantId] : scope.accessiblePlantIds } };
+    const now = new Date();
     const assignments = await db.pmScheduleTask.findMany({
       where: {
         isActive: true,
@@ -53,15 +57,15 @@ export async function GET(request: NextRequest) {
         basis: true, activityMode: true, equipmentState: true,
         estimatedMinutes: true, nextDueDate: true, nextDueReading: true,
         lastGeneratedCycleKey: true, recurrenceBasis: true,
-        recurrenceAnchorDate: true, frequencyInterval: true, frequencyUnit: true,
+        recurrenceAnchorDate: true, frequencyInterval: true, frequencyUnit: true, meterName: true,
         asset: { select: {
           name: true, assetTag: true, plantId: true, criticality: true, status: true,
           plant: { select: { name: true } },
         } },
-        component: { select: { name: true, componentCode: true } },
-        pmTask: { select: { taskNumber: true, description: true } },
+        component: { select: { id: true, assetId: true, componentType: true, lifecycleStatus: true, name: true, componentCode: true } },
+        pmTask: { select: { plantId: true, taskNumber: true, description: true } },
         assetMeter: { select: {
-          currentValue: true, name: true, unit: true, lastReadingAt: true, isActive: true,
+          assetId: true, componentId: true, currentValue: true, name: true, unit: true, lastReadingAt: true, isActive: true,
         } },
       },
       orderBy: [{ assetId: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
@@ -79,11 +83,11 @@ export async function GET(request: NextRequest) {
       ? await db.workOrderTaskExecution.findMany({
         where: {
           pmScheduleTaskId: { in: assignments.map((row) => row.id) },
-          workOrder: { is: { status: { notIn: CLOSED_WO_STATUSES } } },
+          workOrder: { is: { type: 'preventive', status: { notIn: CLOSED_WO_STATUSES }, ...(plantId ? {plantId} : scope.isSystemWide ? {} : {plantId:{in:scope.isScoped && scope.plantId ? [scope.plantId] : scope.accessiblePlantIds}}) } },
         },
         select: {
           pmScheduleTaskId: true, pmDueCycleKey: true,
-          workOrder: { select: { id: true, woNumber: true, status: true, plantId: true } },
+          workOrder: { select: { id: true, woNumber: true, status: true, plantId: true, assetId: true } },
         },
         orderBy: { createdAt: 'desc' },
         take: MAX_LINKED_EXECUTIONS + 1,
@@ -98,6 +102,7 @@ export async function GET(request: NextRequest) {
     const executionMap = new Map<string, (typeof executions)[number]>();
     const keys = new Map(assignments.map((row) => [row.id, {
       cycle: row.lastGeneratedCycleKey,
+      assetId: row.assetId,
       plantId: row.asset.plantId,
     }]));
     for (const execution of executions) {
@@ -107,25 +112,27 @@ export async function GET(request: NextRequest) {
       // A wrongly linked cross-plant work order must never be exposed in
       // another plant's planning view, even if the PM task itself is visible.
       if (!execution.workOrder.plantId || task.plantId !== execution.workOrder.plantId) continue;
-      if ((execution.pmDueCycleKey || null) !== (task.cycle || null)) continue;
+      if (task.assetId !== execution.workOrder.assetId || !task.cycle || execution.pmDueCycleKey !== task.cycle) continue;
       if (!executionMap.has(execution.pmScheduleTaskId)) {
         executionMap.set(execution.pmScheduleTaskId, execution);
       }
     }
     const items: PmForwardTask[] = assignments.map((row) => {
-      const basis: PmForwardBasis = row.basis === 'calendar' ? 'calendar'
+      const validTarget = isPmPartTarget(row.assetId, row.component) && row.component?.id === row.componentId && row.pmTask.plantId === row.asset.plantId;
+      const basis: PmForwardBasis = !validTarget ? 'legacy_review' : row.basis === 'calendar' ? 'calendar'
         : row.basis === 'meter' ? 'meter' : 'legacy_review';
-      const execution = executionMap.get(row.id);
-      const reading = row.assetMeter?.isActive === true
-        ? Number(row.assetMeter.currentValue) : null;
+      const execution = validTarget ? executionMap.get(row.id) : undefined;
+      const meter = row.assetMeter;
+      const validMeter = basis === 'meter' && meter?.isActive === true && meter.assetId === row.assetId && (!meter.componentId || meter.componentId === row.componentId) && meter.name === row.meterName && meter.unit === row.frequencyUnit && meter.lastReadingAt && Number.isFinite(meter.lastReadingAt.getTime()) && meter.lastReadingAt <= now && Number.isFinite(meter.currentValue);
+      const reading = validMeter ? meter.currentValue : null;
       return {
         id: row.id, assetId: row.assetId, assetName: row.asset.name,
         assetCode: row.asset.assetTag, assetCriticality: row.asset.criticality,
         assetStatus: row.asset.status,
         plantId: row.asset.plantId, plantName: row.asset.plant.name,
-        componentId: row.componentId, componentName: row.component?.name || null,
-        componentCode: row.component?.componentCode || null,
-        taskNumber: row.pmTask.taskNumber, description: row.pmTask.description,
+        componentId: row.componentId, componentName: validTarget ? row.component?.name || null : null,
+        componentCode: validTarget ? row.component?.componentCode || null : null,
+        taskNumber: row.pmTask.plantId === row.asset.plantId ? row.pmTask.taskNumber : 0, description: row.pmTask.plantId === row.asset.plantId ? row.pmTask.description : 'Task ownership requires review',
         activityMode: row.activityMode, equipmentState: row.equipmentState,
         basis, dueAt: row.nextDueDate?.toISOString() || null,
         recurrenceBasis: row.recurrenceBasis,
@@ -133,9 +140,9 @@ export async function GET(request: NextRequest) {
         frequencyInterval: row.frequencyInterval, frequencyUnit: row.frequencyUnit,
         nextDueReading: row.nextDueReading,
         meterValue: Number.isFinite(reading) ? reading : null,
-        meterUnit: row.assetMeter?.unit || null,
-        meterName: row.assetMeter?.name || null,
-        meterLastReadingAt: row.assetMeter?.lastReadingAt?.toISOString() || null,
+        meterUnit: validMeter ? meter.unit : null,
+        meterName: validMeter ? meter.name : null,
+        meterLastReadingAt: validMeter ? meter.lastReadingAt!.toISOString() : null,
         estimatedMinutes: row.estimatedMinutes,
         openWorkOrder: execution ? {
           id: execution.workOrder.id, woNumber: execution.workOrder.woNumber,
@@ -144,7 +151,7 @@ export async function GET(request: NextRequest) {
       };
     });
     return NextResponse.json({
-      success: true, data: { generatedAt: new Date().toISOString(), items },
+      success: true, data: { generatedAt: now.toISOString(), items },
     }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error: unknown) {
     console.error('[PM forward plan] Could not build read-only planning outlook', error);

@@ -4,7 +4,7 @@ import { NextRequest } from 'next/server';
 const mock = vi.hoisted(() => ({
   session: vi.fn(), admin: vi.fn(), permission: vi.fn(),
   plantScope: vi.fn(), canAccess: vi.fn(),
-  assignments: vi.fn(), executions: vi.fn(),
+  assignments: vi.fn(), executions: vi.fn(), modules: vi.fn(),
 }));
 vi.mock('@/lib/auth', () => ({
   getSession: mock.session, isAdmin: mock.admin, hasPermission: mock.permission,
@@ -12,6 +12,7 @@ vi.mock('@/lib/auth', () => ({
 vi.mock('@/lib/plant-scope', () => ({
   getPlantScope: mock.plantScope, canAccessPlantStrict: mock.canAccess,
 }));
+vi.mock('@/lib/module-access.server', () => ({ getUnavailableOperationalModules: mock.modules }));
 vi.mock('@/lib/db', () => ({
   db: {
     pmScheduleTask: { findMany: mock.assignments },
@@ -34,8 +35,8 @@ const fixture = {
   lastGeneratedCycleKey: 'tbm:pm-1:2026-11-09T19:00:00.000Z',
   asset: { name: 'Mercerizer C314', assetTag: 'C314', plantId: 'plant-1',
     criticality: 'critical', status: 'operational', plant: { name: 'Weaving Plant' } },
-  component: { name: 'Bearing', componentCode: 'C314-21-02' },
-  pmTask: { taskNumber: 8, description: 'Vibration check' },
+  component: { id: 'bearing-1', assetId: 'asset-1', componentType: 'part', lifecycleStatus: 'operational', name: 'Bearing', componentCode: 'C314-21-02' },
+  pmTask: { plantId: 'plant-1', taskNumber: 8, description: 'Vibration check' },
   assetMeter: null,
 };
 describe('plant-scoped enterprise PM forward register', () => {
@@ -44,6 +45,7 @@ describe('plant-scoped enterprise PM forward register', () => {
     mock.session.mockReturnValue({ userId: 'planner-1' });
     mock.admin.mockReturnValue(false);
     mock.permission.mockReturnValue(true);
+    mock.modules.mockResolvedValue([]);
     mock.plantScope.mockResolvedValue({ isSystemWide: false, isScoped: false,
       plantId: null, accessiblePlantIds: ['plant-1'], denyAccess: false });
     mock.canAccess.mockImplementation((_scope, id) => id === 'plant-1');
@@ -105,9 +107,9 @@ describe('plant-scoped enterprise PM forward register', () => {
   it('matches only the current due-cycle work order, not a previous cycle', async () => {
     mock.executions.mockResolvedValue([
       { pmScheduleTaskId: 'pm-1', pmDueCycleKey: 'tbm:pm-1:2026-10-01', workOrder: {
-        id: 'wo-old', woNumber: 'WO-OLD', status: 'planned', plantId: 'plant-1' } },
+        id: 'wo-old', woNumber: 'WO-OLD', status: 'planned', plantId: 'plant-1', assetId: 'asset-1' } },
       { pmScheduleTaskId: 'pm-1', pmDueCycleKey: fixture.lastGeneratedCycleKey, workOrder: {
-        id: 'wo-current', woNumber: 'WO-CURRENT', status: 'draft', plantId: 'plant-1' } },
+        id: 'wo-current', woNumber: 'WO-CURRENT', status: 'draft', plantId: 'plant-1', assetId: 'asset-1' } },
     ]);
     const response = await GET(request());
     expect((await response.json()).data.items[0].openWorkOrder).toMatchObject({
@@ -116,7 +118,7 @@ describe('plant-scoped enterprise PM forward register', () => {
     expect(mock.executions).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
         pmScheduleTaskId: { in: ['pm-1'] },
-        workOrder: { is: { status: { notIn: ['closed', 'verified', 'cancelled'] } } },
+        workOrder: { is: { type: 'preventive', status: { notIn: ['closed', 'verified', 'cancelled'] }, plantId: { in: ['plant-1'] } } },
       }),
     }));
   });
@@ -132,7 +134,7 @@ describe('plant-scoped enterprise PM forward register', () => {
   it('uses only real active meter readings and flags legacy frequency for review', async () => {
     mock.assignments.mockResolvedValue([
       { ...fixture, id: 'meter', basis: 'meter', nextDueDate: null,
-        nextDueReading: 1600, assetMeter: { isActive: true, currentValue: 1595,
+        nextDueReading: 1600, meterName: 'Run Hours', frequencyUnit: 'h', assetMeter: { assetId: 'asset-1', componentId: null, isActive: true, currentValue: 1595,
           name: 'Run Hours', unit: 'h', lastReadingAt: new Date('2026-11-09T10:00:00Z') } },
       { ...fixture, id: 'legacy', basis: null },
     ]);
@@ -140,6 +142,29 @@ describe('plant-scoped enterprise PM forward register', () => {
     const items = (await res.json()).data.items;
     expect(items[0]).toMatchObject({ basis: 'meter', meterValue: 1595, nextDueReading: 1600 });
     expect(items[1].basis).toBe('legacy_review');
+  });
+  it('denies generic work-order viewers and disabled PM or Assets modules', async () => {
+    mock.permission.mockImplementation((_session, permission) => permission === 'work_orders.view');
+    expect((await GET(request())).status).toBe(403);
+    mock.permission.mockReturnValue(true);
+    mock.modules.mockResolvedValue(['assets']);
+    expect((await GET(request())).status).toBe(403);
+    expect(mock.assignments).not.toHaveBeenCalled();
+  });
+  it('refuses unobserved, foreign, wrong-part and wrong-unit meters while retaining observed zero', async () => {
+    const meter = {assetId:'asset-1',componentId:null,isActive:true,currentValue:0,name:'Run Hours',unit:'h',lastReadingAt:new Date('2026-11-09T10:00:00Z')};
+    const task = {...fixture,basis:'meter',meterName:'Run Hours',frequencyUnit:'h',nextDueReading:10};
+    mock.assignments.mockResolvedValue([ {...task,assetMeter:meter}, ...[ {lastReadingAt:null}, {assetId:'foreign'}, {componentId:'foreign'}, {unit:'m'}, {lastReadingAt:new Date('2100-01-01')} ].map((patch,i)=>({...task,id:'bad-'+i,assetMeter:{...meter,...patch}})) ]);
+    const {data}=await (await GET(request())).json();
+    expect(data.items[0].meterValue).toBe(0);
+    for(const item of data.items.slice(1)) expect(item).toMatchObject({meterValue:null,meterName:null,meterUnit:null,meterLastReadingAt:null});
+  });
+  it('does not commit unknown cycles or incorrectly linked work orders and flags invalid part targets',async()=>{
+    mock.assignments.mockResolvedValue([{...fixture,lastGeneratedCycleKey:null},{...fixture,id:'bad-part',component:{...fixture.component,assetId:'foreign'}},{...fixture,id:'other-machine'}]);
+    mock.executions.mockResolvedValue([{pmScheduleTaskId:'pm-1',pmDueCycleKey:null,workOrder:{id:'x',woNumber:'X',status:'draft',plantId:'plant-1',assetId:'asset-1'}},{pmScheduleTaskId:'other-machine',pmDueCycleKey:fixture.lastGeneratedCycleKey,workOrder:{id:'y',woNumber:'Y',status:'draft',plantId:'plant-1',assetId:'foreign'}}]);
+    const {data}=await (await GET(request())).json();
+    expect(data.items.every((item:{openWorkOrder:unknown})=>item.openWorkOrder===null)).toBe(true);
+    expect(data.items[1]).toMatchObject({basis:'legacy_review',componentName:null,componentCode:null});
   });
   it('fails clearly instead of returning a silently truncated plant-wide forecast', async () => {
     mock.assignments.mockResolvedValue(Array(10001).fill(fixture));

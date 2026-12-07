@@ -219,18 +219,20 @@ export function summarizePmComplianceExecutions(
 export async function getPmCompliance(input: {
   client: PmComplianceClient;
   assetId: string;
+  plantId: string;
   now?: Date;
   windowDays?: number;
 }): Promise<PmComplianceResult> {
   const assetId = String(input.assetId || '').trim();
-  if (!assetId) throw new Error('Asset is required');
+  if (!assetId || !input.plantId) throw new Error('Asset and plant are required');
   const now = input.now ? new Date(input.now) : new Date();
   const windowDays = normalizePmComplianceWindowDays(input.windowDays);
 
   const rows = await input.client.workOrderTaskExecution.findMany({
     where: {
+      workOrder: { is: { assetId, plantId: input.plantId, type: 'preventive' } },
       pmScheduleTask: {
-        is: { assetId, scheduleId: null },
+        is: { assetId, scheduleId: null, asset: { is: { plantId: input.plantId } } },
       },
     },
     select: {

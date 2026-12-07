@@ -237,7 +237,7 @@ describe('PM portfolio compliance', () => {
   it('uses one direct-PM execution query scoped to plant and optional department', async () => {
     const client = {
       workOrderTaskExecution: {
-        findMany: vi.fn().mockResolvedValue([row()]),
+        findMany: vi.fn().mockResolvedValue([{...row(),workOrder:{...row().workOrder,assetId:'asset-1'}},{...row({id:'foreign'}),workOrder:{...row().workOrder,assetId:'foreign'}}]),
       },
     };
 
@@ -252,6 +252,7 @@ describe('PM portfolio compliance', () => {
     expect(client.workOrderTaskExecution.findMany).toHaveBeenCalledTimes(1);
     expect(client.workOrderTaskExecution.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: {
+        workOrder: { is: { plantId: 'plant-1', type: 'preventive' } },
         pmScheduleTask: {
           is: {
             scheduleId: null,

@@ -281,6 +281,7 @@ export async function getPmPortfolioCompliance(input: {
 
   const rows = await input.client.workOrderTaskExecution.findMany({
     where: {
+      workOrder: { is: { plantId, type: 'preventive' } },
       pmScheduleTask: {
         is: {
           scheduleId: null,
@@ -300,7 +301,7 @@ export async function getPmPortfolioCompliance(input: {
       completedAt: true,
       createdAt: true,
       updatedAt: true,
-      workOrder: { select: { id: true, woNumber: true, status: true } },
+      workOrder: { select: { id: true, woNumber: true, status: true, assetId: true } },
       pmScheduleTask: {
         select: {
           pmType: true,
@@ -321,5 +322,5 @@ export async function getPmPortfolioCompliance(input: {
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
   });
 
-  return summarizePmPortfolioCompliance(rows as PmPortfolioComplianceExecutionRow[], now, windowDays);
+  return summarizePmPortfolioCompliance(rows.filter(row => row.pmScheduleTask?.asset.id === row.workOrder.assetId) as PmPortfolioComplianceExecutionRow[], now, windowDays);
 }

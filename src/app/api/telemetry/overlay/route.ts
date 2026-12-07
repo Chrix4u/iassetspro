@@ -1,45 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/db';
-import { getSession } from '@/lib/auth';
+import { getSession, hasPermission, isAdmin } from '@/lib/auth';
+import { getPlantScope } from '@/lib/plant-scope';
+import { getUnavailableOperationalModules } from '@/lib/module-access.server';
 import { DiagramTelemetryService } from '@/services/diagramTelemetry.service';
 
 export async function GET(request: NextRequest) {
   try {
-    const session = getSession(request);
-    if (!session) {
-      return NextResponse.json({ success: false, error: 'Not authenticated' }, { status: 401 });
-    }
-
-    const { searchParams } = new URL(request.url);
-    const diagramId = searchParams.get('diagramId');
-
-    if (!diagramId) {
-      return NextResponse.json({ success: false, error: 'diagramId is required' }, { status: 400 });
-    }
-
-    // Build overlay config
-    const config = await DiagramTelemetryService.buildOverlayConfig(diagramId);
-    if (!config) {
-      return NextResponse.json({ success: false, error: 'Diagram not found' }, { status: 404 });
-    }
-
-    // Fetch latest telemetry for all sources
-    const snapshots = await DiagramTelemetryService.fetchSnapshots(config.sources);
-
-    // Get alarm status
-    const alarms = await DiagramTelemetryService.getAlarmStatus(diagramId);
-
-    return NextResponse.json({
-      success: true,
-      data: {
-        config,
-        snapshots,
-        alarms,
-        timestamp: new Date().toISOString(),
-      },
-    });
-  } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Failed to fetch telemetry overlay';
-    return NextResponse.json({ success: false, error: message }, { status: 500 });
+    const session=getSession(request);
+    if(!session)return NextResponse.json({success:false,error:'Not authenticated'},{status:401});
+    if(!isAdmin(session)&&(!hasPermission(session,'digital_twin.view')||!hasPermission(session,'iot_devices.view')))return NextResponse.json({success:false,error:'Forbidden'},{status:403});
+    const diagramId=request.nextUrl.searchParams.get('diagramId');
+    if(!diagramId||diagramId.length>128)return NextResponse.json({success:false,error:'Valid diagramId is required'},{status:400});
+    const scope=await getPlantScope(request,session);
+    if(scope.denyAccess||(await getUnavailableOperationalModules(['digital_twin','iot_sensors'])).length)return NextResponse.json({success:false,error:'Forbidden'},{status:403});
+    const data=await DiagramTelemetryService.readOverlay(diagramId,scope);
+    if(!data)return NextResponse.json({success:false,error:'Diagram not found'},{status:404});
+    return NextResponse.json({success:true,data},{headers:{'Cache-Control':'no-store'}});
+  } catch {
+    return NextResponse.json({success:false,error:'Telemetry overlay unavailable'},{status:500});
   }
 }

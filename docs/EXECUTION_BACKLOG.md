@@ -541,3 +541,5 @@ This is the public-safe engineering execution ledger. Do not include customer id
 
 - [x] #844 exact corrected CI 47723170716 passed 11/11; actual private console and dedicated empty database bootstrap acceptance confirmed in logs, zero touched-file TypeScript diagnostics (179 pre-existing repository-wide). Merged as bda4ff58.
 - [x] Build standalone vendor-console runtime from reviewed dependency graph, bundle service entry point, include only required external Prisma client/runtime, exclude configuration, publish separate checksummed CI artifact. Local package import smoke check passed (~119 MiB). Actual packaged service CI acceptance and host commissioning remain pending.
+
+- [x] #845 exact candidate CI 47727416326 passed 11/11 including actual packaged console and fresh bootstrap. Merged as 3ef39521; main CI 47731246302 pending. #844 production bda4ff58 passed deployment 47729003144. Host account creation refused by authorized VPS connector; no bypass attempted. Handover consolidates verified pilot workflow and explicit commissioning owners; actual customer enrollment, infrastructure and physical UAT remain open.

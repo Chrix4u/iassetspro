@@ -9,6 +9,7 @@ import { useNavigationStore } from '@/stores/navigationStore';
 import { api, apiFetch, getAuthHeaders } from '@/lib/api';
 import type { PageName, User, Role, Permission, Module, UserRole, Notification, CompanyProfile } from '@/types';
 
+import { RowActionsMenu } from '@/components/shared/RowActionsMenu';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -166,7 +167,7 @@ export function SettingsUsersPage() {
                 <TableHead className="hidden lg:table-cell">Department</TableHead>
                 <TableHead className="hidden md:table-cell">Roles</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead className="w-10">Actions</TableHead>
+                <TableHead className="w-14 text-center">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -192,16 +193,12 @@ export function SettingsUsersPage() {
                     <Badge variant={u.status === 'active' ? 'default' : 'secondary'} className={u.status === 'active' ? 'bg-emerald-100 text-emerald-700' : ''}>{u.status}</Badge>
                   </TableCell>
                   <TableCell>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-8 w-8"><MoreHorizontal className="h-4 w-4" /></Button></DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem onClick={() => { setSelectedUser(u); setViewUser(u); setViewOpen(true); }}><Eye className="h-3.5 w-3.5 mr-2" />View</DropdownMenuItem>
-                        {(hasPermission('users.update') || isAdmin()) && <DropdownMenuItem onClick={() => openEdit(u)}><Pencil className="h-3.5 w-3.5 mr-2" />Edit</DropdownMenuItem>}
-                        {isAdmin() && <DropdownMenuItem onClick={()=>setRateUser(u)}><Clock className="h-3.5 w-3.5 mr-2"/>Labor rates</DropdownMenuItem>}
-                        <DropdownMenuItem onClick={() => { setSelectedUser(u); setResetPwd(''); setResetOpen(true); }}><Key className="h-3.5 w-3.5 mr-2" />Reset Password</DropdownMenuItem>
-                        {(hasPermission('users.update') || isAdmin()) && <DropdownMenuItem onClick={() => toggleStatus(u)}>{u.status === 'active' ? <UserPlus className="h-3.5 w-3.5 mr-2" /> : <UserMinus className="h-3.5 w-3.5 mr-2" />}{u.status === 'active' ? 'Deactivate' : 'Activate'}</DropdownMenuItem>}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                    <RowActionsMenu label={`Actions for ${u.fullName}`} actions={[
+                      {label:'View',icon:<Eye />,onSelect:()=>{setSelectedUser(u);setViewUser(u);setViewOpen(true);}},
+                      ...((hasPermission('users.update') || isAdmin())?[{label:'Edit',icon:<Pencil />,onSelect:()=>openEdit(u)}]:[]),
+                      ...(isAdmin()?[{label:'Labor rates',icon:<Clock />,onSelect:()=>setRateUser(u)},{label:'Reset Password',icon:<Key />,onSelect:()=>{setSelectedUser(u);setResetPwd('');setResetOpen(true);}}]:[]),
+                      ...((hasPermission('users.update') || isAdmin())?[{label:u.status==='active'?'Deactivate':'Activate',icon:u.status==='active'?<UserMinus />:<UserPlus />,onSelect:()=>toggleStatus(u),destructive:u.status==='active'}]:[]),
+                    ]} />
                   </TableCell>
                 </TableRow>
               ))}
@@ -1848,7 +1845,7 @@ export function SettingsDepartmentsPage() {
                 <TableHead className="hidden md:table-cell">Plant</TableHead>
                 <TableHead className="hidden lg:table-cell">Supervisor</TableHead>
                 <TableHead className="hidden md:table-cell">Children</TableHead>
-                <TableHead className="w-10">Actions</TableHead>
+                <TableHead className="w-14 text-center">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1866,13 +1863,7 @@ export function SettingsDepartmentsPage() {
                     ) : '-'}
                   </TableCell>
                   <TableCell>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-8 w-8"><MoreHorizontal className="h-4 w-4" /></Button></DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        {(hasPermission('system_settings.update') || isAdmin()) && <DropdownMenuItem onClick={() => openEdit(d)}><Pencil className="h-3.5 w-3.5 mr-2" />Edit</DropdownMenuItem>}
-                        {(hasPermission('system_settings.update') || isAdmin()) && <DropdownMenuItem className="text-red-600" onClick={() => handleDelete(d)}><Trash2 className="h-3.5 w-3.5 mr-2" />Delete</DropdownMenuItem>}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                    <RowActionsMenu label={`Actions for ${d.name}`} actions={(hasPermission('system_settings.update') || isAdmin()) ? [{label:'Edit',icon:<Pencil />,onSelect:()=>openEdit(d)},{label:'Delete',icon:<Trash2 />,onSelect:()=>handleDelete(d),destructive:true}] : []} />
                   </TableCell>
                 </TableRow>
               ))}

@@ -6,6 +6,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { useDigitalTwinStore } from '@/stores/digitalTwinStore';
 import { useNavigationStore } from '@/stores/navigationStore';
 import { api } from '@/lib/api';
+import { RowActionsMenu } from '@/components/shared/RowActionsMenu';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -606,7 +607,7 @@ function TwinListView({
               </TableHead>
             ))}
             <TableHead>Scenes</TableHead>
-            <TableHead className="text-right">Actions</TableHead>
+            <TableHead className="w-14 text-right">Actions</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -666,14 +667,7 @@ function TwinListView({
                 </TableCell>
                 <TableCell className="text-sm">{twin.scenesCount}</TableCell>
                 <TableCell className="text-right" onClick={e => e.stopPropagation()}>
-                  <div className="flex items-center justify-end gap-1">
-                    <Button size="sm" variant="ghost" className="h-7 w-7" onClick={() => onOpenViewer(twin)}>
-                      <Eye className="h-3.5 w-3.5" />
-                    </Button>
-                    <Button size="sm" variant="ghost" className="h-7 w-7" onClick={() => onOpenDiagram(twin)}>
-                      <GitBranch className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
+                  <RowActionsMenu label={`Actions for ${twin.name}`} actions={[{label:'Open viewer',icon:<Eye />,onSelect:()=>onOpenViewer(twin)},{label:'Open diagram',icon:<GitBranch />,onSelect:()=>onOpenDiagram(twin)}]} />
                 </TableCell>
               </TableRow>
             ))

@@ -254,7 +254,7 @@ export default function AssetCategoriesPage() {
             {canManage && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon" className="h-8 w-8">
+                  <Button variant="ghost" size="icon" className="h-9 w-9" aria-label={`Actions for ${cat.name}`}>
                     <MoreHorizontal className="h-4 w-4" />
                   </Button>
                 </DropdownMenuTrigger>
@@ -338,7 +338,7 @@ export default function AssetCategoriesPage() {
                 <TableHead>Status</TableHead>
                 <TableHead className="hidden sm:table-cell text-right">Assets</TableHead>
                 <TableHead className="hidden xl:table-cell">Created</TableHead>
-                <TableHead className="w-10">Actions</TableHead>
+                <TableHead className="w-14 text-center">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>

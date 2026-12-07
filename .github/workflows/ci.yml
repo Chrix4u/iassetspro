@@ -285,6 +285,27 @@ jobs:
             END { exit bad }
           '
 
+      - name: Package independent private vendor console runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          PACKAGE_ROOT="$(mktemp -d)"
+          bash scripts/package-vendor-console.sh "$PACKAGE_ROOT/runtime" "$(git rev-parse HEAD)"
+          ARTIFACT="iassetspro-vendor-console-${GITHUB_SHA}.tar.gz"
+          tar --mode=go-w --dereference --hard-dereference -C "$PACKAGE_ROOT/runtime" -czf "$ARTIFACT" .
+          sha256sum "$ARTIFACT" > "$ARTIFACT.sha256"
+          test "$(tar -xOf "$ARTIFACT" ./RELEASE_SHA | tr -d '\r\n')" = "$(git rev-parse HEAD)"
+
+      - name: Upload separate vendor console runtime
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: vendor-console-runtime
+          path: |
+            iassetspro-vendor-console-*.tar.gz
+            iassetspro-vendor-console-*.tar.gz.sha256
+          retention-days: 7
+          compression-level: 0
+
       - name: Upload production release artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

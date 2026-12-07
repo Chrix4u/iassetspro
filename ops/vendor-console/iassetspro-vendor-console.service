@@ -14,8 +14,8 @@ WorkingDirectory=/opt/iassetspro-vendor-console/current
 Environment=NODE_ENV=production
 Environment=HOME=/var/lib/iassetspro-vendor-console
 UnsetEnvironment=DATABASE_URL DIRECT_URL REDIS_URL AUTH_SECRET JWT_SECRET NEXTAUTH_SECRET
-ExecStartPre=/usr/local/bin/bun --no-env-file scripts/vendor-console.ts /var/lib/iassetspro-vendor-console 8789 --check
-ExecStart=/usr/local/bin/bun --no-env-file scripts/vendor-console.ts /var/lib/iassetspro-vendor-console 8789
+ExecStartPre=/usr/local/bin/bun --no-env-file scripts/vendor-console.js /var/lib/iassetspro-vendor-console 8789 --check
+ExecStart=/usr/local/bin/bun --no-env-file scripts/vendor-console.js /var/lib/iassetspro-vendor-console 8789
 Restart=on-failure
 RestartSec=10s
 TimeoutStartSec=180s

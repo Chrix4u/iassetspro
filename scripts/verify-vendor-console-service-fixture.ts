@@ -34,14 +34,14 @@ export async function verifyVendorConsoleServiceFixture(db:PrismaClient,customer
  const address=probe.address();if(!address||typeof address==='string')throw new Error('Fixture port unavailable');const port=String(address.port);await new Promise<void>(resolve=>probe.close(()=>resolve()));
  const args=['--no-env-file','scripts/vendor-console.ts',directory,port];
  // Do not inherit the owner DSN or other application secrets into the console process.
- const env={PATH:process.env.PATH,HOME:process.env.HOME,CI:'true'};
+ const env:NodeJS.ProcessEnv={PATH:process.env.PATH,HOME:process.env.HOME,CI:'true',NODE_ENV:'production'};
  let child:ReturnType<typeof spawn>|undefined;
  try{
   const check=spawnSync('bun',[...args,'--check'],{env,encoding:'utf8',timeout:45000});
   assert.equal(check.status,0,'Dedicated console preflight failed');assert.match(check.stdout,/configuration-verified/);
-  child=spawn('bun',args,{env,stdio:['ignore','pipe','pipe']});
+  const running=spawn('bun',args,{env,stdio:['ignore','pipe','pipe']});child=running;
   const base='http://127.0.0.1:'+port;
-  let ready=false;for(let i=0;i<100;i++){if(child.exitCode!==null)break;try{const response=await fetch(base,{signal:AbortSignal.timeout(500)});if(response.status===401){ready=true;break;}}catch{/* wait for listener */}await new Promise(r=>setTimeout(r,100));}
+  let ready=false;for(let i=0;i<100;i++){if(running.exitCode!==null)break;try{const response=await fetch(base,{signal:AbortSignal.timeout(500)});if(response.status===401){ready=true;break;}}catch{/* wait for listener */}await new Promise(r=>setTimeout(r,100));}
   assert.ok(ready,'Private console did not start');
   const headers={authorization:'Basic '+Buffer.from(receipt.draft.requestedBy+':'+token).toString('base64')};
   const get=(path:string)=>fetch(base+path,{headers,signal:AbortSignal.timeout(20000)});

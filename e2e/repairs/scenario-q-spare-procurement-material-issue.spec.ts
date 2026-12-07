@@ -245,7 +245,8 @@ test('UAT-17: purchased spare is received, requested from a repair, reserved, pi
     const pickResponsePromise = storePage.waitForResponse((response) =>
       response.request().method() === 'POST' && response.url().endsWith('/api/repairs/material-requests/pick'),
     );
-    await materialRow().getByRole('button', { name: 'Pick', exact: true }).click();
+    await materialRow().getByRole('button', { name: /^Actions for / }).click();
+    await materialRow().page().getByRole('menuitem', { name: 'Pick', exact: true }).click();
     expect((await pickResponsePromise).status()).toBe(200);
 
     const picked = await apiCall(storeToken, 'GET', `/api/repairs/material-requests/${materialRequestId}`);
@@ -266,7 +267,8 @@ test('UAT-17: purchased spare is received, requested from a repair, reserved, pi
 
     await expect(materialRow()).toContainText('Picking');
     const issueResponsePromise = waitForMaterialAction(storePage, materialRequestId, 'issue');
-    await materialRow().getByRole('button', { name: 'Issue', exact: true }).click();
+    await materialRow().getByRole('button', { name: /^Actions for / }).click();
+    await materialRow().page().getByRole('menuitem', { name: 'Issue', exact: true }).click();
     expect((await issueResponsePromise).status()).toBe(200);
 
     const issued = await apiCall(storeToken, 'GET', `/api/repairs/material-requests/${materialRequestId}`);

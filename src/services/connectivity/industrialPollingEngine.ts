@@ -37,7 +37,7 @@ export class IndustrialPollingEngine extends EventEmitter {
   async startSource(sourceId: string, userId: string): Promise<AdapterInstance> {
     const source = await db.telemetryDataSource.findUnique({
       where: { id: sourceId },
-      include: { mappings: { where: { isActive: true } } },
+      include: { mappings: { where: { isActve: true } } }, // Existing persisted Prisma field; no schema change.
     });
     if (!source) throw new Error(`Data source ${sourceId} not found`);
     if (!source.connectionConfig) throw new Error(`No connection config for source ${sourceId}`);

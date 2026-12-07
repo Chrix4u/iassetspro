@@ -512,20 +512,21 @@ jobs:
         run: bunx tsx scripts/verify-vendor-entitlement-fixture.ts
 
       - name: Provision separate fresh installation acceptance database
-        run: docker exec "${{ job.services.postgres.id }}" createdb -U repairs_uat repairs_fresh_install_uat
+        run: |
+          docker exec "${{ job.services.postgres.id }}" psql -U repairs_uat -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE repairs_fresh_owner LOGIN PASSWORD 'repairs_uat_pass' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"
+          docker exec "${{ job.services.postgres.id }}" createdb -U repairs_uat -O repairs_fresh_owner repairs_fresh_install_uat
 
       - name: Verify fresh installation defaults to core only
         env:
-          DATABASE_URL: postgresql://repairs_uat:repairs_uat_pass@127.0.0.1:5432/repairs_fresh_install_uat?schema=public
+          DATABASE_URL: postgresql://repairs_fresh_owner:repairs_uat_pass@127.0.0.1:5432/repairs_fresh_install_uat?schema=public
           IASSETSPRO_DEPLOYMENT_PROFILE: full
         run: |
-          bunx prisma migrate deploy
-          bun run prisma/seed-constants.ts
+          bunx tsx scripts/verify-customer-bootstrap-fixture.ts
           bunx tsx scripts/verify-fresh-installation-fixture.ts
 
       - name: Verify actual first-admin and initial Repairs licensing lifecycle
         env:
-          DATABASE_URL: postgresql://repairs_uat:repairs_uat_pass@127.0.0.1:5432/repairs_fresh_install_uat?schema=public
+          DATABASE_URL: postgresql://repairs_fresh_owner:repairs_uat_pass@127.0.0.1:5432/repairs_fresh_install_uat?schema=public
           REDIS_URL: redis://127.0.0.1:6379/3
           REPAIRS_FRESH_INSTALL_FIXTURE: '1'
           IASSETSPRO_DEPLOYMENT_PROFILE: full

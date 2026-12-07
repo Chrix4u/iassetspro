@@ -1,0 +1,49 @@
+[Unit]
+Description=iAssetsPro private vendor inspection console
+After=network.target
+StartLimitIntervalSec=300
+StartLimitBurst=3
+ConditionPathIsDirectory=/opt/iassetspro-vendor-console/current
+ConditionPathIsDirectory=/var/lib/iassetspro-vendor-console/requests
+
+[Service]
+Type=simple
+User=iassetspro-vendor
+Group=iassetspro-vendor
+WorkingDirectory=/opt/iassetspro-vendor-console/current
+Environment=NODE_ENV=production
+Environment=HOME=/var/lib/iassetspro-vendor-console
+UnsetEnvironment=DATABASE_URL DIRECT_URL REDIS_URL AUTH_SECRET JWT_SECRET NEXTAUTH_SECRET
+ExecStartPre=/usr/local/bin/bun --no-env-file scripts/vendor-console.ts /var/lib/iassetspro-vendor-console 8789 --check
+ExecStart=/usr/local/bin/bun --no-env-file scripts/vendor-console.ts /var/lib/iassetspro-vendor-console 8789
+Restart=on-failure
+RestartSec=10s
+TimeoutStartSec=180s
+TimeoutStopSec=15s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+InaccessiblePaths=-/etc/lightworld -/var/lib/iassetspro
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/var/lib/iassetspro-vendor-console/requests
+ReadOnlyPaths=/var/lib/iassetspro-vendor-console
+MemoryMax=512M
+TasksMax=64
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=iassetspro-vendor-console
+
+[Install]
+WantedBy=multi-user.target

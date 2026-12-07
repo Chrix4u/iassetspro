@@ -15,3 +15,7 @@ After initialization, require the clean-install core-only checks, then use the a
 ## Acceptance boundary
 
 Five focused safety tests cover manifest/connection validation, stable review digest, rejection of existing production targets, privilege and ownership checks, nonempty and shared targets. Real PostgreSQL bootstrap acceptance and its dedicated non-privileged CI fixture remain outstanding. The existing fresh-company CI case independently tests migration, reference seed and first-admin licensing workflow, but does not yet exercise this new bootstrap wrapper. Automatic creation of isolated customer infrastructure, backups, web access and actual customer onboarding remain separate work.
+
+### Integrated acceptance candidate
+
+The hosted CI fresh-installation scenario now provisions its disposable database with a dedicated non-privileged owner, then uses the actual guarded bootstrap wrapper to verify preview, rejection of an incorrect digest, initialization and refusal to initialize the database again. The existing core-only verification and first-administrator/Repairs licensing browser scenario follow. This verifies initialization of an already allocated database, not automated production database allocation or DNS/service provisioning. The new integrated acceptance result is pending.

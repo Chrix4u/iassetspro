@@ -80,7 +80,8 @@ async function createAndApprovePo(page: Page, supplierName: string, itemCode: st
 
   const row = page.locator('tbody tr').filter({ hasText: supplierName }).first();
   await expect(row).toBeVisible();
-  await row.getByRole('button', { name: 'Approve' }).click();
+  await row.getByRole('button', { name: /^Actions for / }).click();
+    await page.getByRole('menuitem', { name: 'Approve', exact: true }).click();
   await expect(row.getByText('APPROVED')).toBeVisible();
 }
 

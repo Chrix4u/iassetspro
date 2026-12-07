@@ -45,3 +45,7 @@ The isolated CI fixture creates a non-login projection reader only within a roll
 ### Actual service acceptance
 
 The hosted standalone Repairs fixture now includes a dedicated disposable login and starts the actual console executable as the non-root CI runner. It uses a new private directory, ephemeral credentials, only the three inspection projections, an isolated loopback port and `bun --no-env-file` with a minimal environment. The checks cover no-listener preflight, authenticated inventory, recorded completion, receipt download, new unsigned request submission, foreign installation denial and rejection of customer mutation routes. The disposable database service container is discarded by CI. The real operator service must similarly start without inheriting the customer application's environment or write credentials. The tests are a commissioning rehearsal, not authorization to enroll real operators or expose a public endpoint.
+
+### Host service deployment
+
+The reviewed systemd deployment template and provisioning boundary are in `ops/vendor-console/`. Use the separate runtime and dedicated account; never attach the private operator console to a customer application's public reverse proxy. The template performs the actual configuration preflight on every start and disables automatic environment loading. Installation, startup and real access enrollment remain outstanding.

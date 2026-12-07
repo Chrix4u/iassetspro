@@ -109,10 +109,10 @@ async function evaluateTbm(input: ScheduledTaskDueInput, now: Date): Promise<Sch
   return result(task, now.getTime() >= dueAt, now.getTime() >= dueAt ? 'tbm_due' : 'tbm_not_due', cycleKey);
 }
 
-async function evaluateUbm(input: ScheduledTaskDueInput): Promise<ScheduledTaskDueResult> {
+async function evaluateUbm(input: ScheduledTaskDueInput, now: Date): Promise<ScheduledTaskDueResult> {
   const { task } = input;
   const threshold = finiteNumber(task.nextDueReading);
-  if (!task.meterName || !task.frequencyUnit || threshold === null) {
+  if (!task.meterName || !task.frequencyUnit || threshold === null || threshold < 0) {
     return result(task, false, 'ubm_plan_invalid', null);
   }
 
@@ -120,13 +120,13 @@ async function evaluateUbm(input: ScheduledTaskDueInput): Promise<ScheduledTaskD
   if (task.assetMeterId) {
     const meter = await input.client.assetMeter.findUnique({
       where: { id: task.assetMeterId },
-      select: { id: true, assetId: true, name: true, unit: true, currentValue: true, lastReadingAt: true, isActive: true },
+      select: { id: true, assetId: true, componentId: true, name: true, unit: true, currentValue: true, lastReadingAt: true, isActive: true },
     });
     const value = finiteNumber(meter?.currentValue);
-    if (!meter || !meter.isActive || meter.assetId !== input.assetId || meter.name !== task.meterName || meter.unit !== task.frequencyUnit || value === null) {
+    if (!meter || !meter.isActive || meter.assetId !== input.assetId || (meter.componentId && meter.componentId !== input.componentId) || meter.name !== task.meterName || meter.unit !== task.frequencyUnit || value === null || value < 0) {
       return result(task, false, 'ubm_source_unavailable', cycleKey);
     }
-    if (!meter.lastReadingAt) {
+    if (!meter.lastReadingAt || !Number.isFinite(meter.lastReadingAt.getTime()) || meter.lastReadingAt > now) {
       return result(task, false, 'ubm_source_unobserved', cycleKey);
     }
     const source: ScheduledTaskDueSource = {
@@ -147,7 +147,8 @@ async function evaluateUbm(input: ScheduledTaskDueInput): Promise<ScheduledTaskD
     select: { id: true, value: true, meterName: true, unit: true, readingDate: true, createdAt: true },
   });
   const value = finiteNumber(reading?.value);
-  if (!reading || value === null) return result(task, false, 'ubm_source_unavailable', cycleKey);
+  if (!reading || value === null || value < 0) return result(task, false, 'ubm_source_unavailable', cycleKey);
+  if (!reading.readingDate || !Number.isFinite(reading.readingDate.getTime()) || reading.readingDate > now) return result(task, false, 'ubm_source_unobserved', cycleKey);
 
   const source: ScheduledTaskDueSource = {
     type: 'meter',
@@ -155,7 +156,7 @@ async function evaluateUbm(input: ScheduledTaskDueInput): Promise<ScheduledTaskD
     metric: reading.meterName,
     unit: reading.unit,
     value,
-    observedAt: reading.readingDate || reading.createdAt || null,
+    observedAt: reading.readingDate,
   };
   const due = value >= threshold;
   return result(task, due, due ? 'ubm_due' : 'ubm_not_due', cycleKey, value, source);
@@ -279,7 +280,7 @@ export async function evaluateScheduledTaskDue(input: ScheduledTaskDueInput): Pr
   // Legacy schedule-backed tasks intentionally retain maintenance-mode-driven behavior.
   if (input.task.scheduleId === null) {
     if (input.task.basis === 'calendar') return evaluateTbm(input, now);
-    if (input.task.basis === 'meter') return evaluateUbm(input);
+    if (input.task.basis === 'meter') return evaluateUbm(input, now);
     if (input.task.maintenanceMode === 'cbm') return evaluateCbm(input, now);
     if (input.task.maintenanceMode === 'fbm') {
       return result(input.task, false, 'fbm_waiting_for_failure', `fbm:${input.task.id}:${input.task.lastCompletedAt?.toISOString() || 'initial'}`);
@@ -289,7 +290,7 @@ export async function evaluateScheduledTaskDue(input: ScheduledTaskDueInput): Pr
 
   switch (input.task.maintenanceMode) {
     case 'tbm': return evaluateTbm(input, now);
-    case 'ubm': return evaluateUbm(input);
+    case 'ubm': return evaluateUbm(input, now);
     case 'cbm': return evaluateCbm(input, now);
     case 'fbm': return result(input.task, false, 'fbm_waiting_for_failure', `fbm:${input.task.id}:${input.task.lastCompletedAt?.toISOString() || 'initial'}`);
     default: return result(input.task, false, 'unsupported_mode', null);

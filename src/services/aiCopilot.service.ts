@@ -94,28 +94,11 @@ export class AiCopilotService {
   /**
    * Process a troubleshooting query
    */
-  static async troubleshoot(context: TroubleshootingContext, query: string): Promise<CopilotResponse> {
+  static async troubleshoot(context: TroubleshootingContext, query: string, evidence?: { asset?: { id: string; name: string; assetTag: string; condition: string | null; criticality: string | null }; workOrderId?: string }): Promise<CopilotResponse> {
     const queryLower = query.toLowerCase();
 
-    // Get asset context if available
-    let assetContext = '';
-    if (context.assetId) {
-      try {
-        const asset = await db.asset.findUnique({
-          where: { id: context.assetId },
-          select: { name: true, description: true, assetTag: true, condition: true, criticality: true },
-        });
-        if (asset) {
-          assetContext = `\nAsset: ${asset.name} (${asset.assetTag}), Condition: ${asset.condition}, Criticality: ${asset.criticality}`;
-
-          // Get health score
-          const health = await PredictiveEngine.calculateHealthScore(context.assetId).catch(() => null);
-          if (health) {
-            assetContext += `, Health Score: ${health.score}/100 (${health.level})`;
-          }
-        }
-      } catch { /* skip */ }
-    }
+    // Only server-authorized facts supplied by the calling route are evidence.
+    const assetContext = evidence?.asset ? `\nAsset: ${evidence.asset.name} (${evidence.asset.assetTag}), Condition: ${evidence.asset.condition ?? 'unknown'}, Criticality: ${evidence.asset.criticality ?? 'unknown'}` : '';
 
     // Match against troubleshooting rules
     let bestMatch = TROUBLESHOOTING_RULES[0];
@@ -149,18 +132,14 @@ export class AiCopilotService {
       : `I'll help troubleshoot this issue.${assetContext}\n\nBased on the symptoms described, I recommend:\n1. Gather more specific data about the failure conditions\n2. Check equipment operating parameters against design specifications\n3. Review recent maintenance history for patterns\n4. Consult equipment manufacturer documentation\n\n⚠️ Please provide more specific symptoms or failure mode for targeted recommendations.`;
 
     const sources: Array<{ type: string; id: string; title: string }> = [];
-    if (context.assetId) {
-      sources.push({ type: 'asset', id: context.assetId, title: 'Asset Record' });
-    }
-    if (context.workOrderId) {
-      sources.push({ type: 'work_order', id: context.workOrderId, title: 'Work Order' });
-    }
+    if (evidence?.asset) sources.push({ type: 'asset', id: evidence.asset.id, title: 'Asset Record' });
+    if (evidence?.workOrderId) sources.push({ type: 'work_order', id: evidence.workOrderId, title: 'Work Order' });
 
     return {
       message,
       confidence,
       sources,
-      suggestedActions: bestMatch ? bestMatch.actions : ['Gather more diagnostic data', 'Review equipment manual', 'Contact OEM support'],
+      suggestedActions: hasGoodMatch ? bestMatch.actions : ['Gather more diagnostic data', 'Review equipment manual', 'Contact OEM support'],
       timestamp: new Date().toISOString(),
     };
   }
@@ -218,10 +197,10 @@ export class AiCopilotService {
 
       // Get failure history
       const failures = await db.failureRecord.findMany({
-        where: { assetId, createdAt: { gte: new Date(Date.now() - 365 * 86400000) } },
-        orderBy: { createdAt: 'desc' },
+        where: { assetId, detectedAt: { gte: new Date(Date.now() - 365 * 86400000) } },
+        orderBy: { detectedAt: 'desc' },
         take: 20,
-        select: { id: true, failureMode: true, failureSeverity: true, createdAt: true },
+        select: { id: true, failureMode: true, failureSeverity: true, detectedAt: true },
       });
 
       // Get WO history
@@ -233,26 +212,25 @@ export class AiCopilotService {
       });
 
       const totalWOs = workOrders.length;
-      const completedWOs = workOrders.filter(wo => wo.status === 'completed' || wo.status === 'closed').length;
-      const totalHours = workOrders.reduce((s, wo) => s + (wo.actualHours || 0), 0);
-      const avgHours = totalWOs > 0 ? Math.round(totalHours / completedWOs) : 0;
+      const completed = workOrders.filter(wo => ['completed', 'verified', 'closed'].includes(wo.status));
+      const completedWOs = completed.length;
+      const totalHours = completed.reduce((s, wo) => s + (wo.actualHours || 0), 0);
+      const avgHours = completedWOs > 0 ? Math.round(totalHours / completedWOs) : null;
 
       const failureModes = [...new Set(failures.map(f => f.failureMode))].filter(Boolean);
-      const topSeverity = failures.length > 0
-        ? failures.sort((a, b) => (a.failureSeverity || '').localeCompare(b.failureSeverity || ''))[0]?.failureSeverity
-        : 'none';
+      const topSeverity = ['critical', 'high', 'medium', 'low'].find(level => failures.some(f => f.failureSeverity === level)) ?? (failures.length ? 'unknown' : 'none');
 
       const message = `## Reliability Analysis\n\n` +
         `**Health Score:** ${health.score}/100 (${health.level})\n` +
-        `**Work Orders (12mo):** ${totalWOs} (${completedWOs} completed)\n` +
-        `**Total Maintenance Hours:** ${totalHours}h (avg: ${avgHours}h/WO)\n` +
-        `**Failure Events:** ${failures.length}\n` +
+        `**Recent Work Orders (up to 20, last 12mo):** ${totalWOs} (${completedWOs} completed)\n` +
+        `**Completed Maintenance Hours:** ${totalHours}h (avg: ${avgHours === null ? 'N/A' : `${avgHours}h/WO`})\n` +
+        `**Recent Failure Events (up to 20):** ${failures.length}\n` +
         `**Common Failure Modes:** ${failureModes.length > 0 ? failureModes.join(', ') : 'None recorded'}\n` +
         `**Top Severity:** ${topSeverity || 'N/A'}\n\n` +
         `**Assessment:**\n` +
         (health.score >= 70 ? 'Asset reliability is within acceptable range.' : 'Asset reliability is below target — corrective action recommended.') +
         '\n' +
-        (avgHours > 8 ? '\n⚠️ Average WO hours are high — investigate root causes.' : '') +
+        (avgHours !== null && avgHours > 8 ? '\n⚠️ Average WO hours are high — investigate root causes.' : '') +
         (failures.length > 5 ? '\n⚠️ High failure frequency — review PM effectiveness.' : '');
 
       return {

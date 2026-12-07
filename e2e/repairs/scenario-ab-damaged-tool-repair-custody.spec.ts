@@ -181,7 +181,8 @@ test('UAT-27: damaged tool quantity stays quarantined until store/QC acceptance'
       const row = page.locator('tr').filter({ hasText: damageReportNumber });
       await expect(row).toBeVisible({ timeout: 20_000 });
       await expect(row.getByText('Awaiting Qc', { exact: true })).toBeVisible();
-      await row.getByRole('button', { name: 'Accept QC' }).click();
+      await row.getByRole('button', { name: /^Actions for / }).click();
+      await page.getByRole('menuitem', { name: 'Accept QC', exact: true }).click();
       await expect(page.getByText('Accept Repaired Tool', { exact: true })).toBeVisible();
       await page.getByLabel('QC Notes').fill('UAT-27 functional ratchet test passed');
       await page.getByRole('button', { name: 'Accept QC' }).last().click();

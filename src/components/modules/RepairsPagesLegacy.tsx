@@ -207,7 +207,7 @@ function RejectDialog({ open, onClose, onConfirm, title }: {
   useEffect(() => { if (!open) setReason(''); }, [open]);
   return (
     <ResponsiveDialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
-      
+
         <div className="space-y-1.5 mb-4"><h2 className="text-lg font-semibold leading-none tracking-tight">{title}</h2><p className="text-sm text-muted-foreground">Please provide a reason (minimum 10 characters).</p></div>
         <Textarea value={reason} onChange={e => setReason(e.target.value)} placeholder="Reason for rejection..." rows={3} />
         {reason.length > 0 && reason.length < 10 && <p className="text-xs text-amber-600">{10 - reason.length} more characters needed</p>}
@@ -215,7 +215,7 @@ function RejectDialog({ open, onClose, onConfirm, title }: {
           <Button variant="outline" onClick={onClose}>Cancel</Button>
           <Button variant="destructive" disabled={reason.trim().length < 10} onClick={() => { onConfirm(reason); onClose(); }}>Reject</Button>
         </div>
-      
+
     </ResponsiveDialog>
   );
 }
@@ -231,7 +231,7 @@ function QuantityDialog({ open, onClose, onConfirm, title, description, max, fie
   const valid = !isNaN(q) && q > 0 && q <= max && !!condition;
   return (
     <ResponsiveDialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
-      
+
         <div className="space-y-1.5 mb-4"><h2 className="text-lg font-semibold leading-none tracking-tight">{title}</h2><p className="text-sm text-muted-foreground">{description}</p></div>
         <div className="space-y-2">
           <Label>{fieldLabel}</Label>
@@ -256,7 +256,7 @@ function QuantityDialog({ open, onClose, onConfirm, title, description, max, fie
           <Button variant="outline" onClick={onClose}>Cancel</Button>
           <Button className="bg-emerald-600 hover:bg-emerald-700 text-white" disabled={!valid} onClick={() => { onConfirm(q, condition); onClose(); }}>Confirm</Button>
         </div>
-      
+
     </ResponsiveDialog>
   );
 }
@@ -274,7 +274,7 @@ function ConditionSelectDialog({ open, onClose, onConfirm }: {
   ];
   return (
     <ResponsiveDialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
-      
+
         <div className="space-y-1.5 mb-4"><h2 className="text-lg font-semibold leading-none tracking-tight">Select Tool Condition</h2><p className="text-sm text-muted-foreground">Assess the current condition of the tool.</p></div>
         <div className="grid grid-cols-2 gap-2">
           {options.map(o => (
@@ -288,7 +288,7 @@ function ConditionSelectDialog({ open, onClose, onConfirm }: {
           <Button variant="outline" onClick={onClose}>Cancel</Button>
           <Button className="bg-emerald-600 hover:bg-emerald-700 text-white" onClick={() => { onConfirm(condition); onClose(); }}>Confirm</Button>
         </div>
-      
+
     </ResponsiveDialog>
   );
 }
@@ -844,7 +844,7 @@ export function RepairMaterialRequestsPage() {
                     <TableHead className="w-[180px]">Status</TableHead>
                     <TableHead className="w-[130px]">Requested By</TableHead>
                     <TableHead className="w-[110px]">Time</TableHead>
-                    <TableHead className="w-[140px] text-right">Actions</TableHead>
+                    <TableHead className="w-14 text-right">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -877,51 +877,46 @@ export function RepairMaterialRequestsPage() {
                       <TableCell><OverduePulse isOverdue={r.isOverdue} date={r.createdAt} /></TableCell>
                       <TableCell>
                         <div className="flex items-center justify-end gap-1" onClick={e => e.stopPropagation()}>
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-9 w-9" aria-label={`Actions for ${r.itemName}`}><MoreHorizontal className="h-3.5 w-3.5" /></Button></DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" collisionPadding={8} className="min-w-48">
+                              <DropdownMenuItem onClick={() => { setDetailItem(r); setDetailOpen(true); }}><Eye className="h-4 w-4 mr-2" /> View Details</DropdownMenuItem>
+                              {(hasPermission('repair_material_requests.update') || hasPermission('work_orders.update') || isAdmin()) && r.status === 'pending' && r.requestedBy?.id === user?.id && <DropdownMenuItem className="text-red-600" onClick={() => handleDelete(r.id)}><Ban className="h-4 w-4 mr-2" /> Cancel</DropdownMenuItem>}
                           {r.status === 'pending' && canApproveAsSupervisor(r, user, 'repair_material_requests.update') && (
                             <>
-                              <TooltipProvider><Tooltip><TooltipTrigger asChild><Button size="sm" variant="ghost" className="h-7 px-2 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50" onClick={() => handleAction(r.id, 'supervisor_approve')}><CheckCircle2 className="h-3.5 w-3.5" /></Button></TooltipTrigger><TooltipContent>Approve</TooltipContent></Tooltip></TooltipProvider>
-                              <TooltipProvider><Tooltip><TooltipTrigger asChild><Button size="sm" variant="ghost" className="h-7 px-2 text-red-500 hover:text-red-600 hover:bg-red-50" onClick={() => { setRejectTarget({ id: r.id, action: 'supervisor_reject' }); setRejectOpen(true); }}><XCircle className="h-3.5 w-3.5" /></Button></TooltipTrigger><TooltipContent>Reject</TooltipContent></Tooltip></TooltipProvider>
+                              <DropdownMenuItem onSelect={() => handleAction(r.id, 'supervisor_approve')}><CheckCircle2 className="h-3.5 w-3.5" /> Approve</DropdownMenuItem>
+                              <DropdownMenuItem onSelect={() => { setRejectTarget({ id: r.id, action: 'supervisor_reject' }); setRejectOpen(true); }} variant="destructive"><XCircle className="h-3.5 w-3.5" /> Reject</DropdownMenuItem>
                             </>
                           )}
                           {r.status === 'supervisor_approved' && canApproveAsStore(user, 'repair_material_requests.update') && (
                             <>
-                              <TooltipProvider><Tooltip><TooltipTrigger asChild><Button size="sm" variant="ghost" className="h-7 px-2 text-teal-600 hover:text-teal-700 hover:bg-teal-50" onClick={() => handleAction(r.id, 'storekeeper_approve')}><Warehouse className="h-3.5 w-3.5" /></Button></TooltipTrigger><TooltipContent>Store Approve</TooltipContent></Tooltip></TooltipProvider>
-                              <TooltipProvider><Tooltip><TooltipTrigger asChild><Button size="sm" variant="ghost" className="h-7 px-2 text-red-500 hover:text-red-600 hover:bg-red-50" onClick={() => { setRejectTarget({ id: r.id, action: 'storekeeper_reject' }); setRejectOpen(true); }}><XCircle className="h-3.5 w-3.5" /></Button></TooltipTrigger><TooltipContent>Reject</TooltipContent></Tooltip></TooltipProvider>
+                              <DropdownMenuItem onSelect={() => handleAction(r.id, 'storekeeper_approve')}><Warehouse className="h-3.5 w-3.5" /> Store Approve</DropdownMenuItem>
+                              <DropdownMenuItem onSelect={() => { setRejectTarget({ id: r.id, action: 'storekeeper_reject' }); setRejectOpen(true); }} variant="destructive"><XCircle className="h-3.5 w-3.5" /> Reject</DropdownMenuItem>
                             </>
                           )}
                           {r.status === 'storekeeper_approved' && canApproveAsStore(user, 'repair_material_requests.update') && (
-                            <Button size="sm" className="h-7 gap-1 bg-violet-600 hover:bg-violet-700 text-white" onClick={(e) => { e.stopPropagation(); handlePick(r.id); }} disabled={submitting}>
-                              <PackageOpen className="h-3.5 w-3.5" /> Pick
-                            </Button>
+                            <DropdownMenuItem onSelect={() => { handlePick(r.id); }} disabled={submitting}><PackageOpen className="h-3.5 w-3.5" /> Pick
+                            </DropdownMenuItem>
                           )}
                           {r.status === 'picking' && canApproveAsStore(user, 'repair_material_requests.update') && (
-                            <Button size="sm" className="h-7 gap-1 bg-emerald-600 hover:bg-emerald-700 text-white" onClick={(e) => { e.stopPropagation(); handleAction(r.id, 'issue', { approvedQuantity: r.quantityApproved }); }} disabled={submitting}>
-                              <PackageCheck className="h-3.5 w-3.5" /> Issue
-                            </Button>
+                            <DropdownMenuItem onSelect={() => { handleAction(r.id, 'issue', { approvedQuantity: r.quantityApproved }); }} disabled={submitting}><PackageCheck className="h-3.5 w-3.5" /> Issue
+                            </DropdownMenuItem>
                           )}
                           {['issued', 'partially_returned', 'fully_returned'].includes(r.status) && canDeclareMaterialUsage(r, user) && (
-                            <Button size="sm" variant="outline" className="h-7 gap-1 border-sky-400 text-sky-700 hover:bg-sky-50" onClick={(e) => { e.stopPropagation(); openUsageDeclaration(r); }}>
-                              <ClipboardList className="h-3.5 w-3.5" /> Record Usage / Return
-                            </Button>
+                            <DropdownMenuItem onSelect={() => { openUsageDeclaration(r); }}><ClipboardList className="h-3.5 w-3.5" /> Record Usage / Return
+                            </DropdownMenuItem>
                           )}
                           {['issued', 'partially_returned', 'fully_returned'].includes(r.status) && canApproveAsStore(user, 'repair_material_requests.update') && (
                             <>
-                              <Button size="sm" variant="outline" className="h-7 gap-1 border-violet-400 text-violet-700 hover:bg-violet-50" onClick={(e) => { e.stopPropagation(); openStoreReconcile(r); }}>
-                                <PackageCheck className="h-3.5 w-3.5" /> Verify & Reconcile
-                              </Button>
+                              <DropdownMenuItem onSelect={() => { openStoreReconcile(r); }}><PackageCheck className="h-3.5 w-3.5" /> Verify & Reconcile
+                              </DropdownMenuItem>
                               {(r.quantityReturned ?? 0) < (r.quantityIssued ?? 0) && (
-                                <Button size="sm" variant="outline" className="h-7 gap-1 border-amber-400 text-amber-700 hover:bg-amber-50" onClick={(e) => { e.stopPropagation(); setQtyTarget({ id: r.id, action: 'record_return', max: Math.max(0, (r.quantityIssued || 0) - (r.quantityReturned || 0)), field: 'quantityReturned' }); setQtyOpen(true); }}>
-                                  <RotateCcw className="h-3.5 w-3.5" /> Record Return
-                                </Button>
+                                <DropdownMenuItem onSelect={() => { setQtyTarget({ id: r.id, action: 'record_return', max: Math.max(0, (r.quantityIssued || 0) - (r.quantityReturned || 0)), field: 'quantityReturned' }); setQtyOpen(true); }}><RotateCcw className="h-3.5 w-3.5" /> Record Return
+                                </DropdownMenuItem>
                               )}
                             </>
                           )}
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-7 w-7"><MoreHorizontal className="h-3.5 w-3.5" /></Button></DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
-                              <DropdownMenuItem onClick={() => { setDetailItem(r); setDetailOpen(true); }}><Eye className="h-4 w-4 mr-2" /> View Details</DropdownMenuItem>
-                              {(hasPermission('repair_material_requests.update') || hasPermission('work_orders.update') || isAdmin()) && r.status === 'pending' && r.requestedBy?.id === user?.id && <DropdownMenuItem className="text-red-600" onClick={() => handleDelete(r.id)}><Ban className="h-4 w-4 mr-2" /> Cancel</DropdownMenuItem>}
-                            </DropdownMenuContent>
+                          </DropdownMenuContent>
                           </DropdownMenu>
                         </div>
                       </TableCell>
@@ -1058,7 +1053,7 @@ export function RepairMaterialRequestsPage() {
 
       {/* Create Dialog */}
       <ResponsiveDialog open={createOpen} onOpenChange={setCreateOpen}>
-        
+
           <div className="space-y-1.5 mb-4"><h2 className="text-lg font-semibold leading-none tracking-tight">New Material Request</h2><p className="text-sm text-muted-foreground">Request materials/spare parts for a work order</p></div>
           <div className="space-y-4">
             <div><Label>Work Order *</Label><AsyncSearchableSelect value={createForm.workOrderId} onValueChange={(v) => setCreateForm(f => ({ ...f, workOrderId: v, componentRegistryId: '' }))} placeholder="Select work order..." searchPlaceholder="Search work orders..." fetchOptions={async () => { const res = await api.get('/api/work-orders?limit=999'); if (res.success && Array.isArray(res.data)) return res.data.map((w: any) => ({ value: w.id, label: `${w.woNumber} — ${w.title}` })); return []; }} /></div>
@@ -1075,7 +1070,7 @@ export function RepairMaterialRequestsPage() {
             <div><Label>Notes</Label><Textarea value={createForm.notes} onChange={(e) => setCreateForm({ ...createForm, notes: e.target.value })} placeholder="Additional information..." rows={2} /></div>
           </div>
           <div className="flex flex-col-reverse gap-2 mt-4 sm:flex-row sm:justify-end"><Button variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button><Button onClick={handleCreate} disabled={submitting} className="gap-2"><Send className="h-4 w-4" /> Submit Request</Button></div>
-        
+
       </ResponsiveDialog>
 
       <RejectDialog open={rejectOpen} onClose={() => { setRejectOpen(false); setRejectTarget(null); }} onConfirm={(reason) => { if (rejectTarget) handleAction(rejectTarget.id, rejectTarget.action, { notes: reason }); }} title="Reject Material Request" />
@@ -1124,7 +1119,7 @@ export function RepairMaterialRequestsPage() {
 
       {/* Reconciliation Dialog */}
       <ResponsiveDialog open={reconcileOpen} onOpenChange={(v) => { if (!v) { setReconcileOpen(false); setReconcileTarget(null); setReconcileForm({ consumedQty: '', wastedQty: '', returnCondition: '', notes: '' }); } }}>
-        
+
           <div className="space-y-1.5 mb-4">
             <h2 className="text-lg font-semibold leading-none tracking-tight">Verify Return & Reconcile</h2>
             <p className="text-sm text-muted-foreground">Verify the technician declaration and physical return for {reconcileTarget?.itemName} — Issued: {reconcileTarget?.quantityIssued} {reconcileTarget?.unit}</p>
@@ -1202,7 +1197,7 @@ export function RepairMaterialRequestsPage() {
               <PackageCheck className="h-4 w-4" /> Confirm Reconciliation
             </Button>
           </div>
-        
+
       </ResponsiveDialog>
       <ResponsiveDialog open={!!reserveTarget} onOpenChange={open=>{if(!open)setReserveTarget(null);}}>
         {reserveTarget&&<div className="space-y-3"><div><h2 className="text-lg font-semibold">Reserve material for repair</h2><p className="text-sm text-muted-foreground">{reserveTarget.itemName} — {reserveTarget.quantityApproved} {reserveTarget.unit}. Choose the physical source. Unused serviceable material is returned to this recorded location.</p></div>
@@ -2604,7 +2599,7 @@ export function RepairToolTransfersPage() {
                   <TableHead className="w-[100px]">To</TableHead>
                   <TableHead className="w-[160px]">Status</TableHead>
                   <TableHead className="w-[110px]">Time</TableHead>
-                  <TableHead className="w-[130px] text-right">Actions</TableHead>
+                  <TableHead className="w-14 text-right">Actions</TableHead>
                 </TableRow></TableHeader>
                 <TableBody>
                   {filtered.map((t, idx) => (
@@ -2636,33 +2631,32 @@ export function RepairToolTransfersPage() {
                       <TableCell><OverduePulse isOverdue={t.isOverdue} date={t.createdAt} /></TableCell>
                       <TableCell>
                         <div className="flex items-center justify-end gap-1" onClick={e => e.stopPropagation()}>
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-9 w-9" aria-label={`Actions for ${t.id}`}><MoreHorizontal className="h-3.5 w-3.5" /></Button></DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" collisionPadding={8} className="min-w-48">
+                              <DropdownMenuItem onClick={() => { setDetailItem(t); setDetailOpen(true); }}><Eye className="h-4 w-4 mr-2" /> View Details</DropdownMenuItem>
                           {/* Approve / Reject — store keeper / tools shop attendant only */}
                           {canApproveAsStore(user) && (
-                            <div className="flex items-center gap-1">
+                            <>
                               {t.status === 'pending' && (<>
-                                <Button size="sm" className="h-7 gap-1 bg-emerald-600 hover:bg-emerald-700 text-white" onClick={() => { setConditionTarget(t.id); setConditionOpen(true); }}><CheckCircle2 className="h-3.5 w-3.5" /> Approve</Button>
-                                <TooltipProvider><Tooltip><TooltipTrigger asChild><Button size="sm" variant="ghost" className="h-7 px-2 text-red-500 hover:text-red-600 hover:bg-red-50" onClick={() => { setRejectTarget(t.id); setRejectOpen(true); }}><XCircle className="h-3.5 w-3.5" /></Button></TooltipTrigger><TooltipContent>Reject</TooltipContent></Tooltip></TooltipProvider>
+                                <DropdownMenuItem onSelect={() => { setConditionTarget(t.id); setConditionOpen(true); }}><CheckCircle2 className="h-3.5 w-3.5" /> Approve</DropdownMenuItem>
+                                <DropdownMenuItem onSelect={() => { setRejectTarget(t.id); setRejectOpen(true); }} variant="destructive"><XCircle className="h-3.5 w-3.5" /> Reject</DropdownMenuItem>
                               </>)}
-                            </div>
+                            </>
                           )}
                           {/* From User Accept Handover */}
                           {t.status === 'awaiting_handover' && user?.id === t.fromUserId && (
-                            <Button size="sm" variant="outline" className="h-7 text-[10px] text-sky-600" onClick={() => handleAction(t.id, 'from_user_accept')}>Accept Handover</Button>
+                            <DropdownMenuItem onSelect={() => handleAction(t.id, 'from_user_accept')}>Accept Handover</DropdownMenuItem>
                           )}
                           {/* To User Accept Receipt */}
                           {t.status === 'awaiting_handover' && user?.id === t.toUserId && (
-                            <Button size="sm" variant="outline" className="h-7 text-[10px] text-teal-600" onClick={() => handleAction(t.id, 'to_user_accept')}>Accept Receipt</Button>
+                            <DropdownMenuItem onSelect={() => handleAction(t.id, 'to_user_accept')}>Accept Receipt</DropdownMenuItem>
                           )}
                           {/* Cancel — requester or supervisor */}
                           {t.status === 'pending' && (user?.id === t.requestedById || isAdmin() || userRoleSlugs.some(slug => ['maintenance_supervisor', 'maintenance_manager', 'plant_manager'].includes(slug))) && (
-                            <Button size="sm" variant="ghost" className="h-7 text-[10px] text-red-500" onClick={async () => { if (await showConfirm({title:"Cancel transfer request?",description:'The pending transfer request will be cancelled.',confirmLabel:"Cancel transfer",tone:'destructive'})) handleAction(t.id, 'cancel'); }}>Cancel</Button>
+                            <DropdownMenuItem onSelect={async () => { if (await showConfirm({title:"Cancel transfer request?",description:'The pending transfer request will be cancelled.',confirmLabel:"Cancel transfer",tone:'destructive'})) handleAction(t.id, 'cancel'); }} variant="destructive">Cancel</DropdownMenuItem>
                           )}
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-7 w-7"><MoreHorizontal className="h-3.5 w-3.5" /></Button></DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
-                              <DropdownMenuItem onClick={() => { setDetailItem(t); setDetailOpen(true); }}><Eye className="h-4 w-4 mr-2" /> View Details</DropdownMenuItem>
-                              {t.status === 'awaiting_handover' && user?.id === t.toUserId && <DropdownMenuItem onClick={() => handleAction(t.id, 'to_user_accept')}><CheckCircle2 className="h-4 w-4 mr-2" /> Confirm Receipt</DropdownMenuItem>}
-                            </DropdownMenuContent>
+                          </DropdownMenuContent>
                           </DropdownMenu>
                         </div>
                       </TableCell>
@@ -2770,7 +2764,7 @@ export function RepairToolTransfersPage() {
 
       {/* Create Dialog */}
       <ResponsiveDialog open={createOpen} onOpenChange={setCreateOpen}>
-        
+
           <div className="space-y-1.5 mb-4"><h2 className="text-lg font-semibold leading-none tracking-tight">New Tool Transfer Request</h2><p className="text-sm text-muted-foreground">Request transfer of a tool to another technician</p></div>
           <div className="space-y-4">
             <div><Label>Tool *</Label><AsyncSearchableSelect value={createForm.toolId} onValueChange={(v) => setCreateForm(f => ({ ...f, toolId: v, toUserId: '' }))} placeholder="Select tool..." searchPlaceholder="Search tools..." fetchOptions={async () => { const res = await api.get('/api/tools?mode=lookup&limit=999'); if (res.success && Array.isArray(res.data)) return res.data.filter((t: any) => isAdmin() || t.assignedToId === user?.id).map((t: any) => ({ value: t.id, label: `${t.name} (${t.toolCode})` })); return []; }} /></div>
@@ -2803,7 +2797,7 @@ export function RepairToolTransfersPage() {
             <div><Label>Notes</Label><Textarea value={createForm.notes} onChange={(e) => setCreateForm({ ...createForm, notes: e.target.value })} placeholder="Additional information..." rows={2} /></div>
           </div>
           <div className="flex flex-col-reverse gap-2 mt-4 sm:flex-row sm:justify-end"><Button variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button><Button onClick={handleCreate} disabled={submitting} className="gap-2"><Send className="h-4 w-4" /> Submit Transfer</Button></div>
-        
+
       </ResponsiveDialog>
 
       <RejectDialog open={rejectOpen} onClose={() => { setRejectOpen(false); setRejectTarget(null); }} onConfirm={(reason) => { if (rejectTarget) handleAction(rejectTarget, 'storekeeper_reject', { notes: reason }); }} title="Reject Transfer Request" />
@@ -3051,7 +3045,7 @@ export function RepairDowntimePage() {
       )}
 
       <ResponsiveDialog open={createOpen} onOpenChange={setCreateOpen}>
-        
+
           <div className="space-y-1.5 mb-4"><h2 className="text-lg font-semibold leading-none tracking-tight">Log Downtime</h2></div>
           <div className="space-y-4">
             <div><Label>Work Order ID *</Label><AsyncSearchableSelect
@@ -3090,12 +3084,12 @@ export function RepairDowntimePage() {
             <div><Label>Reason *</Label><Textarea value={createForm.reason} onChange={(e) => setCreateForm({ ...createForm, reason: e.target.value })} /></div>
           </div>
           <div className="flex flex-col-reverse gap-2 mt-4 sm:flex-row sm:justify-end"><Button variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button><Button onClick={handleCreate}>Save</Button></div>
-        
+
       </ResponsiveDialog>
 
       {/* End Downtime Dialog */}
       <ResponsiveDialog open={!!endDowntimeTarget} onOpenChange={(open) => { if (!open) setEndDowntimeTarget(null); }}>
-        
+
           <div className="space-y-1.5 mb-4"><h2 className="text-lg font-semibold leading-none tracking-tight">End Downtime</h2><p className="text-sm text-muted-foreground">Set the end time for this downtime event.</p></div>
           <div className="space-y-4">
             <DateTimePicker label="End Time *" value={endDowntimeTime || undefined} onChange={v => setEndDowntimeTime(v || '')} />
@@ -3104,7 +3098,7 @@ export function RepairDowntimePage() {
               <Button className="bg-emerald-600 hover:bg-emerald-700 text-white" onClick={handleEndDowntimeConfirm}>End Downtime</Button>
             </div>
           </div>
-        
+
       </ResponsiveDialog>
     </div>
   );
@@ -3873,14 +3867,14 @@ export function RepairCompletionPage() {
 
       {/* Rework Reason Dialog */}
       <ResponsiveDialog open={reworkDialogOpen} onOpenChange={setReworkDialogOpen}>
-        
+
           <div className="space-y-1.5 mb-4"><h2 className="text-lg font-semibold leading-none tracking-tight">Request Rework</h2><p className="text-sm text-muted-foreground">Please provide a reason for requesting rework.</p></div>
           <Textarea value={reworkReasonValue} onChange={e => setReworkReasonValue(e.target.value)} placeholder="Rework reason..." rows={3} />
           <div className="flex flex-col-reverse gap-2 mt-4 sm:flex-row sm:justify-end">
             <Button variant="outline" onClick={() => { setReworkDialogOpen(false); setReworkReasonValue(''); }}>Cancel</Button>
             <Button variant="destructive" disabled={!reworkReasonValue.trim() || submitting} onClick={() => { setReworkDialogOpen(false); handleSubmit('supervisor_request_rework'); }}>Request Rework</Button>
           </div>
-        
+
       </ResponsiveDialog>
     </div>
   );
@@ -4849,7 +4843,7 @@ export function SparePartReturnsPage() {
                     <TableHead>Qty</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Time</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
+                    <TableHead className="w-14 text-right">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -4877,34 +4871,30 @@ export function SparePartReturnsPage() {
                       <TableCell><OverduePulse isOverdue={false} date={r.createdAt} /></TableCell>
                       <TableCell>
                         <div className="flex items-center justify-end gap-1" onClick={e => e.stopPropagation()}>
-                          {r.status === 'pending' && canInspectSparePartReturn(user) && (
-                            <Button size="sm" className="h-7 gap-1 bg-blue-600 hover:bg-blue-700 text-white" onClick={() => { setActionTarget({ id: r.id, action: 'inspect' }); setActionForm({ notes: '', refurbishmentNeeded: true, estimatedCost: '', disposalReason: '' }); setActionOpen(true); }}>
-                              <Eye className="h-3.5 w-3.5" /> Inspect
-                            </Button>
-                          )}
-                          {r.status === 'inspected' && r.refurbishmentNeeded && canStartSpareRefurbishment(user) && (
-                            <Button size="sm" className="h-7 gap-1 bg-violet-600 hover:bg-violet-700 text-white" onClick={() => handleAction(r.id, 'start_refurbishment')}>
-                              <Wrench className="h-3.5 w-3.5" /> Start Refurb
-                            </Button>
-                          )}
-                          {r.status === 'refurbishing' && canCompleteSpareRefurbishment(r, user) && (
-                            <Button size="sm" className="h-7 gap-1 bg-emerald-600 hover:bg-emerald-700 text-white" onClick={() => handleAction(r.id, 'complete_refurbishment')}>
-                              <CheckCircle2 className="h-3.5 w-3.5" /> Complete
-                            </Button>
-                          )}
-                          {(r.status === 'refurbished' || (r.status === 'inspected' && !r.refurbishmentNeeded)) && canReturnSparePartToStore(user) && (
-                            <Button size="sm" className="h-7 gap-1 bg-teal-600 hover:bg-teal-700 text-white" onClick={() => handleAction(r.id, 'return_to_store')}>
-                              <Warehouse className="h-3.5 w-3.5" /> To Store
-                            </Button>
-                          )}
                           <DropdownMenu>
-                            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-7 w-7"><MoreHorizontal className="h-3.5 w-3.5" /></Button></DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
+                            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-9 w-9" aria-label={`Actions for ${r.itemName}`}><MoreHorizontal className="h-3.5 w-3.5" /></Button></DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" collisionPadding={8} className="min-w-48">
                               <DropdownMenuItem onClick={() => { setDetailItem(r); setDetailOpen(true); }}><Eye className="h-4 w-4 mr-2" /> View Details</DropdownMenuItem>
                               {canDisposeSparePartReturn(user) && r.status !== 'disposed' && r.status !== 'returned_to_store' && r.status !== 'rejected' && (
                                 <DropdownMenuItem className="text-red-600" onClick={() => handleAction(r.id, 'dispose', { disposalReason: 'Disposed as unusable' })}><Ban className="h-4 w-4 mr-2" /> Dispose</DropdownMenuItem>
                               )}
-                            </DropdownMenuContent>
+                          {r.status === 'pending' && canInspectSparePartReturn(user) && (
+                            <DropdownMenuItem onSelect={() => { setActionTarget({ id: r.id, action: 'inspect' }); setActionForm({ notes: '', refurbishmentNeeded: true, estimatedCost: '', disposalReason: '' }); setActionOpen(true); }}><Eye className="h-3.5 w-3.5" /> Inspect
+                            </DropdownMenuItem>
+                          )}
+                          {r.status === 'inspected' && r.refurbishmentNeeded && canStartSpareRefurbishment(user) && (
+                            <DropdownMenuItem onSelect={() => handleAction(r.id, 'start_refurbishment')}><Wrench className="h-3.5 w-3.5" /> Start Refurb
+                            </DropdownMenuItem>
+                          )}
+                          {r.status === 'refurbishing' && canCompleteSpareRefurbishment(r, user) && (
+                            <DropdownMenuItem onSelect={() => handleAction(r.id, 'complete_refurbishment')}><CheckCircle2 className="h-3.5 w-3.5" /> Complete
+                            </DropdownMenuItem>
+                          )}
+                          {(r.status === 'refurbished' || (r.status === 'inspected' && !r.refurbishmentNeeded)) && canReturnSparePartToStore(user) && (
+                            <DropdownMenuItem onSelect={() => handleAction(r.id, 'return_to_store')}><Warehouse className="h-3.5 w-3.5" /> To Store
+                            </DropdownMenuItem>
+                          )}
+                          </DropdownMenuContent>
                           </DropdownMenu>
                         </div>
                       </TableCell>
@@ -5276,7 +5266,7 @@ export function DamagedToolReportsPage() {
                     <TableHead>Status</TableHead>
                     <TableHead>WO #</TableHead>
                     <TableHead>Time</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
+                    <TableHead className="w-14 text-right">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -5306,39 +5296,34 @@ export function DamagedToolReportsPage() {
                       <TableCell><OverduePulse isOverdue={false} date={r.createdAt} /></TableCell>
                       <TableCell>
                         <div className="flex items-center justify-end gap-1" onClick={e => e.stopPropagation()}>
-                          {r.status === 'reported' && (isAdmin() || hasPermission('damaged_tool_reports.update')) && (
-                            <Button size="sm" className="h-7 gap-1 bg-blue-600 hover:bg-blue-700 text-white" onClick={() => { setActionTarget({ id: r.id, action: 'assess' }); setActionForm({ notes: '', estimatedCost: '', vendorName: '', reason: '' }); setActionOpen(true); }}>
-                              <Search className="h-3.5 w-3.5" /> Assess
-                            </Button>
-                          )}
-                          {r.status === 'assessed' && canAcceptRepairQC && (
-                            <Button size="sm" className="h-7 gap-1 bg-violet-600 hover:bg-violet-700 text-white" onClick={() => { setActionTarget({ id: r.id, action: 'quote_repair' }); setActionForm({ notes: '', estimatedCost: r.estimatedRepairCost ? String(r.estimatedRepairCost) : '', vendorName: '', reason: '' }); setActionOpen(true); }}>
-                              <DollarSign className="h-3.5 w-3.5" /> Quote Repair
-                            </Button>
-                          )}
-                          {r.status === 'repair_quoted' && (isAdmin() || hasPermission('damaged_tool_reports.update')) && (
-                            <Button size="sm" className="h-7 gap-1 bg-blue-600 hover:bg-blue-700 text-white" onClick={() => handleAction(r.id, 'start_repair')}>
-                              <Wrench className="h-3.5 w-3.5" /> Start Repair
-                            </Button>
-                          )}
-                          {r.status === 'repair_in_progress' && (isAdmin() || hasPermission('damaged_tool_reports.update')) && (
-                            <Button size="sm" className="h-7 gap-1 bg-emerald-600 hover:bg-emerald-700 text-white" onClick={() => handleAction(r.id, 'complete_repair')}>
-                              <CheckCircle2 className="h-3.5 w-3.5" /> Complete
-                            </Button>
-                          )}
-                          {r.status === 'awaiting_qc' && canAcceptRepairQC && (
-                            <Button size="sm" className="h-7 gap-1 bg-violet-600 hover:bg-violet-700 text-white" onClick={() => { setActionTarget({ id: r.id, action: 'accept_repair' }); setActionForm({ notes: '', estimatedCost: '', vendorName: '', reason: '' }); setActionOpen(true); }}>
-                              <ShieldCheck className="h-3.5 w-3.5" /> Accept QC
-                            </Button>
-                          )}
                           <DropdownMenu>
-                            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-7 w-7"><MoreHorizontal className="h-3.5 w-3.5" /></Button></DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
+                            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-9 w-9" aria-label={`Actions for ${r.reportNumber}`}><MoreHorizontal className="h-3.5 w-3.5" /></Button></DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" collisionPadding={8} className="min-w-48">
                               <DropdownMenuItem onClick={() => { setDetailItem(r); setDetailOpen(true); }}><Eye className="h-4 w-4 mr-2" /> View</DropdownMenuItem>
                               {(isAdmin() || hasPermission('damaged_tool_reports.update')) && !['repaired', 'written_off', 'replaced'].includes(r.status) && (
                                 <DropdownMenuItem className="text-red-600" onClick={() => { setActionTarget({ id: r.id, action: 'write_off' }); setActionForm({ notes: '', estimatedCost: '', vendorName: '', reason: '' }); setActionOpen(true); }}><Ban className="h-4 w-4 mr-2" /> Write Off</DropdownMenuItem>
                               )}
-                            </DropdownMenuContent>
+                          {r.status === 'reported' && (isAdmin() || hasPermission('damaged_tool_reports.update')) && (
+                            <DropdownMenuItem onSelect={() => { setActionTarget({ id: r.id, action: 'assess' }); setActionForm({ notes: '', estimatedCost: '', vendorName: '', reason: '' }); setActionOpen(true); }}><Search className="h-3.5 w-3.5" /> Assess
+                            </DropdownMenuItem>
+                          )}
+                          {r.status === 'assessed' && canAcceptRepairQC && (
+                            <DropdownMenuItem onSelect={() => { setActionTarget({ id: r.id, action: 'quote_repair' }); setActionForm({ notes: '', estimatedCost: r.estimatedRepairCost ? String(r.estimatedRepairCost) : '', vendorName: '', reason: '' }); setActionOpen(true); }}><DollarSign className="h-3.5 w-3.5" /> Quote Repair
+                            </DropdownMenuItem>
+                          )}
+                          {r.status === 'repair_quoted' && (isAdmin() || hasPermission('damaged_tool_reports.update')) && (
+                            <DropdownMenuItem onSelect={() => handleAction(r.id, 'start_repair')}><Wrench className="h-3.5 w-3.5" /> Start Repair
+                            </DropdownMenuItem>
+                          )}
+                          {r.status === 'repair_in_progress' && (isAdmin() || hasPermission('damaged_tool_reports.update')) && (
+                            <DropdownMenuItem onSelect={() => handleAction(r.id, 'complete_repair')}><CheckCircle2 className="h-3.5 w-3.5" /> Complete
+                            </DropdownMenuItem>
+                          )}
+                          {r.status === 'awaiting_qc' && canAcceptRepairQC && (
+                            <DropdownMenuItem onSelect={() => { setActionTarget({ id: r.id, action: 'accept_repair' }); setActionForm({ notes: '', estimatedCost: '', vendorName: '', reason: '' }); setActionOpen(true); }}><ShieldCheck className="h-3.5 w-3.5" /> Accept QC
+                            </DropdownMenuItem>
+                          )}
+                          </DropdownMenuContent>
                           </DropdownMenu>
                         </div>
                       </TableCell>

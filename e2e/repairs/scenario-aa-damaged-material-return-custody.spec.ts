@@ -142,7 +142,8 @@ test('UAT-26: damaged material return stays out of usable stock until refurbishm
     await expect(row).toBeVisible();
     await expect(row).toContainText('Issued');
 
-    await row.getByRole('button', { name: 'Record Return', exact: true }).click();
+    await row.getByRole('button', { name: /^Actions for / }).click();
+    await row.page().getByRole('menuitem', { name: 'Record Return', exact: true }).click();
     const dialog = storePage.getByRole('dialog');
     await expect(dialog.getByRole('heading', { name: 'Return Quantity' })).toBeVisible();
     await dialog.locator('input[type="number"]').fill('2');

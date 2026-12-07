@@ -253,16 +253,20 @@ test('UAT-16: purchased tools replenish inventory, commission once, and reusable
     await supervisorPage.getByPlaceholder('Search parts...').fill(reusableName);
     let row = supervisorPage.locator('tbody tr').filter({ hasText: reusableName }).first();
     await expect(row).toBeVisible();
-    await row.getByRole('button', { name: /Inspect/i }).click();
+    await row.getByRole('button', { name: /^Actions for / }).click();
+    await expect(supervisorPage.getByRole('menuitem', { name: 'Inspect', exact: true })).toBeVisible();
+    await supervisorPage.getByRole('menuitem', { name: 'Inspect', exact: true }).click();
     const inspectDialog = supervisorPage.getByRole('dialog');
     await expect(inspectDialog.locator('#refurbNeeded')).toBeChecked();
     await inspectDialog.getByRole('button', { name: 'Submit Inspection' }).click();
 
     row = supervisorPage.locator('tbody tr').filter({ hasText: reusableName }).first();
-    await expect(row.getByRole('button', { name: /Start Refurb/i })).toBeVisible();
-    await row.getByRole('button', { name: /Start Refurb/i }).click();
-    await expect(row.getByRole('button', { name: /Complete/i })).toBeVisible();
-    await row.getByRole('button', { name: /Complete/i }).click();
+    await row.getByRole('button', { name: /^Actions for / }).click();
+    await expect(supervisorPage.getByRole('menuitem', { name: 'Start Refurb', exact: true })).toBeVisible();
+    await supervisorPage.getByRole('menuitem', { name: 'Start Refurb', exact: true }).click();
+    await row.getByRole('button', { name: /^Actions for / }).click();
+    await expect(supervisorPage.getByRole('menuitem', { name: 'Complete', exact: true })).toBeVisible();
+    await supervisorPage.getByRole('menuitem', { name: 'Complete', exact: true }).click();
     await expect(row.getByText(/Refurbished/i)).toBeVisible();
   });
 
@@ -270,8 +274,9 @@ test('UAT-16: purchased tools replenish inventory, commission once, and reusable
     await inventoryPage.goto('/#/repairs-spare-part-returns');
     await inventoryPage.getByPlaceholder('Search parts...').fill(reusableName);
     const row = inventoryPage.locator('tbody tr').filter({ hasText: reusableName }).first();
-    await expect(row.getByRole('button', { name: /To Store/i })).toBeVisible();
-    await row.getByRole('button', { name: /To Store/i }).click();
+    await row.getByRole('button', { name: /^Actions for / }).click();
+    await expect(inventoryPage.getByRole('menuitem', { name: 'To Store', exact: true })).toBeVisible();
+    await inventoryPage.getByRole('menuitem', { name: 'To Store', exact: true }).click();
     await expect(row.getByText(/Returned To Store/i)).toBeVisible();
 
     const stock = await apiCall(inventoryToken, 'GET', `/api/inventory?search=${encodeURIComponent(reusableCode)}&plantId=${encodeURIComponent(plantId)}`);

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { canWriteProductionPlant } from '@/lib/production-order-access';
 import { getSession, hasPermission, isAdmin } from '@/lib/auth';
 import { getPlantScope, getPlantFilterWhere } from '@/lib/plant-scope';
 
@@ -32,6 +33,7 @@ export async function GET(request: NextRequest) {
     }
 
     const plantScope = await getPlantScope(request, session);
+    if (plantScope.denyAccess || (!hasPermission(session, 'production.view') && !isAdmin(session))) return NextResponse.json({ success: false, error: 'Access denied' }, { status: 403 });
     const plantFilter = getPlantFilterWhere(plantScope);
 
     const { searchParams } = new URL(request.url);
@@ -138,6 +140,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Quantity is required' }, { status: 400 });
     }
 
+    const plantId = body.plantId || plantScope.plantId;
+    if (typeof plantId !== 'string' || !await canWriteProductionPlant(plantScope, session, plantId)) return NextResponse.json({ success:false,error:'Select a plant with write access' },{status:403});
+    if (!await db.plant.findUnique({where:{id:plantId},select:{id:true}})) return NextResponse.json({success:false,error:'Unknown plant'},{status:400});
+    if (status && !['draft','planned'].includes(status)) return NextResponse.json({success:false,error:'New orders must be draft or planned'},{status:400});
     const orderNumber = await generatePONumber();
 
     const order = await db.productionOrder.create({
@@ -155,7 +161,7 @@ export async function POST(request: NextRequest) {
         scheduledEnd: scheduledEnd ? new Date(scheduledEnd) : null,
         notes: notes || null,
         createdById: session.userId,
-        plantId: body.plantId || plantScope?.plantId || null,
+        plantId,
       },
       include: {
         workCenter: { select: { id: true, code: true, name: true } },

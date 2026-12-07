@@ -5,6 +5,7 @@ import {
   Card, CardContent, CardHeader, CardTitle, CardDescription,
 } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { RowActionsMenu } from '@/components/shared/RowActionsMenu';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -609,7 +610,7 @@ function FailureModesTab() {
                     <TableHead className="hidden md:table-cell">Category</TableHead>
                     <TableHead>Severity</TableHead>
                     <TableHead className="hidden sm:table-cell">Records</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
+                    <TableHead className="w-14 text-center">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -625,9 +626,7 @@ function FailureModesTab() {
                       </TableCell>
                       <TableCell className="hidden sm:table-cell text-sm">{fm._count?.records || 0}</TableCell>
                       <TableCell className="text-right">
-                        <Button variant="ghost" size="sm" onClick={(e) => { e.stopPropagation(); viewDetail(fm.id); }}>
-                          <Info className="h-4 w-4" />
-                        </Button>
+                        <RowActionsMenu label={`Actions for ${fm.name}`} actions={[{label:'View details',icon:<Info />,onSelect:()=>viewDetail(fm.id)}]} />
                       </TableCell>
                     </TableRow>
                   ))}

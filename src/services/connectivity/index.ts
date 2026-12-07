@@ -16,10 +16,10 @@ export { eventStreamProcessor, EventStreamProcessor } from './eventStreamProcess
 export { industrialPollingEngine, IndustrialPollingEngine } from './industrialPollingEngine';
 
 // Re-export types for convenience
-export type MQTTAdapterClass = MQTTAdapter;
-export type OPCUAAdapterClass = OPCUAAdapter;
-export type ModbusAdapterClass = ModbusAdapter;
-export type BACnetAdapterClass = BACnetAdapter;
-export type SiemensS7AdapterClass = SiemensS7Adapter;
-export type EthernetIPAdapterClass = EthernetIPAdapter;
-export type RESTAdapterClass = RESTAdapter;
+export type MQTTAdapterClass = import('./mqttAdapter').MQTTAdapter;
+export type OPCUAAdapterClass = import('./opcuaAdapter').OPCUAAdapter;
+export type ModbusAdapterClass = import('./modbusAdapter').ModbusAdapter;
+export type BACnetAdapterClass = import('./bacnetAdapter').BACnetAdapter;
+export type SiemensS7AdapterClass = import('./siemensS7Adapter').SiemensS7Adapter;
+export type EthernetIPAdapterClass = import('./ethernetIpAdapter').EthernetIPAdapter;
+export type RESTAdapterClass = import('./restAdapter').RESTAdapter;

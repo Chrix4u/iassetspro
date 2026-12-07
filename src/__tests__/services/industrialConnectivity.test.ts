@@ -40,7 +40,7 @@ vi.mock('@/lib/db', () => ({
       groupBy: vi.fn().mockResolvedValue([]),
       count: vi.fn().mockResolvedValue(0),
     },
-    telemetryDataSource: { count: vi.fn().mockResolvedValue(0) },
+    telemetryDataSource: { count: vi.fn().mockResolvedValue(0), findUnique: vi.fn().mockResolvedValue(null) },
     connectivitySession: { count: vi.fn().mockResolvedValue(0) },
   },
 }));
@@ -59,6 +59,17 @@ describe('Industrial Connectivity — Integration Wire-up', () => {
   // =========================================================================
   // Section A: Connectivity Module Exports
   // =========================================================================
+
+  it('queries active telemetry mappings using the persisted Prisma field before adapter creation', async () => {
+    const { db } = await import('@/lib/db');
+    const { IndustrialPollingEngine } = await import('@/services/connectivity');
+    const engine = new IndustrialPollingEngine();
+    await expect(engine.startSource('missing-source', 'fixture-user')).rejects.toThrow('not found');
+    expect(db.telemetryDataSource.findUnique).toHaveBeenCalledWith({
+      where: { id: 'missing-source' },
+      include: { mappings: { where: { isActve: true } } },
+    });
+  });
 
   describe('Connectivity module exports', () => {
     it('should export MQTTAdapter class', async () => {

@@ -331,7 +331,7 @@ export class OPCUAAdapter extends EventEmitter {
         this.scheduleSessionRenewal();
         return;
       } catch (error) {
-        log.warn(`Session renew failed (attempt ${retry + 1}/${this.MAX_SESSION_RENEW_RETRIES})`, error as Error);
+        log.warn(`Session renew failed (attempt ${retry + 1}/${this.MAX_SESSION_RENEW_RETRIES})`, { errorType: error instanceof Error ? error.name : typeof error });
         if (retry === this.MAX_SESSION_RENEW_RETRIES - 1) {
           this.errorCount++;
           log.error(`Session renew exhausted, reconnecting`, error as Error);
@@ -765,7 +765,7 @@ export class OPCUAAdapter extends EventEmitter {
     this.emit('polling_fallback_deactivated');
   }
 
-  private async executePollingCycle(): void {
+  private async executePollingCycle(): Promise<void> {
     if (!this.connected || this.monitoredItems.size === 0) return;
 
     for (const [nodeId, item] of this.monitoredItems) {
@@ -775,7 +775,7 @@ export class OPCUAAdapter extends EventEmitter {
         // is handled inside the data change handler
         void result; // consumed by the side-effect emit
       } catch (error) {
-        log.warn(`Polling read failed for ${nodeId}`, error as Error);
+        log.warn(`Polling read failed for ${nodeId}`, { errorType: error instanceof Error ? error.name : typeof error });
       }
     }
   }

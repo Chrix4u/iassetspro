@@ -113,7 +113,8 @@ test('UAT-20: meter PM threshold generates once, respects plant scope, and cance
     await expect(page.getByRole('main').getByRole('heading', { name: 'PM Triggers', exact: true })).toBeVisible({ timeout: 20_000 });
     await page.getByPlaceholder('Search by schedule, asset, department...').fill(scheduleTitle);
     await expect(page.getByText(scheduleTitle, { exact: true })).toBeVisible({ timeout: 15_000 });
-    await page.getByTitle('Edit').click();
+    await page.getByRole('button', { name: `Actions for ${scheduleTitle}`, exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Edit trigger', exact: true }).click();
     await expect(page.getByText('Edit PM Trigger', { exact: true })).toBeVisible();
     await expect(page.getByPlaceholder('e.g. 500')).toHaveValue('100');
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -168,7 +169,8 @@ test('UAT-20: meter PM threshold generates once, respects plant scope, and cance
     await expect(page.getByRole('main').getByRole('heading', { name: 'PM Triggers', exact: true })).toBeVisible({ timeout: 20_000 });
     await page.getByPlaceholder('Search by schedule, asset, department...').fill(scheduleTitle);
     await expect(page.getByText(scheduleTitle, { exact: true })).toBeVisible({ timeout: 15_000 });
-    await page.getByTitle('Edit').click();
+    await page.getByRole('button', { name: `Actions for ${scheduleTitle}`, exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Edit trigger', exact: true }).click();
     const blockedTriggerInterval = page.getByPlaceholder('e.g. 500');
     await expect(blockedTriggerInterval).toHaveValue('100');
     await blockedTriggerInterval.fill('130');
@@ -226,7 +228,8 @@ test('UAT-20: meter PM threshold generates once, respects plant scope, and cance
     await expect(page.getByRole('main').getByRole('heading', { name: 'PM Triggers', exact: true })).toBeVisible({ timeout: 20_000 });
     await page.getByPlaceholder('Search by schedule, asset, department...').fill(scheduleTitle);
     await expect(page.getByText(scheduleTitle, { exact: true })).toBeVisible({ timeout: 15_000 });
-    await page.getByTitle('Edit').click();
+    await page.getByRole('button', { name: `Actions for ${scheduleTitle}`, exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Edit trigger', exact: true }).click();
     const unlockedTriggerInterval = page.getByPlaceholder('e.g. 500');
     await expect(unlockedTriggerInterval).toHaveValue('125');
     await unlockedTriggerInterval.fill('150');

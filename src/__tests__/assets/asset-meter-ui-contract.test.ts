@@ -41,6 +41,15 @@ describe('first-class asset meter UI contract', () => {
     expect(panelSource).toContain("meter.lastReadingAt ? String(meter.currentValue) : ''");
   });
 
+  it('aligns the meter form and distinguishes unknown readings from zero and load failures', () => {
+    expect(panelSource).toContain('items-end gap-3 sm:grid-cols-2');
+    expect(panelSource).toContain('Leave the initial reading blank if unknown');
+    expect(panelSource).toContain('"Not recorded"');
+    expect(panelSource).toContain('Unable to load asset meters');
+    expect(panelSource).toContain('No asset meters yet');
+    expect(assetDetailSource.match(/<AssetMetersPanel/g)).toHaveLength(1);
+  });
+
   it('keeps meter administration on the asset instead of embedding it in PM assignment authoring', () => {
     expect(pmFormSource).not.toContain('AssetMetersPanel');
     expect(pmFormSource).not.toContain('Add Meter');

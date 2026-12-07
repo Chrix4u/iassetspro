@@ -22,7 +22,7 @@ import {
   Layers, Database, RefreshCw, Trash2, Play, RotateCcw,
   AlertCircle, CheckCircle2, Clock, Loader2, Zap, ArrowUpDown,
   Bell, Activity, FileBarChart, Building2, Mail, Calendar,
-  TrendingUp, GitBranch, ScrollText,
+  TrendingUp, GitBranch, ScrollText, type LucideIcon,
 } from 'lucide-react';
 
 // ============================================================================
@@ -83,7 +83,7 @@ interface RedisInfo {
 // Queue icon mapping
 // ============================================================================
 
-const queueIconMap: Record<string, React.ElementType> = {
+const queueIconMap: Record<string, LucideIcon> = {
   notifications: Bell,
   'telemetry-processing': Activity,
   'report-generation': FileBarChart,

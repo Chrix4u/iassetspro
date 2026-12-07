@@ -94,28 +94,11 @@ export class AiCopilotService {
   /**
    * Process a troubleshooting query
    */
-  static async troubleshoot(context: TroubleshootingContext, query: string): Promise<CopilotResponse> {
+  static async troubleshoot(context: TroubleshootingContext, query: string, evidence?: { asset?: { id: string; name: string; assetTag: string; condition: string | null; criticality: string | null }; workOrderId?: string }): Promise<CopilotResponse> {
     const queryLower = query.toLowerCase();
 
-    // Get asset context if available
-    let assetContext = '';
-    if (context.assetId) {
-      try {
-        const asset = await db.asset.findUnique({
-          where: { id: context.assetId },
-          select: { name: true, description: true, assetTag: true, condition: true, criticality: true },
-        });
-        if (asset) {
-          assetContext = `\nAsset: ${asset.name} (${asset.assetTag}), Condition: ${asset.condition}, Criticality: ${asset.criticality}`;
-
-          // Get health score
-          const health = await PredictiveEngine.calculateHealthScore(context.assetId).catch(() => null);
-          if (health) {
-            assetContext += `, Health Score: ${health.score}/100 (${health.level})`;
-          }
-        }
-      } catch { /* skip */ }
-    }
+    // Only server-authorized facts supplied by the calling route are evidence.
+    const assetContext = evidence?.asset ? `\nAsset: ${evidence.asset.name} (${evidence.asset.assetTag}), Condition: ${evidence.asset.condition ?? 'unknown'}, Criticality: ${evidence.asset.criticality ?? 'unknown'}` : '';
 
     // Match against troubleshooting rules
     let bestMatch = TROUBLESHOOTING_RULES[0];
@@ -149,18 +132,14 @@ export class AiCopilotService {
       : `I'll help troubleshoot this issue.${assetContext}\n\nBased on the symptoms described, I recommend:\n1. Gather more specific data about the failure conditions\n2. Check equipment operating parameters against design specifications\n3. Review recent maintenance history for patterns\n4. Consult equipment manufacturer documentation\n\n⚠️ Please provide more specific symptoms or failure mode for targeted recommendations.`;
 
     const sources: Array<{ type: string; id: string; title: string }> = [];
-    if (context.assetId) {
-      sources.push({ type: 'asset', id: context.assetId, title: 'Asset Record' });
-    }
-    if (context.workOrderId) {
-      sources.push({ type: 'work_order', id: context.workOrderId, title: 'Work Order' });
-    }
+    if (evidence?.asset) sources.push({ type: 'asset', id: evidence.asset.id, title: 'Asset Record' });
+    if (evidence?.workOrderId) sources.push({ type: 'work_order', id: evidence.workOrderId, title: 'Work Order' });
 
     return {
       message,
       confidence,
       sources,
-      suggestedActions: bestMatch ? bestMatch.actions : ['Gather more diagnostic data', 'Review equipment manual', 'Contact OEM support'],
+      suggestedActions: hasGoodMatch ? bestMatch.actions : ['Gather more diagnostic data', 'Review equipment manual', 'Contact OEM support'],
       timestamp: new Date().toISOString(),
     };
   }

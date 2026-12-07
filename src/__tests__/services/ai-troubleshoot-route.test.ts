@@ -1,0 +1,20 @@
+import {beforeEach,describe,expect,it,vi} from 'vitest';
+import {NextRequest} from 'next/server';
+const m=vi.hoisted(()=>({session:vi.fn(),permission:vi.fn(),admin:vi.fn(),scope:vi.fn(),modules:vi.fn(),asset:vi.fn(),order:vi.fn(),team:vi.fn(),predict:vi.fn()}));
+vi.mock('@/lib/auth',()=>({getSession:m.session,hasPermission:m.permission,isAdmin:m.admin}));
+vi.mock('@/lib/db',()=>({db:{asset:{findFirst:m.asset},workOrder:{findFirst:m.order},workOrderTeamMember:{findMany:m.team}}}));
+vi.mock('@/services/predictiveEngine.service',()=>({PredictiveEngine:{calculateHealthScore:m.predict}}));
+vi.mock('@/lib/module-access.server',()=>({getUnavailableOperationalModules:m.modules}));
+vi.mock('@/lib/plant-scope',async(importOriginal)=>({...await importOriginal<typeof import('@/lib/plant-scope')>(),getPlantScope:m.scope}));
+import {POST} from '@/app/api/ai/troubleshoot/route';
+import {AiCopilotService} from '@/services/aiCopilot.service';
+const req=(body:unknown)=>new NextRequest('http://localhost/api/ai/troubleshoot',{method:'POST',body:JSON.stringify(body)});
+const asset={id:'a1',name:'Authorized pump',assetTag:'P1',condition:'good',criticality:'medium'};
+beforeEach(()=>{vi.resetAllMocks();m.session.mockReturnValue({userId:'u1',roles:['maintenance_technician']});m.permission.mockReturnValue(true);m.admin.mockReturnValue(false);m.scope.mockResolvedValue({plantId:'p1',isScoped:true,isSystemWide:false,accessiblePlantIds:['p1','p2']});m.modules.mockResolvedValue(['pm_schedules','predictive']);m.asset.mockResolvedValue(asset);m.order.mockResolvedValue({id:'w1',assetId:'a1'});m.team.mockResolvedValue([{workOrderId:'w1'}]);});
+describe('troubleshooting evidence authorization',()=>{
+ it('requires typed bounded input',async()=>{expect((await POST(req({query:3}))).status).toBe(400);expect((await POST(req({query:'vibration',context:{assetId:{id:'x'}}}))).status).toBe(400);expect(m.asset).not.toHaveBeenCalled();});
+ it('refuses missing/foreign context and disabled asset module',async()=>{m.asset.mockResolvedValueOnce(null);expect((await POST(req({query:'vibration',context:{assetId:'foreign'}}))).status).toBe(404);m.modules.mockResolvedValueOnce(['assets']);expect((await POST(req({query:'vibration'}))).status).toBe(403);});
+ it('scopes evidence to plant and permitted assignments, with no predictive history query',async()=>{const r=await POST(req({query:'vibration',context:{assetId:'a1',workOrderId:'w1'}}));expect(r.status).toBe(200);expect(m.asset).toHaveBeenCalledWith(expect.objectContaining({where:{AND:[{plantId:'p1'},{id:'a1'}]}}));expect(m.order).toHaveBeenCalledWith(expect.objectContaining({where:{AND:[{plantId:'p1',OR:[{assignedTo:'u1'},{id:{in:['w1']}}],type:{notIn:['preventive','predictive']},pmScheduleId:null},{id:'w1'}]}}));expect((await r.json()).data.sources).toEqual([{type:'asset',id:'a1',title:'Asset Record'},{type:'work_order',id:'w1',title:'Work Order'}]);expect(m.predict).not.toHaveBeenCalled();});
+ it('rejects mismatched asset and work order evidence',async()=>{m.order.mockResolvedValueOnce({id:'w1',assetId:'a2'});expect((await POST(req({query:'vibration',context:{assetId:'a1',workOrderId:'w1'}}))).status).toBe(404);});
+ it('does not cite unchecked IDs or recommend vibration steps for unknown symptoms',async()=>{const r=await AiCopilotService.troubleshoot({assetId:'foreign',workOrderId:'foreign'},'unknown symptom');expect(r.sources).toEqual([]);expect(r.suggestedActions).toContain('Gather more diagnostic data');expect(m.asset).not.toHaveBeenCalled();});
+});

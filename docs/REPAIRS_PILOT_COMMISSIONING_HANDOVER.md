@@ -12,7 +12,7 @@ The exact candidate d61628125b739fa372a7538f98fbb25faace7ac6 passed all 11 check
 |---|---|---|
 | Software acceptance | Development | Passed isolated CI, including standalone Repairs and module on/off tests. Verify exact deployed SHA. |
 | Pilot contract and company identity | Lightworld and pilot company | Named legal company, contracted modules, designated company admin and acceptance engineer; do not publish credentials or identity records in Git. |
-| Dedicated infrastructure | Authorized VPS operator | Separate database/owner, app and cache, hostname/TLS, protected storage and recovery; see the deployment guide and database bootstrap. Do not reuse engineering operational data. |
+| Dedicated infrastructure | Authorized VPS operator | Separate database/owner, app and cache, hostname/TLS, protected storage and recovery; see the [customer installation preflight](CUSTOMER_INSTALLATION_PREFLIGHT.md), deployment guide and database bootstrap. Do not reuse engineering operational data. |
 | First administrator | Pilot company administrator | Complete first-admin and company setup through a private access path before public availability. |
 | Vendor entitlement | Authorized vendor operators | Provision non-interactive audit identity, review exact contract and preview digest, approve and grant the three operational Repairs modules. Use the receipt-bound signed workflow, offline reviewed-handoff preparation and separate company activation. |
 | Operational commissioning | Pilot administrator | Activate only contracted modules in Settings → Modules. Verify ordinary-user navigation and direct denied APIs. |

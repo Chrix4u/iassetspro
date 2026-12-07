@@ -5,6 +5,10 @@
 
 import { createLogger } from '@/lib/logger';
 import { db } from '@/lib/db';
+import type { Prisma } from '@prisma/client';
+
+export type MobileHistoryScope = { assets: Prisma.AssetWhereInput; orders: Prisma.WorkOrderWhereInput };
+const noHistory: MobileHistoryScope = { assets: { id: { in: [] } }, orders: { id: { in: [] } } };
 
 const logger = createLogger('mobileAI');
 
@@ -123,7 +127,8 @@ export class MobileAIService {
    */
   static async processVoiceCommand(
     transcript: string,
-    context: AIContext = {}
+    context: AIContext = {},
+    history: MobileHistoryScope = noHistory
   ): Promise<VoiceCommand> {
     const timer = logger.timer('processVoiceCommand');
 
@@ -142,19 +147,19 @@ export class MobileAIService {
     try {
       switch (command.intent) {
         case 'troubleshoot':
-          command.response = await MobileAIService.troubleshoot(command.transcript, context);
+          command.response = await MobileAIService.troubleshoot(command.transcript, context, history);
           break;
         case 'search_work_order':
-          command.response = await MobileAIService.searchWorkOrders(command.transcript, entities);
+          command.response = await MobileAIService.searchWorkOrders(command.transcript, entities, history);
           break;
         case 'search_asset':
-          command.response = await MobileAIService.searchAssets(command.transcript, entities);
+          command.response = await MobileAIService.searchAssets(command.transcript, entities, history);
           break;
         case 'get_instructions':
           command.response = await MobileAIService.getProceduralGuidance(command.transcript, context);
           break;
         case 'safety_check':
-          command.response = await MobileAIService.performSafetyCheck(command.transcript, context);
+          command.response = await MobileAIService.performSafetyCheck(command.transcript, context, history);
           break;
         default:
           command.response = {
@@ -251,10 +256,11 @@ export class MobileAIService {
   /**
    * Provide troubleshooting guidance based on symptoms described.
    */
-  static async troubleshoot(symptom: string, context: AIContext): Promise<AIResponse> {
+  static async troubleshoot(symptom: string, context: AIContext, history: MobileHistoryScope = noHistory): Promise<AIResponse> {
     // Search for similar past work orders and failure records
     const similarWOs = await db.workOrder.findMany({
       where: {
+        AND: [history.orders],
         OR: [
           { description: { contains: symptom.split(' ').slice(0, 3).join(' ') } },
           { failureDescription: { contains: symptom.split(' ').slice(0, 3).join(' ') } },
@@ -270,14 +276,14 @@ export class MobileAIService {
     let failureRecords: Array<{ id: string; description: string; cause: string; correctiveAction: string }> = [];
     if (context.assetId) {
       const records = await db.failureRecord.findMany({
-        where: { assetId: context.assetId },
+        where: { assetId: context.assetId, asset: { is: history.assets } },
         take: 5,
-        orderBy: { createdAt: 'desc' },
-        select: { id: true, description: true, failureCause: true, correctiveAction: true },
+        orderBy: { detectedAt: 'desc' },
+        select: { id: true, failureMode: true, failureCause: true, correctiveAction: true },
       });
       failureRecords = records.map(r => ({
         id: r.id,
-        description: r.description || '',
+        description: r.failureMode,
         cause: r.failureCause || '',
         correctiveAction: r.correctiveAction || '',
       }));
@@ -331,7 +337,7 @@ export class MobileAIService {
   // NATURAL LANGUAGE WORK ORDER SEARCH
   // =========================================================================
 
-  static async searchWorkOrders(query: string, entities: Record<string, string>): Promise<AIResponse> {
+  static async searchWorkOrders(query: string, entities: Record<string, string>, history: MobileHistoryScope = noHistory): Promise<AIResponse> {
     const where: Record<string, unknown> = {};
 
     if (entities.workOrderNumber) {
@@ -347,7 +353,7 @@ export class MobileAIService {
     }
 
     const workOrders = await db.workOrder.findMany({
-      where,
+      where: { AND: [history.orders, where] },
       take: 5,
       orderBy: { updatedAt: 'desc' },
       select: { id: true, woNumber: true, title: true, status: true, priority: true, assetName: true, plannedStart: true },
@@ -387,7 +393,7 @@ export class MobileAIService {
   // ASSET SEARCH
   // =========================================================================
 
-  static async searchAssets(query: string, entities: Record<string, string>): Promise<AIResponse> {
+  static async searchAssets(query: string, entities: Record<string, string>, history: MobileHistoryScope = noHistory): Promise<AIResponse> {
     const where: Record<string, unknown> = {};
 
     if (entities.assetTag) {
@@ -400,7 +406,7 @@ export class MobileAIService {
     }
 
     const assets = await db.asset.findMany({
-      where,
+      where: { AND: [history.assets, where] },
       take: 5,
       select: { id: true, name: true, assetTag: true, status: true, criticality: true, location: true },
     });
@@ -495,7 +501,7 @@ export class MobileAIService {
   // SAFETY CHECK
   // =========================================================================
 
-  static async performSafetyCheck(query: string, context: AIContext): Promise<AIResponse> {
+  static async performSafetyCheck(query: string, context: AIContext, history: MobileHistoryScope = noHistory): Promise<AIResponse> {
     const checks: SafetyCheckResult[] = [];
 
     // Generate safety check items based on context
@@ -520,8 +526,8 @@ export class MobileAIService {
 
     // Add work-specific safety from WO
     if (context.workOrderId) {
-      const wo = await db.workOrder.findUnique({
-        where: { id: context.workOrderId },
+      const wo = await db.workOrder.findFirst({
+        where: { AND: [history.orders, { id: context.workOrderId }] },
         select: { safetyNotes: true, ppeRequired: true },
       });
       if (wo?.safetyNotes) {

@@ -218,10 +218,10 @@ export class AiCopilotService {
 
       // Get failure history
       const failures = await db.failureRecord.findMany({
-        where: { assetId, createdAt: { gte: new Date(Date.now() - 365 * 86400000) } },
-        orderBy: { createdAt: 'desc' },
+        where: { assetId, detectedAt: { gte: new Date(Date.now() - 365 * 86400000) } },
+        orderBy: { detectedAt: 'desc' },
         take: 20,
-        select: { id: true, failureMode: true, failureSeverity: true, createdAt: true },
+        select: { id: true, failureMode: true, failureSeverity: true, detectedAt: true },
       });
 
       // Get WO history
@@ -233,26 +233,25 @@ export class AiCopilotService {
       });
 
       const totalWOs = workOrders.length;
-      const completedWOs = workOrders.filter(wo => wo.status === 'completed' || wo.status === 'closed').length;
-      const totalHours = workOrders.reduce((s, wo) => s + (wo.actualHours || 0), 0);
-      const avgHours = totalWOs > 0 ? Math.round(totalHours / completedWOs) : 0;
+      const completed = workOrders.filter(wo => ['completed', 'verified', 'closed'].includes(wo.status));
+      const completedWOs = completed.length;
+      const totalHours = completed.reduce((s, wo) => s + (wo.actualHours || 0), 0);
+      const avgHours = completedWOs > 0 ? Math.round(totalHours / completedWOs) : null;
 
       const failureModes = [...new Set(failures.map(f => f.failureMode))].filter(Boolean);
-      const topSeverity = failures.length > 0
-        ? failures.sort((a, b) => (a.failureSeverity || '').localeCompare(b.failureSeverity || ''))[0]?.failureSeverity
-        : 'none';
+      const topSeverity = ['critical', 'high', 'medium', 'low'].find(level => failures.some(f => f.failureSeverity === level)) ?? (failures.length ? 'unknown' : 'none');
 
       const message = `## Reliability Analysis\n\n` +
         `**Health Score:** ${health.score}/100 (${health.level})\n` +
-        `**Work Orders (12mo):** ${totalWOs} (${completedWOs} completed)\n` +
-        `**Total Maintenance Hours:** ${totalHours}h (avg: ${avgHours}h/WO)\n` +
-        `**Failure Events:** ${failures.length}\n` +
+        `**Recent Work Orders (up to 20, last 12mo):** ${totalWOs} (${completedWOs} completed)\n` +
+        `**Completed Maintenance Hours:** ${totalHours}h (avg: ${avgHours === null ? 'N/A' : `${avgHours}h/WO`})\n` +
+        `**Recent Failure Events (up to 20):** ${failures.length}\n` +
         `**Common Failure Modes:** ${failureModes.length > 0 ? failureModes.join(', ') : 'None recorded'}\n` +
         `**Top Severity:** ${topSeverity || 'N/A'}\n\n` +
         `**Assessment:**\n` +
         (health.score >= 70 ? 'Asset reliability is within acceptable range.' : 'Asset reliability is below target — corrective action recommended.') +
         '\n' +
-        (avgHours > 8 ? '\n⚠️ Average WO hours are high — investigate root causes.' : '') +
+        (avgHours !== null && avgHours > 8 ? '\n⚠️ Average WO hours are high — investigate root causes.' : '') +
         (failures.length > 5 ? '\n⚠️ High failure frequency — review PM effectiveness.' : '');
 
       return {

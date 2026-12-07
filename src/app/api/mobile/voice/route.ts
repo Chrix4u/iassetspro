@@ -5,6 +5,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession, hasPermission, isAdmin } from '@/lib/auth';
 import { createLogger } from '@/lib/logger';
+import { db } from '@/lib/db';
+import { getPlantScope } from '@/lib/plant-scope';
+import { getUnavailableOperationalModules } from '@/lib/module-access.server';
+import { buildMobileHistoryScope } from '@/lib/mobile-history-scope';
 
 const logger = createLogger('api:mobile:voice');
 
@@ -33,7 +37,16 @@ export async function POST(req: NextRequest) {
     // Dynamic import to avoid SSR issues
     const { MobileAIService } = await import('@/services/mobile/mobileAI.service');
 
-    const response = await MobileAIService.processVoiceCommand(transcript, context || {});
+    const scope = await getPlantScope(req, session);
+    if (scope.denyAccess) return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
+    const admin = isAdmin(session);
+    const allOrders = admin || hasPermission(session, 'work_orders.view') || hasPermission(session, 'work_orders.view_all');
+    const ownOrders = !admin && (!allOrders || session.roles.includes('maintenance_technician'));
+    const orders = allOrders || hasPermission(session, 'work_orders.view_own');
+    const unavailable = await getUnavailableOperationalModules(['assets','work_orders','pm_schedules','predictive']);
+    const teams = orders && ownOrders && !unavailable.includes('work_orders') ? await db.workOrderTeamMember.findMany({where:{userId:session.userId},select:{workOrderId:true}}) : [];
+    const history = buildMobileHistoryScope(scope, session.userId, { assets: admin || hasPermission(session, 'assets.view'), orders, ownOrders }, unavailable, teams.map(t=>t.workOrderId));
+    const response = await MobileAIService.processVoiceCommand(transcript, context || {}, history);
 
     logger.info('Voice command processed', {
       userId: session.userId,

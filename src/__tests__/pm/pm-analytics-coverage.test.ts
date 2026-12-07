@@ -1,0 +1,20 @@
+import {beforeEach,describe,expect,it,vi} from 'vitest';
+import {NextRequest} from 'next/server';
+const m=vi.hoisted(()=>({session:vi.fn(),permission:vi.fn(),scope:vi.fn(),modules:vi.fn(),count:vi.fn(),orders:vi.fn(),groups:vi.fn(),departments:vi.fn()}));
+vi.mock('@/lib/auth',()=>({getSession:m.session,hasPermission:m.permission}));
+vi.mock('@/lib/plant-scope',()=>({getPlantScope:m.scope}));
+vi.mock('@/lib/module-access.server',()=>({getUnavailableOperationalModules:m.modules}));
+vi.mock('@/lib/db',()=>({db:{pmSchedule:{count:m.count,groupBy:m.groups},workOrder:{findMany:m.orders},department:{findMany:m.departments}}}));
+import {GET} from '@/app/api/pm-analytics/route';
+const req=()=>new NextRequest('http://localhost/api/pm-analytics');
+const now=new Date('2026-12-07T12:00:00Z');
+const date=(day:number)=>new Date(Date.UTC(2026,11,day));
+beforeEach(()=>{vi.resetAllMocks();vi.useFakeTimers();vi.setSystemTime(now);m.session.mockReturnValue({userId:'u1'});m.permission.mockReturnValue(true);m.scope.mockResolvedValue({isScoped:true,plantId:'p1',accessiblePlantIds:['p1','p2']});m.modules.mockResolvedValue([]);m.count.mockResolvedValue(0);m.orders.mockResolvedValue([]);m.groups.mockResolvedValue([]);m.departments.mockResolvedValue([]);});
+import {afterEach} from 'vitest';
+afterEach(()=>vi.useRealTimers());
+describe('PM planned-window analytics coverage',()=>{
+ it('includes legacy and direct task-cycle orders in one plant-scoped query',async()=>{const r=await GET(req());expect(r.status).toBe(200);expect(m.orders).toHaveBeenCalledWith(expect.objectContaining({where:{plantId:{in:['p1']},OR:[{pmScheduleId:{not:null}},{type:'preventive',taskExecutions:{some:{pmScheduleTaskId:{not:null},pmDueCycleKey:{not:null}}}}]}}));expect(m.count).toHaveBeenCalledWith(expect.objectContaining({where:expect.objectContaining({asset:{plantId:{in:['p1']}}})}));expect((await r.json()).data).toMatchObject({complianceBasis:'work_order_planned_window',scheduleCountBasis:'legacy_schedule_headers',complianceRate:null,avgCompletionDays:null,totalGenerated:0});});
+ it('counts each returned order once and excludes invalid completion dates from evaluated population',async()=>{m.orders.mockResolvedValue([{id:'legacy',createdAt:date(1),actualEnd:date(2),plannedEnd:date(3),status:'verified',departmentId:null},{id:'bundle',createdAt:date(1),actualEnd:date(4),plannedEnd:date(3),status:'closed',departmentId:null},{id:'bad',createdAt:date(3),actualEnd:date(2),plannedEnd:date(3),status:'completed',departmentId:null},{id:'future',createdAt:date(1),actualEnd:date(8),plannedEnd:date(9),status:'completed',departmentId:null}]);const {data}=await (await GET(req())).json();expect(data).toMatchObject({totalGenerated:4,complianceEvaluatedCount:2,complianceRate:50,unplannedCompletedCount:2,avgCompletionDays:2});expect(data.monthlyTrend).toHaveLength(12);expect(data.monthlyTrend.at(-1)).toEqual({month:'2026-12',generated:4,completed:2});});
+ it('refuses disabled modules and unauthorized plants before analytics data access',async()=>{m.modules.mockResolvedValueOnce(['pm_schedules']).mockResolvedValueOnce(['analytics']);expect((await GET(req())).status).toBe(403);expect((await GET(req())).status).toBe(403);m.scope.mockResolvedValueOnce({denyAccess:true});expect((await GET(req())).status).toBe(403);expect(m.orders).not.toHaveBeenCalled();});
+ it('masks database errors',async()=>{m.orders.mockRejectedValueOnce(new Error('private DB details'));const r=await GET(req());expect(r.status).toBe(500);expect(await r.json()).toEqual({success:false,error:'Failed to load PM analytics'});});
+});

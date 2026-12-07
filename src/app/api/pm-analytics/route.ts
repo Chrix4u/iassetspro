@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession, hasPermission } from '@/lib/auth';
+import { getUnavailableOperationalModules } from '@/lib/module-access.server';
 import { getPlantScope } from '@/lib/plant-scope';
 
 /**
@@ -25,6 +26,10 @@ export async function GET(request: NextRequest) {
 
     if (!hasPermission(session, 'pm_analytics.view')) {
       return NextResponse.json({ success: false, error: 'Insufficient permissions' }, { status: 403 });
+    }
+
+    if ((await getUnavailableOperationalModules(['pm_schedules', 'analytics'])).length) {
+      return NextResponse.json({ success: false, error: 'PM module unavailable' }, { status: 403 });
     }
 
     const plantScope = await getPlantScope(request, session);
@@ -84,7 +89,7 @@ export async function GET(request: NextRequest) {
 
       // 4. All PM work orders (generated from schedules) with completion info
       db.workOrder.findMany({
-        where: { pmScheduleId: { not: null }, ...workOrderScopeWhere },
+        where: { ...workOrderScopeWhere, OR: [{ pmScheduleId: { not: null } }, { type: 'preventive', taskExecutions: { some: { pmScheduleTaskId: { not: null }, pmDueCycleKey: { not: null } } } }] },
         select: {
           id: true,
           createdAt: true,
@@ -104,11 +109,12 @@ export async function GET(request: NextRequest) {
     ]);
 
     // ── Compute compliance rate ──
-    // PM WOs completed on or before their planned end date
+    // Work-order planned-window compliance (not part-level due-cycle compliance).
+    // A bundled order is counted once, irrespective of how many assignments it contains.
     const completedPmWos = pmWorkOrders.filter(
       (wo) => ['completed', 'verified', 'closed'].includes(wo.status),
     );
-    const complianceEligibleWos = completedPmWos.filter((wo) => wo.actualEnd && wo.plannedEnd);
+    const complianceEligibleWos = completedPmWos.filter((wo) => wo.actualEnd && wo.plannedEnd && Number.isFinite(wo.actualEnd.getTime()) && Number.isFinite(wo.plannedEnd.getTime()) && wo.actualEnd >= wo.createdAt && wo.actualEnd <= now);
     const completedOnTime = complianceEligibleWos.filter(
       (wo) => new Date(wo.actualEnd!).getTime() <= new Date(wo.plannedEnd!).getTime(),
     ).length;
@@ -119,7 +125,7 @@ export async function GET(request: NextRequest) {
       : null;
 
     // ── Compute avg completion days ──
-    const wosWithCompletion = completedPmWos.filter((wo) => wo.actualEnd);
+    const wosWithCompletion = completedPmWos.filter((wo) => wo.actualEnd && Number.isFinite(wo.actualEnd.getTime()) && wo.actualEnd >= wo.createdAt && wo.actualEnd <= now);
     const totalCompletionDays = wosWithCompletion.reduce((sum, wo) => {
       const days = (new Date(wo.actualEnd!).getTime() - new Date(wo.createdAt).getTime()) / (1000 * 60 * 60 * 24);
       return sum + days;
@@ -127,7 +133,7 @@ export async function GET(request: NextRequest) {
     const avgCompletionDays =
       wosWithCompletion.length > 0
         ? Math.round((totalCompletionDays / wosWithCompletion.length) * 10) / 10
-        : 0;
+        : null;
 
     // ── Build byDepartment breakdown ──
     // Enrich department group data with compliance info
@@ -173,20 +179,21 @@ export async function GET(request: NextRequest) {
     // Aggregate in application code so the route remains database-portable after
     // the PostgreSQL migration (the legacy implementation used MySQL DATE_FORMAT).
     const trendMap = new Map<string, { generated: number; completed: number }>();
-    const twelveMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 11, 1);
+    const twelveMonthsAgo = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 11, 1));
+    const completedIds = new Set(wosWithCompletion.map(wo => wo.id));
     for (const wo of pmWorkOrders) {
       const createdAt = new Date(wo.createdAt);
-      if (createdAt < twelveMonthsAgo) continue;
-      const key = `${createdAt.getFullYear()}-${String(createdAt.getMonth() + 1).padStart(2, '0')}`;
+      if (createdAt < twelveMonthsAgo || createdAt > now) continue;
+      const key = `${createdAt.getUTCFullYear()}-${String(createdAt.getUTCMonth() + 1).padStart(2, '0')}`;
       const entry = trendMap.get(key) || { generated: 0, completed: 0 };
       entry.generated += 1;
-      if (wo.actualEnd && ['completed', 'verified', 'closed'].includes(wo.status)) entry.completed += 1;
+      if (completedIds.has(wo.id)) entry.completed += 1;
       trendMap.set(key, entry);
     }
     const monthlyTrend: Array<{ month: string; generated: number; completed: number }> = [];
     for (let i = 11; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
+      const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
       const existing = trendMap.get(key);
       monthlyTrend.push({
         month: key,
@@ -200,6 +207,8 @@ export async function GET(request: NextRequest) {
       success: true,
       data: {
         complianceRate,
+        complianceBasis: 'work_order_planned_window',
+        scheduleCountBasis: 'legacy_schedule_headers',
         complianceEvaluatedCount: complianceEligibleWos.length,
         unplannedCompletedCount,
         overdueCount: overdueSchedules,
@@ -211,8 +220,7 @@ export async function GET(request: NextRequest) {
         monthlyTrend,
       },
     });
-  } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Failed to load PM analytics';
-    return NextResponse.json({ success: false, error: message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ success: false, error: 'Failed to load PM analytics' }, { status: 500 });
   }
 }

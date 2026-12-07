@@ -288,6 +288,24 @@ test.describe.serial('Frontend hierarchy commissioning + component PM', () => {
     expect(directAssignment?.componentId).toBe(part.id);
     expect(directAssignment?.pmType).toBe('tbm');
 
+    // A direct part assignment bundle has no legacy PM schedule header. Its
+    // persisted cycle must nevertheless appear once in the work-order analytics.
+    const beforeBundleAnalytics = await apiCallWithPlant(plannerToken, 'GET', '/api/pm-analytics', plantId);
+    expect(beforeBundleAnalytics.status).toBe(200);
+    const directBundle = await apiCallWithPlant(plannerToken, 'POST', '/api/pm-assignments/bundle', plantId, {
+      assetId,
+      assignmentIds: [directAssignment.id],
+      planningWindowDays: 45,
+      plannedExecutionAt: directAssignment.nextDueDate,
+    });
+    expect(directBundle.status, JSON.stringify(directBundle.data)).toBe(201);
+    expect(directBundle.data.data?.workOrder?.pmScheduleId).toBeNull();
+    expect(directBundle.data.data?.materializedAssignments).toBe(1);
+    const afterBundleAnalytics = await apiCallWithPlant(plannerToken, 'GET', '/api/pm-analytics', plantId);
+    expect(afterBundleAnalytics.status).toBe(200);
+    expect(afterBundleAnalytics.data.data?.totalGenerated).toBe(beforeBundleAnalytics.data.data?.totalGenerated + 1);
+    expect(afterBundleAnalytics.data.data?.complianceEvaluatedCount).toBe(beforeBundleAnalytics.data.data?.complianceEvaluatedCount);
+
     // Keep the legacy generation engine covered separately from canonical direct assignments.
     // Seed compatibility schedules through the API so
     // this UAT can continue protecting the legacy generation runtime as well.

@@ -11,7 +11,7 @@ export function parseBootstrapTarget(raw:unknown):BootstrapTarget{
 }
 export function verifyBootstrapConnection(target:BootstrapTarget,url:string,fixture=false){
  const u=new URL(url);
- if(!['postgres:','postgresql:'].includes(u.protocol)||!u.password||u.hostname!==target.host||Number(u.port||5432)!==target.port||decodeURIComponent(u.pathname.slice(1))!==target.database||decodeURIComponent(u.username)!==target.owner||[...u.searchParams.keys()].some(k=>k!=='schema')||u.searchParams.getAll('schema').length>1||u.searchParams.has('schema')&&u.searchParams.get('schema')!=='public')throw new Error('Explicit database connection does not match bootstrap target');
+ if(!['postgres:','postgresql:'].includes(u.protocol)||!u.password||u.hash||u.hostname!==target.host||Number(u.port||5432)!==target.port||decodeURIComponent(u.pathname.slice(1))!==target.database||decodeURIComponent(u.username)!==target.owner||[...u.searchParams.keys()].some(k=>k!=='schema')||u.searchParams.getAll('schema').length>1||u.searchParams.has('schema')&&u.searchParams.get('schema')!=='public')throw new Error('Explicit database connection does not match bootstrap target');
  if(fixture?target.database!=='repairs_fresh_install_uat'||target.owner!=='repairs_fresh_owner':!target.database.startsWith('iassetspro_customer_')||target.owner!==target.database)throw new Error('Reserved dedicated customer database and owner required');
 }
 export type BootstrapObservation={database:string;currentUser:string;databaseOwner:string;privileged:boolean;objects:number;otherSessions:number};

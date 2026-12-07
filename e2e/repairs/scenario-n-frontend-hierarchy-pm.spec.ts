@@ -69,6 +69,17 @@ test.describe.serial('Frontend hierarchy commissioning + component PM', () => {
     expect(part?.id).toBeTruthy();
     expect(part?.parentId).toBe(assembly.id);
 
+    // Desktop actions remain compact, and the menu is usable via keyboard.
+    const componentRow = page.getByTestId('asset-components-table').getByRole('row').filter({hasText: partCode});
+    const componentActions = componentRow.getByRole('button', {name: `Actions for ${partCode}`});
+    await expect(componentRow.getByRole('button')).toHaveCount(1);
+    await componentActions.focus();
+    await componentActions.press('Enter');
+    await expect(page.getByRole('menuitem', {name:'Print Label',exact:true})).toBeVisible();
+    await expect(page.getByRole('menuitem', {name:'Parameters',exact:true})).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toBeHidden();
+
     // This browser scenario must be self-contained. The historical RP-01 PM
     // commissioning migrations intentionally run only in the named staging DB,
     // while CI uses an isolated repairs_uat database. Create the template through

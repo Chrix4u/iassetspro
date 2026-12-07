@@ -66,7 +66,18 @@ test('UAT-mobile 360px: hierarchy actions align and diagram fits without an empt
   expect(Math.abs(commissionBox!.y - addBox!.y), 'commission and add actions must share a row').toBeLessThan(3);
   expect(addBox!.x + addBox!.width, 'second action must fit the phone').toBeLessThanOrEqual(361);
 
-  await page.getByRole('tab', { name: 'Visual Explorer', exact: true }).click();
+  // The row menu must fit the phone, not create a multi-line action column.
+  const row = page.getByTestId('asset-components-table').getByRole('row').filter({hasText: assemblyCode});
+  const actions = row.getByRole('button', {name: `Actions for ${assemblyCode}`});
+  await expect(actions).toBeVisible();
+  await expect(row.getByRole('button')).toHaveCount(1);
+  const actionBox = await actions.boundingBox();
+  expect(actionBox!.x + actionBox!.width).toBeLessThanOrEqual(361);
+  await actions.click();
+  await expect(page.getByRole('menuitem', {name: 'Explore', exact: true})).toBeVisible();
+  await expect(page.getByRole('menuitem', {name: 'Print Label', exact: true})).toBeVisible();
+  await page.getByRole('menuitem', {name: 'Explore', exact: true}).click();
+  await expect(page.getByRole('tab', {name: 'Visual Explorer', exact: true})).toHaveAttribute('aria-selected','true');
   const panels=page.getByRole('group',{name:'Explorer panels'});
   await panels.getByRole('button',{name:'Hierarchy',exact:true}).click();
   const hierarchyHeading = page.getByText('Machine hierarchy', { exact: true });

@@ -3,6 +3,8 @@ import { NextRequest } from 'next/server';
 
 const mocks = vi.hoisted(() => ({
   getSession: vi.fn(),
+  hasPermission: vi.fn(),
+  modules: vi.fn(),
   getPlantScope: vi.fn(),
   canAccessPlantStrict: vi.fn(),
   findPlant: vi.fn(),
@@ -11,7 +13,11 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/lib/auth', () => ({
   getSession: mocks.getSession,
+  hasPermission: mocks.hasPermission,
+  isAdmin: () => false,
 }));
+
+vi.mock('@/lib/module-access.server', () => ({ getUnavailableOperationalModules: mocks.modules }));
 
 vi.mock('@/lib/plant-scope', () => ({
   getPlantScope: mocks.getPlantScope,
@@ -38,7 +44,7 @@ const session = {
   username: 'planner',
   fullName: 'PM Planner',
   roles: ['planner'],
-  permissions: ['pm.view'],
+  permissions: ['pm_schedules.view'],
   createdAt: new Date('2026-10-01T00:00:00.000Z'),
 };
 
@@ -82,6 +88,8 @@ describe('GET /api/pm-assignments/compliance/portfolio', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.getSession.mockReturnValue(session);
+    mocks.hasPermission.mockReturnValue(true);
+    mocks.modules.mockResolvedValue([]);
     mocks.getPlantScope.mockResolvedValue(scope);
     mocks.canAccessPlantStrict.mockReturnValue(true);
     mocks.findPlant.mockResolvedValue({ id: 'plant-1' });
@@ -98,6 +106,15 @@ describe('GET /api/pm-assignments/compliance/portfolio', () => {
     expect(mocks.getPlantScope).not.toHaveBeenCalled();
     expect(mocks.findPlant).not.toHaveBeenCalled();
     expect(mocks.getPmPortfolioCompliance).not.toHaveBeenCalled();
+  });
+
+  it('denies missing PM permissions and unavailable modules before plant lookup', async () => {
+    mocks.hasPermission.mockReturnValue(false);
+    expect((await GET(request())).status).toBe(403);
+    mocks.hasPermission.mockReturnValue(true);
+    mocks.modules.mockResolvedValue(['pm_schedules']);
+    expect((await GET(request())).status).toBe(403);
+    expect(mocks.getPlantScope).not.toHaveBeenCalled();
   });
 
   it('returns 403 when the resolved plant scope denies all access', async () => {

@@ -202,12 +202,13 @@ describe('PM compliance intelligence', () => {
       },
     };
 
-    const result = await getPmCompliance({ client: client as never, assetId: 'asset-1', now: NOW, windowDays: 30 });
+    const result = await getPmCompliance({ client: client as never, assetId: 'asset-1', plantId: 'plant-1', now: NOW, windowDays: 30 });
 
     expect(client.workOrderTaskExecution.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: {
+        workOrder: { is: { assetId: 'asset-1', plantId: 'plant-1', type: 'preventive' } },
         pmScheduleTask: {
-          is: { assetId: 'asset-1', scheduleId: null },
+          is: { assetId: 'asset-1', scheduleId: null, asset: { is: { plantId: 'plant-1' } } },
         },
       },
     }));

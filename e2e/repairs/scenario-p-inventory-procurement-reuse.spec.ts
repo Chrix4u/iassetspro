@@ -105,7 +105,8 @@ test('UAT-16: purchased tools replenish inventory, commission once, and reusable
 
     const row = inventoryPage.locator('tbody tr').filter({ hasText: supplierName }).first();
     await expect(row).toBeVisible();
-    await row.getByRole('button', { name: 'Approve' }).click();
+    await row.getByRole('button', { name: /^Actions for / }).click();
+    await inventoryPage.getByRole('menuitem', { name: 'Approve', exact: true }).click();
     await expect(row.getByText('APPROVED')).toBeVisible();
   });
 

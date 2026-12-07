@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { createRequestLedger } from '../src/lib/vendor-request-ledger';
 import { classifyRequestCompletion } from '../src/lib/vendor-request-status';
 import { generateKeyPairSync, sign } from 'node:crypto';
+import { prepareReviewedHandoff } from '../src/lib/vendor-reviewed-handoff';
 import { approvalSigningBytes, parseApprovalAuthorities, verifyVendorLicenseApproval } from '../src/lib/vendor-license-approval';
 import { spawnSync } from 'node:child_process';
 import { PrismaClient } from '@prisma/client';
@@ -91,7 +92,7 @@ async function main(){
  const ledger=createRequestLedger(mkdtempSync(join(tmpdir(),'iassetspro-ci-receipts-')),process.getuid!());
  const receipt=ledger.submit({draftOnly:true,customerId:customer.id,environment:customer.environment,requestedBy:'ci-requester',manifest:payload.manifest});
  const receiptPreview=await executeVendorOperation(db,grant,'--preview');
- const receiptPayload={...payload,version:2,requestId:receipt.id,issuedAt:new Date().toISOString(),planDigest:receiptPreview.digest};
+ const receiptPayload=prepareReviewedHandoff(receipt,JSON.parse(JSON.stringify(receiptPreview)),customer,{...connection,customerId:customer.id},new Date()).payload;
  const makeEnvelope=(p:typeof receiptPayload)=>{const b=approvalSigningBytes(p);return {payload:p,signatures:[{operatorId:'ci-requester',signature:sign(null,b,requester.privateKey).toString('base64')},{operatorId:'ci-approver',signature:sign(null,b,approver.privateKey).toString('base64')}]};};
  const receiptApproval=verifyVendorLicenseApproval(makeEnvelope(receiptPayload),authorities,customer,connection,new Date(),receipt);
  const receiptAttribution={operators:receiptApproval.operators,approvalFingerprint:receiptApproval.approvalFingerprint,expiresAt:receiptApproval.expiresAt,requestId:receiptApproval.requestId};

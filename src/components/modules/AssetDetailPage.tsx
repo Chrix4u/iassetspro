@@ -8,6 +8,7 @@ import { readMachineParameters } from '@/lib/asset-onboarding';
 import { useAuthStore } from '@/stores/authStore';
 import { useNavigationStore } from '@/stores/navigationStore';
 
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -24,7 +25,7 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table';
 import {
-  Building2, GitBranch, Layers, Cpu, Activity, Monitor, MapPin, ChevronRight, Loader2, Plus, X, Gauge,
+  Building2, GitBranch, Layers, Cpu, Activity, Monitor, MapPin, ChevronRight, Loader2, Plus, X, Gauge, MoreHorizontal, Eye, Settings2, Printer, Package,
 } from 'lucide-react';
 import { formatDate, formatDateTime, getInitials, LoadingSkeleton, formatCurrency } from '@/components/shared/helpers';
 import { MachineVisualExplorer } from '@/components/digital-twin/MachineVisualExplorer';
@@ -676,18 +677,18 @@ export function AssetDetailPage({ id }: { id: string }) {
   return (
     <>
       {/* Header */}
-      <SheetHeader className="px-4 pt-5 pb-0 sm:px-6 sm:pt-6">
+      <SheetHeader className="gap-1 px-4 pt-4 pb-0 pr-10 sm:px-6 sm:pr-12">
         <SheetTitle className="min-w-0 break-words text-lg leading-snug">{asset.name}</SheetTitle>
         <SheetDescription className="min-w-0 break-words">{asset.assetTag} · {asset.category?.name || 'Asset'}</SheetDescription>
       </SheetHeader>
-      <div className="flex items-center gap-2 flex-wrap mt-3 px-4 sm:px-6">
+      <div className="flex items-center gap-2 flex-wrap mt-2 px-4 sm:px-6">
         <Badge variant="outline" className={`capitalize ${statusColors[asset.status] || ''}`}>{(asset.status || '').replace(/_/g, ' ')}</Badge>
         <Badge variant="outline" className={`capitalize ${condColors[asset.condition] || ''}`}>{asset.condition || '-'}</Badge>
         <Badge variant="outline" className={`uppercase ${criticalityColors[asset.criticality] || ''}`}>{asset.criticality || '-'}</Badge>
       </div>
 
       {/* Tabs */}
-      <Tabs value={!tabAllowed(activeTab)||(repairsPilot&&!['overview','hierarchy','bom','components'].includes(activeTab))?'overview':activeTab} onValueChange={setActiveTab} className="mt-4 w-full min-w-0">
+      <Tabs value={!tabAllowed(activeTab)||(repairsPilot&&!['overview','hierarchy','bom','components'].includes(activeTab))?'overview':activeTab} onValueChange={setActiveTab} className="mt-2 w-full min-w-0">
         <TabsList className="sticky top-0 z-30 w-full flex overflow-x-auto px-4 sm:px-6 py-0 h-auto gap-0 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/85 border-b rounded-none shadow-sm">
           {tabs.map((tab) => {
             const TabIcon = tab.icon;
@@ -695,7 +696,7 @@ export function AssetDetailPage({ id }: { id: string }) {
             <TabsTrigger
               key={tab.id}
               value={tab.id}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none text-xs whitespace-nowrap flex-shrink-0"
+              className="flex items-center gap-1.5 px-3 py-2 rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-primary data-[state=active]:shadow-none text-xs whitespace-nowrap flex-shrink-0"
             >
               <TabIcon className="h-3.5 w-3.5" />
               {tab.label}
@@ -1252,10 +1253,10 @@ export function AssetDetailPage({ id }: { id: string }) {
                 <>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     {[
-                      { label: 'Total', value: components.length, color: 'bg-slate-50 text-slate-700' },
-                      { label: 'Operational', value: components.filter((c: any) => c.lifecycleStatus === 'operational').length, color: 'bg-emerald-50 text-emerald-700' },
-                      { label: 'Needs Attention', value: components.filter((c: any) => (componentHealthEstimate(c)??Infinity) < 70).length, color: 'bg-amber-50 text-amber-700' },
-                      { label: 'Critical', value: components.filter((c: any) => (componentHealthEstimate(c)??Infinity) < 40).length, color: 'bg-red-50 text-red-700' },
+                      { label: 'Total', value: components.length, color: 'bg-muted text-foreground' },
+                      { label: 'Operational', value: components.filter((c: any) => c.lifecycleStatus === 'operational').length, color: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300' },
+                      { label: 'Needs Attention', value: components.filter((c: any) => (componentHealthEstimate(c)??Infinity) < 70).length, color: 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300' },
+                      { label: 'Critical', value: components.filter((c: any) => (componentHealthEstimate(c)??Infinity) < 40).length, color: 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300' },
                     ].map(k => (
                       <div key={k.label} className={`${k.color} rounded-lg p-3 text-center`}>
                         <p className="text-xl font-bold">{k.value}</p>
@@ -1263,23 +1264,23 @@ export function AssetDetailPage({ id }: { id: string }) {
                       </div>
                     ))}
                   </div>
-                  <Card className="border-0 shadow-sm">
+                  <Card className="min-w-0 gap-0 overflow-hidden border py-0 shadow-sm">
                     <CardContent className="p-0">
-                      <div className="w-full max-w-full overflow-x-auto overscroll-x-contain pb-2">
-                        <Table className="min-w-[860px] xl:min-w-full"><TableHeader><TableRow><TableHead>Code</TableHead><TableHead>Name</TableHead><TableHead className="hidden sm:table-cell">Type</TableHead><TableHead className="hidden lg:table-cell">Parent</TableHead><TableHead className="hidden md:table-cell">Criticality</TableHead><TableHead className="text-right">Health estimate</TableHead><TableHead className="hidden lg:table-cell">Life (hrs)</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader><TableBody>
+                      <div className="w-full max-w-full overflow-x-auto overscroll-x-contain">
+                        <Table className="w-full table-auto" data-testid="asset-components-table"><TableHeader><TableRow><TableHead>Code</TableHead><TableHead>Name</TableHead><TableHead className="hidden sm:table-cell">Type</TableHead><TableHead className="hidden lg:table-cell">Parent</TableHead><TableHead className="hidden md:table-cell">Criticality</TableHead><TableHead className="hidden text-right sm:table-cell">Health estimate</TableHead><TableHead className="hidden lg:table-cell">Life (hrs)</TableHead><TableHead className="w-14 text-center">Actions</TableHead></TableRow></TableHeader><TableBody>
                           {components.map((c: any) => (
-                            <TableRow key={c.id}>
-                              <TableCell className="font-mono text-xs">{c.componentCode}</TableCell>
-                              <TableCell className="font-medium text-sm">
-                                <div className="flex items-center min-w-0" style={{ paddingLeft: `${Math.min(componentDepth(c), 6) * 12}px` }}>
+                            <TableRow key={c.id} className="[&>td]:py-2">
+                              <TableCell className="max-w-[7.5rem] whitespace-normal break-all font-mono text-[10px] sm:max-w-none sm:break-normal sm:text-xs">{c.componentCode}</TableCell>
+                              <TableCell className="min-w-0 whitespace-normal text-xs font-medium sm:text-sm">
+                                <div className="flex items-center min-w-0" style={{ paddingLeft: `${Math.min(componentDepth(c), 3) * 8}px` }}>
                                   {componentDepth(c) > 0 && <span className="mr-1.5 text-muted-foreground">↳</span>}
-                                  <span className="truncate">{c.name}</span>
+                                  <span className="min-w-0 break-words" title={c.name}>{c.name}</span>
                                 </div>
                               </TableCell>
                               <TableCell className="text-xs text-muted-foreground hidden sm:table-cell capitalize">{c.componentType?.replace(/_/g, ' ')}</TableCell>
                               <TableCell className="text-xs text-muted-foreground hidden lg:table-cell">{c.parent?.name || 'Machine root'}</TableCell>
                               <TableCell className="hidden md:table-cell"><Badge variant="outline" className={`text-[10px] uppercase ${criticalityColors[c.criticality] || ''}`}>{c.criticality}</Badge></TableCell>
-                              <TableCell className="text-right">
+                              <TableCell className="hidden text-right sm:table-cell">
                                 {componentHealthEstimate(c)===null?<span className="text-xs text-muted-foreground">Not assessed</span>:<div className="flex items-center justify-end gap-2" title="Stored estimate; not physical inspection certification">
                                   <Progress value={componentHealthEstimate(c)??0} className="h-1.5 w-16" />
                                   <span className="text-xs font-medium">{componentHealthEstimate(c)}%</span>
@@ -1288,40 +1289,33 @@ export function AssetDetailPage({ id }: { id: string }) {
                               <TableCell className="text-xs text-muted-foreground hidden lg:table-cell">
                                 {c.operatingHours ?? '-'} / {c.expectedLifeHours ?? '-'}
                               </TableCell>
-                              <TableCell className="text-right">
-                                <div className="flex flex-wrap justify-end gap-1.5">
-                                  {!repairsPilot&&<Button
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() => {
+                              <TableCell className="w-14 text-center">
+                                <DropdownMenu>
+                                  <DropdownMenuTrigger asChild>
+                                    <Button type="button" variant="ghost" size="icon" className="h-9 w-9" aria-label={`Actions for ${c.componentCode}`}>
+                                      <MoreHorizontal className="h-4 w-4" />
+                                    </Button>
+                                  </DropdownMenuTrigger>
+                                  <DropdownMenuContent align="end" className="z-[70] min-w-48" collisionPadding={8}>
+                                    {!repairsPilot && twinEnabled && <DropdownMenuItem onSelect={() => {
                                       setVisualFocusId(c.id);
                                       setActiveTab('visual-explorer');
-                                    }}
-                                  >
-                                    Explore
-                                  </Button>}
-                                  {canEditComponentParameters && (
-                                    <Button variant="outline" size="sm" onClick={() => {
+                                    }}><Eye />Explore</DropdownMenuItem>}
+                                    {canEditComponentParameters && <DropdownMenuItem onSelect={() => {
                                       setEditingParameterComponent({id:c.id,code:c.componentCode});
                                       setShowComponentForm(false);
                                       setShowHierarchyCommissioning(false);
-                                    }}>Parameters</Button>
-                                  )}
-                                  <Button variant="ghost" size="sm" onClick={() => printComponentLabel(c)}>Print Label</Button>
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => {
+                                    }}><Settings2 />Parameters</DropdownMenuItem>}
+                                    <DropdownMenuItem onSelect={() => printComponentLabel(c)}><Printer />Print Label</DropdownMenuItem>
+                                    {bomEnabled && <DropdownMenuItem onSelect={() => {
                                       loadComponentSpareParts(c.id);
                                       setActiveTab('bom');
                                       window.setTimeout(() => {
                                         document.getElementById('component-store-linkage')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                                       }, 100);
-                                    }}
-                                  >
-                                    Manage Parts ({c._count?.sparePartLinks || 0})
-                                  </Button>
-                                </div>
+                                    }}><Package />Manage Parts ({c._count?.sparePartLinks || 0})</DropdownMenuItem>}
+                                  </DropdownMenuContent>
+                                </DropdownMenu>
                               </TableCell>
                             </TableRow>
                           ))}
@@ -1461,20 +1455,8 @@ export function AssetDetailPage({ id }: { id: string }) {
 
             {/* ==================== CONDITION MONITORING TAB ==================== */}
             {canViewMeters && (
-              <TabsContent value="meters" className="mt-4 space-y-4">
-                <Card className="border-0 shadow-sm">
-                  <CardHeader className="pb-2">
-                    <CardTitle className="text-sm flex items-center gap-2"><Gauge className="h-4 w-4 text-emerald-600" />Asset Meters</CardTitle>
-                    <CardDescription>Define machine meters and record their authoritative readings here. Meter-based PM tasks select from these meters and inherit their units.</CardDescription>
-                  </CardHeader>
-                  <CardContent>
-                    <AssetMetersPanel
-                      assetId={id}
-                      canCreate={canCreateMeters}
-                      canRecordReading={canRecordMeterReadings}
-                    />
-                  </CardContent>
-                </Card>
+              <TabsContent value="meters" className="mt-3 min-w-0">
+                <AssetMetersPanel assetId={id} canCreate={canCreateMeters} canRecordReading={canRecordMeterReadings} />
               </TabsContent>
             )}
 

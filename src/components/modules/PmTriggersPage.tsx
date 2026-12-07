@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { useAuthStore } from '@/stores/authStore';
 import { api } from '@/lib/api';
 
+import { RowActionsMenu } from '@/components/shared/RowActionsMenu';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -283,6 +284,7 @@ function TriggerCard({
   onDelete,
   canEdit,
   canDelete,
+  toggling,
 }: {
   trigger: PmTrigger;
   onEdit: () => void;
@@ -290,6 +292,7 @@ function TriggerCard({
   onDelete: () => void;
   canEdit: boolean;
   canDelete: boolean;
+  toggling: boolean;
 }) {
   const typeConf = TRIGGER_TYPE_CONFIG[trigger.triggerType as TriggerType] || TRIGGER_TYPE_CONFIG.time;
   const TypeIcon = typeConf.icon;
@@ -316,41 +319,10 @@ function TriggerCard({
               </Badge>
             )}
           </div>
-          <div className="flex shrink-0 items-center gap-0.5">
-            {canEdit && (
-              <>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7 shrink-0"
-                  onClick={onToggle}
-                  title={trigger.isActive ? 'Deactivate' : 'Activate'}
-                >
-                  <Power className={`h-4 w-4 ${trigger.isActive ? 'text-amber-500' : 'text-emerald-500'}`} />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7 shrink-0"
-                  onClick={onEdit}
-                  title="Edit"
-                >
-                  <Pencil className="h-4 w-4 text-muted-foreground" />
-                </Button>
-              </>
-            )}
-            {canDelete && (
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7 shrink-0"
-                onClick={onDelete}
-                title="Delete"
-              >
-                <Trash2 className="h-4 w-4 text-red-400" />
-              </Button>
-            )}
-          </div>
+          <RowActionsMenu label={`Actions for ${schedule.title}`} actions={[
+            ...(canEdit ? [{label: trigger.isActive ? 'Deactivate trigger' : 'Activate trigger', icon: <Power />, onSelect: onToggle, disabled: toggling}, {label:'Edit trigger',icon:<Pencil />,onSelect:onEdit}] : []),
+            ...(canDelete ? [{label:'Delete trigger',icon:<Trash2 />,onSelect:onDelete,destructive:true}] : []),
+          ]} />
         </div>
 
         {/* Schedule info */}
@@ -1109,7 +1081,7 @@ export default function PmTriggersPage() {
               onEdit={() => handleEdit(trigger)}
               onToggle={() => handleToggle(trigger)}
               onDelete={() => { setDeleteTarget(trigger); setDeleteDialogOpen(true); }}
-              canEdit={canEdit} canDelete={canDelete} />
+              canEdit={canEdit} canDelete={canDelete} toggling={toggleLoading === trigger.id} />
           ))}
         </div>
       ) : (
@@ -1121,7 +1093,7 @@ export default function PmTriggersPage() {
               <th className="px-3 py-2">Value / threshold</th>
               <th className="px-3 py-2">State</th>
               <th className="px-3 py-2">Last activated</th>
-              <th className="sticky right-0 bg-muted px-2 py-2">Actions</th>
+              <th className="sticky right-0 w-14 bg-muted px-2 py-2 text-center">Actions</th>
             </tr></thead>
             <tbody>{filteredTriggers.map((trigger) => {
               const typeConf = TRIGGER_TYPE_CONFIG[trigger.triggerType as TriggerType] || TRIGGER_TYPE_CONFIG.time;
@@ -1132,21 +1104,11 @@ export default function PmTriggersPage() {
                 <td className="px-3 py-2">{formatTriggerValue(trigger.triggerType as TriggerType, trigger.triggerValue)}</td>
                 <td className="px-3 py-2"><Badge variant={trigger.isActive ? 'secondary' : 'outline'}>{trigger.isActive ? 'Active' : 'Inactive'}</Badge></td>
                 <td className="px-3 py-2">{trigger.lastTriggeredAt ? timeAgo(trigger.lastTriggeredAt) : 'Never'}</td>
-                <td className="sticky right-0 bg-background px-1.5 py-2">
-                  <div className="flex shrink-0 items-center gap-0.5">
-                    {canEdit && <>
-                      <Button type="button" variant="ghost" size="icon" className="h-7 w-7"
-                        onClick={() => void handleToggle(trigger)} disabled={toggleLoading === trigger.id}
-                        aria-label={trigger.isActive ? 'Deactivate trigger' : 'Activate trigger'}>
-                        <Power className="h-3.5 w-3.5"/></Button>
-                      <Button type="button" variant="ghost" size="icon" className="h-7 w-7"
-                        onClick={() => void handleEdit(trigger)} aria-label="Edit trigger">
-                        <Pencil className="h-3.5 w-3.5"/></Button>
-                    </>}
-                    {canDelete && <Button type="button" variant="ghost" size="icon" className="h-7 w-7"
-                      onClick={() => {setDeleteTarget(trigger);setDeleteDialogOpen(true);}} aria-label="Delete trigger">
-                      <Trash2 className="h-3.5 w-3.5 text-red-500"/></Button>}
-                  </div>
+                <td className="sticky right-0 w-14 bg-background px-1.5 py-2 text-center">
+                  <RowActionsMenu label={`Actions for ${trigger.schedule.title}`} actions={[
+                    ...(canEdit ? [{label: trigger.isActive ? 'Deactivate trigger' : 'Activate trigger',icon:<Power />,onSelect:()=>void handleToggle(trigger),disabled:toggleLoading === trigger.id},{label:'Edit trigger',icon:<Pencil />,onSelect:()=>void handleEdit(trigger)}] : []),
+                    ...(canDelete ? [{label:'Delete trigger',icon:<Trash2 />,onSelect:()=>{setDeleteTarget(trigger);setDeleteDialogOpen(true);},destructive:true}] : []),
+                  ]} />
                 </td>
               </tr>;
             })}</tbody>

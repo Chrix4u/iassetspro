@@ -7,6 +7,7 @@ import { api } from '@/lib/api';
 import { useAuthStore } from '@/stores/authStore';
 import { format, formatDistanceToNow, differenceInDays, differenceInHours } from 'date-fns';
 
+import { RowActionsMenu } from '@/components/shared/RowActionsMenu';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -1092,7 +1093,7 @@ export default function PlannerWorkbench() {
                       <TableHead>Age (days)</TableHead>
                       <TableHead>Assigned To</TableHead>
                       <TableHead className="hidden md:table-cell">Asset</TableHead>
-                      <TableHead>Actions</TableHead>
+                      <TableHead className="w-14 text-center">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -1112,9 +1113,7 @@ export default function PlannerWorkbench() {
                           <TableCell className="text-sm">{wo.assignee?.fullName || '—'}</TableCell>
                           <TableCell className="text-sm text-muted-foreground hidden md:table-cell max-w-[150px] truncate">{wo.assetName || '—'}</TableCell>
                           <TableCell>
-                            <Button size="sm" variant="outline" className="h-7 text-xs" onClick={(e) => { e.stopPropagation(); setDetailWO(wo); setDetailSheetOpen(true); }}>
-                              <Eye className="h-3 w-3 mr-1" />View
-                            </Button>
+                            <RowActionsMenu label={`Actions for ${wo.woNumber}`} actions={[{label:'View',icon:<Eye />,onSelect:()=>{setDetailWO(wo);setDetailSheetOpen(true);}}]} />
                           </TableCell>
                         </TableRow>
                       );

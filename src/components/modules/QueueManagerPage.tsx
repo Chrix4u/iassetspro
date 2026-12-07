@@ -6,6 +6,7 @@ import { api } from '@/lib/api';
 import { EmptyState, LoadingSkeleton } from '@/components/shared/helpers';
 import { toast } from 'sonner';
 
+import { RowActionsMenu } from '@/components/shared/RowActionsMenu';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -21,7 +22,7 @@ import {
   Layers, Database, RefreshCw, Trash2, Play, RotateCcw,
   AlertCircle, CheckCircle2, Clock, Loader2, Zap, ArrowUpDown,
   Bell, Activity, FileBarChart, Building2, Mail, Calendar,
-  TrendingUp, GitBranch, ScrollText,
+  TrendingUp, GitBranch, ScrollText, type LucideIcon,
 } from 'lucide-react';
 
 // ============================================================================
@@ -82,7 +83,7 @@ interface RedisInfo {
 // Queue icon mapping
 // ============================================================================
 
-const queueIconMap: Record<string, React.ElementType> = {
+const queueIconMap: Record<string, LucideIcon> = {
   notifications: Bell,
   'telemetry-processing': Activity,
   'report-generation': FileBarChart,
@@ -432,7 +433,7 @@ export default function QueueManagerPage() {
                               <TableHead className="text-[10px]">Status</TableHead>
                               <TableHead className="text-[10px]">Attempts</TableHead>
                               <TableHead className="text-[10px]">Created</TableHead>
-                              <TableHead className="text-[10px]">Actions</TableHead>
+                              <TableHead className="w-14 text-center text-[10px]">Actions</TableHead>
                             </TableRow>
                           </TableHeader>
                           <TableBody>
@@ -450,28 +451,10 @@ export default function QueueManagerPage() {
                                   {formatTime(job.createdAt)}
                                 </TableCell>
                                 <TableCell>
-                                  <div className="flex items-center gap-1">
-                                    {(job.status === 'failed') && (
-                                      <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        className="h-7 w-7"
-                                        onClick={() => handleRetryJob(selectedQueue, job.id)}
-                                        title="Retry"
-                                      >
-                                        <RotateCcw className="h-3 w-3" />
-                                      </Button>
-                                    )}
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      className="h-7 w-7 text-red-600 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950/30"
-                                      onClick={() => handleRemoveJob(selectedQueue, job.id)}
-                                      title="Remove"
-                                    >
-                                      <Trash2 className="h-3 w-3" />
-                                    </Button>
-                                  </div>
+                                  <RowActionsMenu label={`Actions for job ${job.id}`} actions={[
+                                    ...(job.status === 'failed' ? [{label:'Retry',icon:<RotateCcw />,onSelect:()=>handleRetryJob(selectedQueue, job.id)}] : []),
+                                    {label:'Remove',icon:<Trash2 />,onSelect:()=>handleRemoveJob(selectedQueue, job.id),destructive:true},
+                                  ]} />
                                 </TableCell>
                               </TableRow>
                             ))}

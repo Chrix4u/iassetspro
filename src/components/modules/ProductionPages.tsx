@@ -872,6 +872,18 @@ export function ProductionOrdersPage() {
   const { hasPermission, isAdmin } = useAuthStore();
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [detail, setDetail] = useState<any>(null);
+  const [detailMode, setDetailMode] = useState<'view' | 'edit' | 'complete'>('view');
+  const [editForm, setEditForm] = useState({ title: '', description: '', priority: 'medium', notes: '' });
+  const [completed, setCompleted] = useState('');
+  const [completionNotes, setCompletionNotes] = useState('');
+  const canUpdate = hasPermission('production.update') || isAdmin();
+  const canManage = hasPermission('production.manage') || isAdmin();
+  const openDetail = (order: any, mode: 'view' | 'edit' | 'complete') => {
+    setDetail(order); setDetailMode(mode);
+    setEditForm({title:order.title || '', description:order.description || '', priority:order.priority || 'medium', notes:order.notes || ''});
+    setCompleted(''); setCompletionNotes('');
+  };
   const fetchOrders = async () => {
     const [res, kpiRes] = await Promise.all([
       api.get('/api/production-orders'),
@@ -936,18 +948,20 @@ export function ProductionOrdersPage() {
     } else { toast.error(res.error || 'Failed to create order'); }
   };
   const handleDelete = async (id: string) => {
+    if (!await showConfirm({title:'Cancel production order?',description:'The order will be marked cancelled. This is not a deletion.',confirmLabel:'Cancel order',tone:'destructive'})) return;
     const res = await api.delete(`/api/production-orders/${id}`);
     if (res.success) {
       toast.success('Order cancelled');
       fetchOrders();
     } else { toast.error(res.error || 'Failed to cancel order'); }
   };
-  const handleAction = async (id: string, action: 'release' | 'start' | 'complete') => {
+  const handleAction = async (id: string, action: 'release' | 'start' | 'complete', payload?: {completedQty:number; notes:string}) => {
     setActionLoading(id);
     try {
-      const res = await api.post(`/api/production-orders/${id}/${action}`);
+      const res = await api.post(`/api/production-orders/${id}/${action}`, payload);
       if (res.success) {
         toast.success(`Order ${action === 'release' ? 'released' : action === 'start' ? 'started' : 'completed'} successfully`);
+        if (action === 'complete') setDetail(null);
         await fetchOrders();
       } else {
         toast.error(res.error || `Failed to ${action} order`);
@@ -956,6 +970,12 @@ export function ProductionOrdersPage() {
       toast.error(`Failed to ${action} order`);
     }
     setActionLoading(null);
+  };
+  const saveMetadata = async () => {
+    if (!detail || !editForm.title.trim() || actionLoading) return;
+    setActionLoading(detail.id);
+    try { const res=await api.put(`/api/production-orders/${detail.id}`,editForm); if(res.success){toast.success('Order updated');setDetail(null);await fetchOrders();}else toast.error(res.error || 'Unable to update order'); }
+    catch { toast.error('Unable to update order'); } finally { setActionLoading(null); }
   };
   return (
     <div className="page-content">
@@ -972,43 +992,54 @@ export function ProductionOrdersPage() {
       </div>
       <Card className="bg-card text-card-foreground border border-border/60 rounded-xl shadow-sm"><CardContent className="p-0">
         <div className="overflow-x-auto">
-          <Table><TableHeader><TableRow><TableHead className="w-[180px]">Order #</TableHead><TableHead>Product</TableHead><TableHead className="text-right">Quantity</TableHead><TableHead>Work Center</TableHead><TableHead>Status</TableHead><TableHead>Due Date</TableHead><TableHead>Progress</TableHead><TableHead>Priority</TableHead><TableHead className="w-[120px]">Actions</TableHead><TableHead className="w-[50px]"></TableHead></TableRow></TableHeader><TableBody>
-            {loading ? (<TableRow><TableCell colSpan={10} className="h-48 text-center"><Loader2 className="h-6 w-6 animate-spin mx-auto" /></TableCell></TableRow>) : filtered.length === 0 ? (<TableRow><TableCell colSpan={10} className="h-48 text-center text-muted-foreground">No production orders found</TableCell></TableRow>) : filtered.map((r: any) => {
+          <Table><TableHeader><TableRow><TableHead className="w-[180px]">Order #</TableHead><TableHead>Product</TableHead><TableHead className="text-right">Quantity</TableHead><TableHead>Work Center</TableHead><TableHead>Status</TableHead><TableHead>Due Date</TableHead><TableHead>Progress</TableHead><TableHead>Priority</TableHead><TableHead className="w-14 text-right">Actions</TableHead></TableRow></TableHeader><TableBody>
+            {loading ? (<TableRow><TableCell colSpan={9} className="h-48 text-center"><Loader2 className="h-6 w-6 animate-spin mx-auto" /></TableCell></TableRow>) : filtered.length === 0 ? (<TableRow><TableCell colSpan={9} className="h-48 text-center text-muted-foreground">No production orders found</TableCell></TableRow>) : filtered.map((r: any) => {
               const progress = r.quantity > 0 ? Math.round(((r.completedQty || 0) / r.quantity) * 100) : 0;
               return (
               <TableRow key={r.id}>
                 <TableCell className="font-mono text-xs font-medium">{r.orderNumber}</TableCell>
-                <TableCell className="font-medium text-sm">{r.productName || r.title}</TableCell>
+                <TableCell className="font-medium text-sm">{r.title || r.productName}</TableCell>
                 <TableCell className="text-right text-sm">{r.quantity.toLocaleString()}</TableCell>
                 <TableCell className="text-sm text-muted-foreground">{r.workCenter?.name || '—'}</TableCell>
                 <TableCell><Badge variant="outline" className={statusColors[r.status] || ''}>{r.status.replace(/_/g, ' ').toUpperCase()}</Badge></TableCell>
                 <TableCell className="text-sm text-muted-foreground">{r.scheduledEnd ? formatDate(r.scheduledEnd) : '—'}</TableCell>
                 <TableCell><div className="flex items-center gap-2"><div className="w-16 h-2 rounded-full bg-muted overflow-hidden"><div className={`h-full rounded-full ${progressColors[r.status] || 'bg-slate-400'}`} style={{ width: `${progress}%` }} /></div><span className="text-xs font-medium w-8">{progress}%</span></div></TableCell>
                 <TableCell><Badge variant="secondary" className={`text-[11px] ${priorityColors[r.priority] || ''}`}>{r.priority}</Badge></TableCell>
-                <TableCell><div className="flex items-center gap-1">
-                  {r.status === 'planned' && (
-                    <Button variant="outline" size="sm" className="h-7 text-xs border-sky-300 text-sky-700 hover:bg-sky-50" disabled={actionLoading === r.id} onClick={() => handleAction(r.id, 'release')}>
-                      {actionLoading === r.id ? <Loader2 className="h-3 w-3 mr-1 animate-spin" /> : <Zap className="h-3 w-3 mr-1" />}Release
-                    </Button>
-                  )}
-                  {r.status === 'released' && (
-                    <Button variant="outline" size="sm" className="h-7 text-xs border-emerald-300 text-emerald-700 hover:bg-emerald-50" disabled={actionLoading === r.id} onClick={() => handleAction(r.id, 'start')}>
-                      {actionLoading === r.id ? <Loader2 className="h-3 w-3 mr-1 animate-spin" /> : <Play className="h-3 w-3 mr-1" />}Start
-                    </Button>
-                  )}
-                  {r.status === 'in_progress' && (
-                    <Button variant="outline" size="sm" className="h-7 text-xs border-amber-300 text-amber-700 hover:bg-amber-50" disabled={actionLoading === r.id} onClick={() => handleAction(r.id, 'complete')}>
-                      {actionLoading === r.id ? <Loader2 className="h-3 w-3 mr-1 animate-spin" /> : <CheckCircle2 className="h-3 w-3 mr-1" />}Complete
-                    </Button>
-                  )}
-                </div></TableCell>
-                <TableCell><DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-8 w-8"><MoreHorizontal className="h-4 w-4" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem><Eye className="h-4 w-4 mr-2" />View</DropdownMenuItem>{(hasPermission('production.update') || isAdmin()) && <DropdownMenuItem><Pencil className="h-4 w-4 mr-2" />Edit</DropdownMenuItem>}{(hasPermission('production.manage') || isAdmin()) && <DropdownMenuItem className="text-red-600" onClick={() => handleDelete(r.id)}><Trash2 className="h-4 w-4 mr-2" />Cancel</DropdownMenuItem>}</DropdownMenuContent></DropdownMenu></TableCell>
+                <TableCell className="text-right">
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-9 w-9" aria-label={`Actions for ${r.orderNumber}`} disabled={actionLoading !== null}>{actionLoading === r.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <MoreHorizontal className="h-4 w-4" />}</Button></DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" collisionPadding={8} className="min-w-44">
+                      <DropdownMenuItem onSelect={()=>openDetail(r,'view')}><Eye />View</DropdownMenuItem>
+                      {canUpdate && ['draft','planned'].includes(r.status) && <DropdownMenuItem onSelect={()=>openDetail(r,'edit')}><Pencil />Edit</DropdownMenuItem>}
+                      {canUpdate && r.status==='planned' && <DropdownMenuItem onSelect={()=>void handleAction(r.id,'release')}><Zap />Release</DropdownMenuItem>}
+                      {canUpdate && r.status==='released' && <DropdownMenuItem onSelect={()=>void handleAction(r.id,'start')}><Play />Start</DropdownMenuItem>}
+                      {canUpdate && r.status==='in_progress' && <DropdownMenuItem onSelect={()=>openDetail(r,'complete')}><CheckCircle2 />Complete</DropdownMenuItem>}
+                      {canManage && ['draft','planned','released'].includes(r.status) && <DropdownMenuItem variant="destructive" onSelect={()=>void handleDelete(r.id)}><Trash2 />Cancel order</DropdownMenuItem>}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </TableCell>
               </TableRow>
               );
             })}
           </TableBody></Table>
         </div>
       </CardContent></Card>
+      <ResponsiveDialog open={!!detail} onOpenChange={open=>{if(!open && !actionLoading)setDetail(null);}} title={detailMode==='edit'?'Edit Production Order':detailMode==='complete'?'Complete Production Order':'Production Order Details'} description={detail?.orderNumber}>
+        {detail && <div className="space-y-4">
+          {detailMode==='view' ? <dl className="grid gap-3 text-sm sm:grid-cols-2">{[['Title',detail.title],['Product',detail.productName],['Status',detail.status],['Priority',detail.priority],['Ordered quantity',detail.quantity],['Completed quantity',detail.completedQty],['Work center',detail.workCenter?.name],['Due date',detail.scheduledEnd?formatDate(detail.scheduledEnd):null],['Description',detail.description],['Notes',detail.notes]].map(([label,value])=><div key={label} className="min-w-0 rounded-md border p-3"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 break-words whitespace-pre-wrap">{value??'—'}</dd></div>)}</dl> : detailMode==='edit' ? <>
+            <div className="space-y-1"><Label htmlFor="po-edit-title">Title</Label><Input id="po-edit-title" maxLength={200} value={editForm.title} onChange={e=>setEditForm(f=>({...f,title:e.target.value}))} /></div>
+            <div className="space-y-1"><Label htmlFor="po-edit-priority">Priority</Label><Select value={editForm.priority} onValueChange={v=>setEditForm(f=>({...f,priority:v}))}><SelectTrigger id="po-edit-priority"><SelectValue /></SelectTrigger><SelectContent>{['low','medium','high','critical'].map(v=><SelectItem key={v} value={v}>{v}</SelectItem>)}</SelectContent></Select></div>
+            <div className="space-y-1"><Label htmlFor="po-edit-description">Description</Label><Textarea id="po-edit-description" maxLength={2000} value={editForm.description} onChange={e=>setEditForm(f=>({...f,description:e.target.value}))}/></div>
+            <div className="space-y-1"><Label htmlFor="po-edit-notes">Notes</Label><Textarea id="po-edit-notes" maxLength={2000} value={editForm.notes} onChange={e=>setEditForm(f=>({...f,notes:e.target.value}))}/></div>
+            <p className="text-xs text-muted-foreground">Planning metadata only. Quantities and lifecycle states are not editable here.</p>
+          </> : <>
+            <p className="text-sm text-muted-foreground">Ordered quantity: {detail.quantity}. Enter the actual observed total output, including zero if none was produced.</p>
+            <div className="space-y-1"><Label htmlFor="po-completed-qty">Observed completed quantity</Label><Input id="po-completed-qty" type="number" min="0" max={detail.quantity} step="any" value={completed} onChange={e=>setCompleted(e.target.value)} /></div>
+            <div className="space-y-1"><Label htmlFor="po-completion-notes">Completion notes</Label><Textarea id="po-completion-notes" maxLength={2000} value={completionNotes} onChange={e=>setCompletionNotes(e.target.value)} /></div>
+          </>}
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><Button variant="outline" disabled={!!actionLoading} onClick={()=>setDetail(null)}>{detailMode==='view'?'Close':'Cancel'}</Button>{detailMode==='edit' && <Button disabled={!!actionLoading || !editForm.title.trim()} onClick={()=>void saveMetadata()}>Save changes</Button>}{detailMode==='complete' && <Button disabled={!!actionLoading || !completed.trim() || !Number.isFinite(Number(completed)) || Number(completed)<0 || Number(completed)>detail.quantity} onClick={()=>void handleAction(detail.id,'complete',{completedQty:Number(completed),notes:completionNotes})}>Confirm completion</Button>}</div>
+        </div>}
+      </ResponsiveDialog>
       <ResponsiveDialog open={createOpen} onOpenChange={setCreateOpen}>
         <div className="space-y-1.5 mb-4"><h2 className="text-lg font-semibold leading-none tracking-tight">New Production Order</h2><p className="text-sm text-muted-foreground">Create a new production order.</p></div>
           <div className="space-y-4">

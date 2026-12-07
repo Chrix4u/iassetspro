@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession, hasPermission, isAdmin } from '@/lib/auth';
+import { getPlantScope } from '@/lib/plant-scope';
+import { canWriteProductionPlant } from '@/lib/production-order-access';
 
 /**
  * POST /api/production-orders/[id]/complete
@@ -21,13 +23,17 @@ export async function POST(
     }
 
     const { id } = await params;
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return NextResponse.json({ success: false, error: 'Observed completed quantity required' }, { status: 400 });
     const { completedQty, notes } = body;
 
     const existing = await db.productionOrder.findUnique({ where: { id } });
     if (!existing) {
       return NextResponse.json({ success: false, error: 'Production order not found' }, { status: 404 });
     }
+
+    const scope = await getPlantScope(request, session);
+    if (!await canWriteProductionPlant(scope, session, existing.plantId)) return NextResponse.json({ success: false, error: 'Plant write access required' }, { status: 403 });
 
     if (existing.status !== 'in_progress') {
       return NextResponse.json(
@@ -36,13 +42,15 @@ export async function POST(
       );
     }
 
+    if (typeof completedQty !== 'number' || !Number.isFinite(completedQty) || completedQty < 0 || completedQty > existing.quantity || (notes != null && (typeof notes !== 'string' || notes.length > 2000))) return NextResponse.json({ success: false, error: 'Valid observed completed quantity (within ordered quantity) and optional notes required' }, { status: 400 });
     const now = new Date();
-    const updated = await db.productionOrder.update({
-      where: { id },
+    const updated = await db.$transaction(async tx => {
+    const changed = await tx.productionOrder.update({
+      where: { id, plantId: existing.plantId, status: existing.status, updatedAt: existing.updatedAt },
       data: {
         status: 'completed',
         actualEnd: now,
-        completedQty: completedQty != null ? parseFloat(completedQty) : existing.quantity,
+        completedQty,
         notes: notes ? `${existing.notes ? existing.notes + '\n' : ''}[Completed] ${notes}` : existing.notes,
       },
       include: {
@@ -50,7 +58,7 @@ export async function POST(
       },
     });
 
-    await db.auditLog.create({
+    await tx.auditLog.create({
       data: {
         userId: session.userId,
         action: 'update',
@@ -61,9 +69,12 @@ export async function POST(
       },
     });
 
+    return changed;
+    });
     return NextResponse.json({ success: true, data: updated });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Failed to complete production order';
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'P2025') return NextResponse.json({ success: false, error: 'Order changed; refresh and retry' }, { status: 409 });
+    const message = 'Failed to complete production order';
     return NextResponse.json({ success: false, error: message }, { status: 500 });
   }
 }

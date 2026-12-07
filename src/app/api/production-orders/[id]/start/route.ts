@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession, hasPermission, isAdmin } from '@/lib/auth';
+import { getPlantScope } from '@/lib/plant-scope';
+import { canWriteProductionPlant } from '@/lib/production-order-access';
 
 /**
  * POST /api/production-orders/[id]/start
@@ -26,6 +28,9 @@ export async function POST(
       return NextResponse.json({ success: false, error: 'Production order not found' }, { status: 404 });
     }
 
+    const scope = await getPlantScope(request, session);
+    if (!await canWriteProductionPlant(scope, session, existing.plantId)) return NextResponse.json({ success: false, error: 'Plant write access required' }, { status: 403 });
+
     if (existing.status !== 'released') {
       return NextResponse.json(
         { success: false, error: `Cannot start an order in "${existing.status}" status. Only released orders can be started.` },
@@ -34,15 +39,16 @@ export async function POST(
     }
 
     const now = new Date();
-    const updated = await db.productionOrder.update({
-      where: { id },
+    const updated = await db.$transaction(async tx => {
+    const changed = await tx.productionOrder.update({
+      where: { id, plantId: existing.plantId, status: existing.status, updatedAt: existing.updatedAt },
       data: { status: 'in_progress', actualStart: now },
       include: {
         workCenter: { select: { id: true, code: true, name: true } },
       },
     });
 
-    await db.auditLog.create({
+    await tx.auditLog.create({
       data: {
         userId: session.userId,
         action: 'update',
@@ -53,9 +59,12 @@ export async function POST(
       },
     });
 
+    return changed;
+    });
     return NextResponse.json({ success: true, data: updated });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Failed to start production order';
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'P2025') return NextResponse.json({ success: false, error: 'Order changed; refresh and retry' }, { status: 409 });
+    const message = 'Failed to start production order';
     return NextResponse.json({ success: false, error: message }, { status: 500 });
   }
 }

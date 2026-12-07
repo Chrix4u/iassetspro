@@ -1,0 +1,23 @@
+import {beforeEach,describe,expect,it,vi} from 'vitest';
+import {NextRequest} from 'next/server';
+const m=vi.hoisted(()=>({session:vi.fn(),permission:vi.fn(),scope:vi.fn(),find:vi.fn(),update:vi.fn(),audit:vi.fn(),tx:vi.fn(),member:vi.fn()}));
+vi.mock('@/lib/auth',()=>({getSession:m.session,hasPermission:m.permission,isAdmin:()=>false}));
+vi.mock('@/lib/plant-scope',async original=>({...await original<typeof import('@/lib/plant-scope')>(),getPlantScope:m.scope}));
+vi.mock('@/lib/db',()=>({db:{productionOrder:{findUnique:m.find},userPlant:{findFirst:m.member},$transaction:m.tx}}));
+import {GET,PUT,DELETE} from '@/app/api/production-orders/[id]/route';
+import {POST as release} from '@/app/api/production-orders/[id]/release/route';
+import {POST as start} from '@/app/api/production-orders/[id]/start/route';
+import {POST as complete} from '@/app/api/production-orders/[id]/complete/route';
+const req=(method:string,body?:unknown)=>new NextRequest('http://localhost/api/production-orders/o1',{method,...(body!==undefined?{body:JSON.stringify(body)}:{})});
+const params={params:Promise.resolve({id:'o1'})};
+const order={id:'o1',plantId:'p1',status:'planned',orderNumber:'PO-1',quantity:10,completedQty:0,updatedAt:new Date('2026-12-07T12:00:00Z'),notes:null};
+const scope={plantId:'p1',accessiblePlantIds:['p1','p2'],isScoped:true,isSystemWide:false,accessLevel:'write'};
+beforeEach(()=>{vi.resetAllMocks();m.session.mockReturnValue({userId:'u1',roles:[]});m.permission.mockReturnValue(true);m.scope.mockResolvedValue(scope);m.find.mockResolvedValue(order);m.update.mockResolvedValue(order);m.audit.mockResolvedValue({});m.tx.mockImplementation(fn=>fn({productionOrder:{update:m.update},auditLog:{create:m.audit}}));});
+describe('production order action integrity',()=>{
+ it('denies every mutation when plant is foreign or read-only',async()=>{for(const s of [{...scope,plantId:'p2'},{...scope,accessLevel:'read'},{...scope,denyAccess:true}]){m.scope.mockResolvedValue(s);for(const [handler,method,body] of [[PUT,'PUT',{title:'Changed'}],[DELETE,'DELETE',undefined],[release,'POST',undefined],[start,'POST',undefined],[complete,'POST',{completedQty:0}]] as const)expect((await handler(req(method,body),params)).status).toBe(403);}expect(m.tx).not.toHaveBeenCalled();});
+ it('requires a write grant in an unselected plant context',async()=>{m.scope.mockResolvedValue({...scope,isScoped:false,plantId:null,accessLevel:null});m.member.mockResolvedValue({accessLevel:'read'});expect((await release(req('POST'),params)).status).toBe(403);m.member.mockResolvedValue({accessLevel:'write'});expect((await release(req('POST'),params)).status).toBe(200);});
+ it('rejects direct lifecycle and quantity changes and edits only planned metadata',async()=>{expect((await PUT(req('PUT',{status:'completed'}),params)).status).toBe(400);expect((await PUT(req('PUT',{quantity:100}),params)).status).toBe(400);expect((await PUT(req('PUT',{title:'New title',priority:'high'}),params)).status).toBe(200);expect(m.update).toHaveBeenCalledWith(expect.objectContaining({where:{id:'o1',plantId:'p1',status:'planned',updatedAt:order.updatedAt},data:{title:'New title',priority:'high'}}));expect(m.audit).toHaveBeenCalledTimes(1);});
+ it('requires actual observed completion and preserves zero',async()=>{m.find.mockResolvedValue({...order,status:'in_progress'});for(const body of [{},{completedQty:'0'},{completedQty:-1},{completedQty:11}])expect((await complete(req('POST',body),params)).status).toBe(400);expect((await complete(req('POST',{completedQty:0}),params)).status).toBe(200);expect(m.update).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({status:'completed',completedQty:0})}));expect(m.audit).toHaveBeenCalledTimes(1);});
+ it('refuses cancellation of started orders and handles concurrent transitions',async()=>{m.find.mockResolvedValueOnce({...order,status:'in_progress'});expect((await DELETE(req('DELETE'),params)).status).toBe(409);m.update.mockRejectedValueOnce({code:'P2025'});expect((await release(req('POST'),params)).status).toBe(409);expect(m.audit).not.toHaveBeenCalled();});
+ it('requires read permission and selected plant for detail',async()=>{m.permission.mockReturnValue(false);expect((await GET(req('GET'),params)).status).toBe(403);m.permission.mockReturnValue(true);m.scope.mockResolvedValue({...scope,plantId:'p2'});expect((await GET(req('GET'),params)).status).toBe(403);});
+});

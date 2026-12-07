@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { canWriteProductionPlant } from '@/lib/production-order-access';
 import { getSession, hasPermission, isAdmin } from '@/lib/auth';
-import { getPlantScope, canAccessPlant } from '@/lib/plant-scope';
+import { getPlantScope, canAccessPlantStrict } from '@/lib/plant-scope';
 
 export async function GET(
   request: NextRequest,
@@ -13,6 +14,7 @@ export async function GET(
       return NextResponse.json({ success: false, error: 'Not authenticated' }, { status: 401 });
     }
 
+    if (!hasPermission(session, 'production.view') && !isAdmin(session)) return NextResponse.json({ success: false, error: 'Insufficient permissions' }, { status: 403 });
     const { id } = await params;
 
     const order = await db.productionOrder.findUnique({
@@ -31,13 +33,14 @@ export async function GET(
 
     // IDOR protection: ensure user has access to this order's plant
     const plantScope = await getPlantScope(request, session);
-    if (plantScope.denyAccess || !canAccessPlant(plantScope, order.plantId)) {
+    if (plantScope.denyAccess || !canAccessPlantStrict(plantScope, order.plantId)) {
       return NextResponse.json({ success: false, error: 'Access denied' }, { status: 403 });
     }
 
     return NextResponse.json({ success: true, data: order });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Failed to load production order';
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'P2025') return NextResponse.json({ success: false, error: 'Order changed; refresh and retry' }, { status: 409 });
+    const message = 'Failed to load production order';
     return NextResponse.json({ success: false, error: message }, { status: 500 });
   }
 }
@@ -56,7 +59,7 @@ export async function PUT(
     }
 
     const { id } = await params;
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
 
     const existing = await db.productionOrder.findUnique({ where: { id } });
     if (!existing) {
@@ -66,28 +69,19 @@ export async function PUT(
       );
     }
 
-    const updateData: Record<string, unknown> = {};
-    const allowedFields = [
-      'title', 'description', 'status', 'priority',
-      'productName', 'quantity', 'completedQty', 'unitCost',
-      'workCenterId', 'scheduledStart', 'scheduledEnd',
-      'actualStart', 'actualEnd', 'notes',
-    ];
+    const scope = await getPlantScope(request, session);
+    if (!await canWriteProductionPlant(scope, session, existing.plantId)) return NextResponse.json({ success: false, error: 'Plant write access required' }, { status: 403 });
+    if (!['draft', 'planned'].includes(existing.status)) return NextResponse.json({ success: false, error: 'Only draft or planned orders can be edited' }, { status: 409 });
+    const allowedFields = ['title', 'description', 'priority', 'notes'];
+    if (!body || typeof body !== 'object' || Array.isArray(body) || !Object.keys(body).length || Object.keys(body).some(field => !allowedFields.includes(field))) return NextResponse.json({ success: false, error: 'Only order metadata can be edited here' }, { status: 400 });
+    const updateData: {title?:string; description?:string|null; priority?:string; notes?:string|null} = {};
+    if ('title' in body) { if (typeof body.title !== 'string' || !body.title.trim() || body.title.length > 200) return NextResponse.json({ success:false,error:'Valid title required' },{status:400}); updateData.title=body.title.trim(); }
+    if ('priority' in body) { if (!['low','medium','high','critical'].includes(body.priority)) return NextResponse.json({success:false,error:'Invalid priority'},{status:400}); updateData.priority=body.priority; }
+    for (const field of ['description','notes'] as const) { if (field in body) { if (body[field] !== null && (typeof body[field] !== 'string' || body[field].length > 2000)) return NextResponse.json({success:false,error:'Invalid order text'},{status:400}); updateData[field]=body[field]; } }
 
-    for (const field of allowedFields) {
-      if (body[field] !== undefined) {
-        if (['scheduledStart', 'scheduledEnd', 'actualStart', 'actualEnd'].includes(field)) {
-          updateData[field] = body[field] ? new Date(body[field]) : null;
-        } else if (['quantity', 'completedQty', 'unitCost'].includes(field)) {
-          updateData[field] = body[field] !== null ? parseFloat(body[field]) : null;
-        } else {
-          updateData[field] = body[field];
-        }
-      }
-    }
-
-    const updated = await db.productionOrder.update({
-      where: { id },
+    const updated = await db.$transaction(async tx => {
+    const changed = await tx.productionOrder.update({
+      where: { id, plantId: existing.plantId, status: existing.status, updatedAt: existing.updatedAt },
       data: updateData,
       include: {
         workCenter: { select: { id: true, code: true, name: true } },
@@ -95,7 +89,7 @@ export async function PUT(
     });
 
     // Create audit log
-    await db.auditLog.create({
+    await tx.auditLog.create({
       data: {
         userId: session.userId,
         action: 'update',
@@ -106,9 +100,12 @@ export async function PUT(
       },
     });
 
+    return changed;
+    });
     return NextResponse.json({ success: true, data: updated });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Failed to update production order';
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'P2025') return NextResponse.json({ success: false, error: 'Order changed; refresh and retry' }, { status: 409 });
+    const message = 'Failed to update production order';
     return NextResponse.json({ success: false, error: message }, { status: 500 });
   }
 }
@@ -137,9 +134,13 @@ export async function DELETE(
       );
     }
 
+    const scope = await getPlantScope(request, session);
+    if (!await canWriteProductionPlant(scope, session, existing.plantId)) return NextResponse.json({ success: false, error: 'Plant write access required' }, { status: 403 });
+    if (!['draft', 'planned', 'released'].includes(existing.status)) return NextResponse.json({ success: false, error: 'Only orders not yet started can be cancelled' }, { status: 409 });
     // Cancel instead of hard delete
-    const cancelled = await db.productionOrder.update({
-      where: { id },
+    const cancelled = await db.$transaction(async tx => {
+    const changed = await tx.productionOrder.update({
+      where: { id, plantId: existing.plantId, status: existing.status, updatedAt: existing.updatedAt },
       data: { status: 'cancelled' },
       include: {
         workCenter: { select: { id: true, code: true, name: true } },
@@ -147,7 +148,7 @@ export async function DELETE(
     });
 
     // Create audit log
-    await db.auditLog.create({
+    await tx.auditLog.create({
       data: {
         userId: session.userId,
         action: 'delete',
@@ -158,9 +159,12 @@ export async function DELETE(
       },
     });
 
+    return changed;
+    });
     return NextResponse.json({ success: true, data: cancelled });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Failed to cancel production order';
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'P2025') return NextResponse.json({ success: false, error: 'Order changed; refresh and retry' }, { status: 409 });
+    const message = 'Failed to cancel production order';
     return NextResponse.json({ success: false, error: message }, { status: 500 });
   }
 }

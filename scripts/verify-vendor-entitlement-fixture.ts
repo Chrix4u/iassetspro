@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {verifyVendorConsoleServiceFixture} from './verify-vendor-console-service-fixture';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -128,6 +129,7 @@ async function main(){
   throw rollback;
  },{timeout:15000}),error=>error===rollback);
  console.log('Rollback-only least-privilege role accepted; base audit, users and license tables inaccessible.');
+ await verifyVendorConsoleServiceFixture(db,customer,receipt,url!);
 
  // After the isolated vendor lifecycle, exercise the exact production refresh.
  const entitlements=()=>db.systemModule.findMany({orderBy:{code:'asc'},select:{id:true,code:true,isSystemLicensed:true,licenseKey:true,validFrom:true,validUntil:true,companyModules:{orderBy:{id:'asc'},select:{id:true,companyId:true,isActive:true,isEnabled:true,licensedAt:true,licensedBy:true,activatedAt:true,activatedBy:true,activationLocked:true}}}});

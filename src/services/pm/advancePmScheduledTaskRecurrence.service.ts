@@ -71,6 +71,7 @@ export async function advanceClosedPmScheduledTaskRecurrence(
         select: {
           id: true,
           scheduleId: true,
+          componentId: true,
           maintenanceMode: true,
           basis: true,
           recurrenceBasis: true,
@@ -170,10 +171,10 @@ export async function advanceClosedPmScheduledTaskRecurrence(
       if (scheduledTask.assetMeterId) {
         const meter = await input.tx.assetMeter.findUnique({
           where: { id: scheduledTask.assetMeterId },
-          select: { id: true, assetId: true, name: true, unit: true, currentValue: true, lastReadingAt: true, isActive: true },
+          select: { id: true, assetId: true, componentId: true, name: true, unit: true, currentValue: true, lastReadingAt: true, isActive: true },
         });
         if (!meter || !meter.isActive || meter.assetId !== input.assetId ||
-            meter.name !== scheduledTask.meterName || meter.unit !== scheduledTask.frequencyUnit) {
+            (meter.componentId && meter.componentId !== scheduledTask.componentId) || meter.name !== scheduledTask.meterName || meter.unit !== scheduledTask.frequencyUnit) {
           throw recurrenceError(`UBM Scheduled Task ${scheduledTask.id} has an invalid or mismatched meter source`);
         }
         baseline = await input.tx.meterReading.findFirst({
@@ -205,12 +206,14 @@ export async function advanceClosedPmScheduledTaskRecurrence(
           select: { id: true, value: true, meterName: true, unit: true, readingDate: true },
         });
       }
-      if (!baseline || !Number.isFinite(Number(baseline.value)) || Number(baseline.value) < 0) {
+      if (!baseline || !Number.isFinite(baseline.value) || baseline.value < 0 ||
+          !Number.isFinite(baseline.readingDate.getTime()) || baseline.readingDate > completedAt) {
         throw recurrenceError(
           `UBM Scheduled Task ${scheduledTask.id} has no authoritative meter reading at or before completion`,
         );
       }
-      const nextDueReading = Number(baseline.value) + interval;
+      const nextDueReading = baseline.value + interval;
+      if (!Number.isFinite(nextDueReading) || nextDueReading <= baseline.value) throw recurrenceError(`UBM Scheduled Task ${scheduledTask.id} has an unrepresentable next meter threshold`);
       updateData = { lastCompletedAt: completedAt, nextDueReading };
       auditDetails = {
         nextDueReading,

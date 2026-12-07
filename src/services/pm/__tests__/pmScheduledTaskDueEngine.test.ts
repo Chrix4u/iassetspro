@@ -195,6 +195,21 @@ describe('pmScheduledTaskDueEngine', () => {
     });
   });
 
+  it('rejects a different part meter, future reading and negative counter at due evaluation', async () => {
+    const meter = { id: 'meter-1', assetId: 'asset-1', componentId: 'part-1', name: 'Hours', unit: 'h', currentValue: 120, lastReadingAt: NOW, isActive: true };
+    const input = baseInput({ componentId: 'part-1', task: task({ scheduleId: null, assetMeterId: 'meter-1', basis: 'meter', maintenanceMode: 'ubm', meterName: 'Hours', frequencyUnit: 'h', nextDueReading: 100 }) });
+    client.assetMeter.findUnique.mockResolvedValueOnce({...meter,componentId:'other-part'}).mockResolvedValueOnce({...meter,lastReadingAt:new Date('2026-10-27')}).mockResolvedValueOnce({...meter,currentValue:-1}).mockResolvedValueOnce(meter);
+    expect(await evaluate(input)).toMatchObject({due:false,reason:'ubm_source_unavailable'});
+    expect(await evaluate(input)).toMatchObject({due:false,reason:'ubm_source_unobserved'});
+    expect(await evaluate(input)).toMatchObject({due:false,reason:'ubm_source_unavailable'});
+    expect(await evaluate(input)).toMatchObject({due:true,currentValue:120});
+  });
+
+  it('does not generate a legacy meter cycle from a future reading', async () => {
+    client.meterReading.findFirst.mockResolvedValue({id:'r',value:200,meterName:'Hours',unit:'h',readingDate:new Date('2026-10-27')});
+    expect(await evaluate(baseInput({task:task({maintenanceMode:'ubm',meterName:'Hours',frequencyUnit:'h',nextDueReading:100})}))).toMatchObject({due:false,reason:'ubm_source_unobserved'});
+  });
+
   it('fails closed when the persisted UBM meter is unavailable', async () => {
     client.meterReading.findFirst.mockResolvedValue(null);
     const result = await evaluate(baseInput({

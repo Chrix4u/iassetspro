@@ -4,7 +4,7 @@
 
 ## Authority and state
 
-Core and Module Management cannot be disabled. Assets, Maintenance Requests, Work Orders, Repairs, PM, Inventory, Tools and other operational modules are optional. Vendor authorization and its validity dates, the company license, company activation, role permissions and plant scope must all permit access. The existing installation administrator (`admin`) is the control-plane administrator; delegated `modules.activate` controls company licensing, and `modules.manage` controls activation. These permissions do not create vendor authorization or extend an expired license. Vendor issuance of previously unauthorized modules remains a separate provisioning responsibility. A distinct vendor super-admin role across multiple customer databases is not implemented.
+Core and Module Management cannot be disabled. Assets, Maintenance Requests, Work Orders, Repairs, PM, Inventory, Tools and other operational modules are optional. Vendor authorization and its validity dates, the company license, company activation, role permissions and plant scope must all permit access. The existing installation administrator (`admin`) is the control-plane administrator; delegated `modules.activate` controls company licensing, and `modules.manage` controls activation. These permissions do not create vendor authorization or extend an expired license. Vendor issuance of previously unauthorized modules remains a separate provisioning responsibility. A separate private vendor operator console and scoped signed entitlement workflow have passed isolated end-to-end acceptance. Actual vendor operator enrollment and live service commissioning remain outstanding.
 
 | State | Operator visibility and API |
 | --- | --- |
@@ -51,7 +51,7 @@ The obsolete `/api/modules/ensure-repairs` bootstrap endpoint is retired: it can
 
 ### Vendor provisioning foundation
 
-See [Vendor entitlement administration](VENDOR_ENTITLEMENT_OPERATIONS.md) for the proposed root-owned preview/apply operator workflow. This candidate separates vendor grant/revocation from company activation and requires company and actor verification, reviewed state digest and atomic audit. It does not yet provide a centralized vendor web portal.
+See [Vendor entitlement administration](VENDOR_ENTITLEMENT_OPERATIONS.md) for the proposed root-owned preview/apply operator workflow. The implementation separates vendor grant/revocation from company activation and requires company and actor verification, reviewed state digest and atomic audit. The private browser console supports scoped inventory, unsigned requests and execution evidence; it does not directly apply licenses or hold signing keys. See the current commissioning handover.
 
 ### Upgrade-safe licensing
 
@@ -60,3 +60,5 @@ The deployment reference/RBAC refresh updates catalog metadata, not commercial e
 The fresh-company acceptance case uses a separate newly migrated database and cache, actual first-admin setup, authenticated company-profile setup, vendor grant with exact reviewed digest and separate company licensing/activation. It verifies that the original three operational Repairs modules can be commissioned without Assets, Inventory, Tools, PM or Digital Twin. The fixture is CI-only and cannot create a real customer installation. A named customer, approved entitlements and a dedicated deployment environment are still required for production commissioning.
 
 A candidate guarded database initialization tool is documented in [Dedicated customer database bootstrap](CUSTOMER_DATABASE_BOOTSTRAP.md). It initializes only a separately allocated empty customer database; it does not yet automate infrastructure allocation or replace the existing witnessed commissioning gates.
+
+Current verified software evidence and actual commissioning requirements: [Repairs pilot commissioning handover](REPAIRS_PILOT_COMMISSIONING_HANDOVER.md).

@@ -5,12 +5,14 @@ import { join } from 'node:path';
 const login = readFileSync(join(process.cwd(), 'src/components/LoginPage.tsx'), 'utf8');
 
 describe('production login presentation contract', () => {
-  it('keeps the temporary demo account selector available', () => {
+  it('keeps the demo username selector without publishing passwords', () => {
     expect(login).toContain('Demo Accounts');
-    expect(login).toContain('Click to auto-fill credentials');
+    expect(login).toContain('Select an account, then enter the password provided by your administrator.');
     expect(login).toContain("user: 'admin'");
-    expect(login).toContain("pass: 'admin123'");
-    expect(login).toContain("pass: 'password123'");
+    expect(login).not.toContain("admin123");
+    expect(login).not.toContain("password123");
+    expect(login).not.toContain("d.pass");
+    expect(login).toContain("setUsername(d.user); setPassword('');");
     expect(login).toContain('showDemo');
   });
 

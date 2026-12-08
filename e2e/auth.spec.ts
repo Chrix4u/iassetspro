@@ -24,7 +24,12 @@ test.describe('Authentication Flow',()=>{
     await expect(page.getByText('Forgot password?',{exact:true})).toBeVisible();
   });
   test('displays demo accounts section',async({page})=>{
-    await expect(page.getByText('Demo Accounts',{exact:true})).toBeVisible();
+    await page.getByText('Demo Accounts',{exact:true}).click();
+    await page.getByPlaceholder('Enter your password').fill('previous-entry');
+    await page.getByRole('button',{name:'Select planner1',exact:true}).click();
+    await expect(page.getByPlaceholder('Enter your username')).toHaveValue('planner1');
+    await expect(page.getByPlaceholder('Enter your password')).toHaveValue('');
+    await expect(page.getByText('Select an account, then enter the password provided by your administrator.')).toBeVisible();
   });
   test('shows error on invalid credentials',async({page})=>{
     const response=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/auth/login'&&r.request().method()==='POST');

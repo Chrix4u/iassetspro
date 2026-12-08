@@ -269,9 +269,15 @@ jobs:
 
           ARTIFACT="iassetspro-release-${GITHUB_SHA}.tar.gz"
           # Runtime packages must not propagate the CI runner group-write umask.
-          tar --mode=go-w --dereference --hard-dereference -C .release-bundle -czf "$ARTIFACT" .
+          # Next tracing may include repository development data. Never copy
+          # these known non-runtime payloads into new customer artifacts.
+          tar --mode=go-w --dereference --hard-dereference \
+            --exclude='./seed-data.sql' --exclude='./dev.pid' \
+            --exclude='./vps-screenshots' \
+            --exclude='./prisma/seed-demo-users-only.ts' --exclude='./prisma/seed-rotary-printer.ts' \
+            -C .release-bundle -czf "$ARTIFACT" .
           sha256sum "$ARTIFACT" > "${ARTIFACT}.sha256"
-          python3 scripts/verify_runtime_archive.py "$ARTIFACT" "${ARTIFACT}.sha256" "$GITHUB_SHA"
+          python3 scripts/verify_runtime_archive.py "$ARTIFACT" "${ARTIFACT}.sha256" "$GITHUB_SHA" --customer-clean
           test "$(tar -xOf "$ARTIFACT" ./RELEASE_SHA | tr -d '\r\n')" = "$GITHUB_SHA"
           tar -tvzf "$ARTIFACT" | awk '
             substr($1,6,1) == "w" || substr($1,9,1) == "w" {

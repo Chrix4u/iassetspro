@@ -1,3 +1,4 @@
+import {timingSafeEqual} from 'node:crypto';
 import { authenticateConsoleOperator, canInspectCustomer, type VendorConsoleOperator } from './vendor-console-operators';
 import { createLicenseDraft } from './vendor-license-draft';
 import type { RequestStatus } from './vendor-request-status';
@@ -7,7 +8,7 @@ import type { VendorCustomer } from './vendor-customer-registry';
 import type { inspectVendorCustomer } from './vendor-customer-inspection';
 
 type Snapshot = Awaited<ReturnType<typeof inspectVendorCustomer>>;
-export type ConsoleDependencies = { host: string; operators: () => VendorConsoleOperator[]; audit: (event: {operatorId:string;action:'list'|'inspect'|'draft'|'requests';customerId?:string;outcome:'allowed'|'denied'|'failed'}) => void; ledger: RequestLedger; statuses: (customer:VendorCustomer,receipts:RequestReceipt[])=>Promise<Map<string,RequestStatus>>; list: () => VendorCustomer[]; inspect: (customer: VendorCustomer) => Promise<Snapshot> };
+export type ConsoleDependencies = { host: string; httpsProxy?: {host:string; token:string}; operators: () => VendorConsoleOperator[]; audit: (event: {operatorId:string;action:'list'|'inspect'|'draft'|'requests';customerId?:string;outcome:'allowed'|'denied'|'failed'}) => void; ledger: RequestLedger; statuses: (customer:VendorCustomer,receipts:RequestReceipt[])=>Promise<Map<string,RequestStatus>>; list: () => VendorCustomer[]; inspect: (customer: VendorCustomer) => Promise<Snapshot> };
 const esc = (v: unknown) => String(v ?? '—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 const style=`*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#15223b;font:15px/1.55 system-ui,sans-serif}header{background:#10243f;color:white;padding:24px 5%}header strong{font-size:22px}header p{margin:4px 0;color:#c4d4e9}main{max-width:1250px;margin:auto;padding:32px 24px}a{color:#12649b;text-decoration:none}a:hover{text-decoration:underline}h1{font-size:26px;margin:0 0 12px}h2{font-size:18px}p{margin:8px 0 18px}.meta{color:#53657b}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin:20px 0}.tile,.panel{background:#fff;border:1px solid #dce4ee;border-radius:12px;padding:18px}.tile b{display:block;font-size:26px}.table{overflow:auto}table{border-collapse:collapse;width:100%;min-width:680px}th,td{text-align:left;padding:12px;border-bottom:1px solid #e3e9f0}th{font-size:12px;text-transform:uppercase;color:#53657b}td{white-space:nowrap}.yes{color:#17623c}.no{color:#7b4f18}.review{color:#a12c27;font-weight:600}footer{margin:24px 0;color:#53657b;font-size:13px}`;
 function page(title:string,body:string){return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)} | iAssetsPro Vendor Console</title><style>${style}</style></head><body><header><strong>Lightworld · iAssetsPro</strong><p>Vendor administration / read-only operator console</p></header><main>${body}<footer>Private operator access · No license or customer records can be modified here.</footer></main></body></html>`;}
@@ -23,17 +24,21 @@ function sendReceipt(res:ServerResponse,receipt:RequestReceipt){res.setHeader('C
 async function readDraftForm(req:IncomingMessage){let size=0;const parts:Buffer[]=[];for await(const chunk of req){const b=Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk);size+=b.length;if(size>16384)throw new Error('Request too large');parts.push(b);}return new URLSearchParams(Buffer.concat(parts).toString('utf8'));}
 export function createVendorConsoleHandler(deps:ConsoleDependencies){
  if(!/^127\.0\.0\.1:[0-9]+$/.test(deps.host))throw new Error('Loopback host required');
+ const proxy=deps.httpsProxy;
+ if(proxy&&(!/^iassetsproadmin\.lightworldtech\.com$/.test(proxy.host)||! /^[a-f0-9]{64}$/.test(proxy.token)))throw new Error('Invalid HTTPS proxy configuration');
+ const expectedOrigin=proxy?'https://'+proxy.host:'http://'+deps.host;
+ const trustedProxy=(req:IncomingMessage)=>{const value=req.headers['x-iassetspro-console-proxy'];return !!proxy&&req.headers.host===proxy.host&&typeof value==='string'&&/^[a-f0-9]{64}$/.test(value)&&timingSafeEqual(Buffer.from(value),Buffer.from(proxy.token));};
  let busy=false;
  return async(req:IncomingMessage,res:ServerResponse)=>{
   res.setHeader('Cache-Control','private, no-store');res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Frame-Options','DENY');
   const send=(code:number,body:string)=>{res.statusCode=code;res.end(body);};
-  if(req.socket.remoteAddress!=='127.0.0.1'||req.headers.host!==deps.host||req.headers.forwarded||req.headers['x-forwarded-for']||req.headers['x-forwarded-host']||req.headers['x-forwarded-proto'])return send(403,page('Forbidden','<h1>Private connection required</h1>'));
+  if(req.socket.remoteAddress!=='127.0.0.1'||(proxy?!trustedProxy(req):req.headers.host!==deps.host||!!req.headers['x-iassetspro-console-proxy'])||req.headers.forwarded||req.headers['x-forwarded-for']||req.headers['x-forwarded-host']||req.headers['x-forwarded-proto'])return send(403,page('Forbidden','<h1>Private connection required</h1>'));
   let operator:VendorConsoleOperator|null;
   try{operator=authenticateConsoleOperator(req.headers.authorization,deps.operators());}catch{return send(503,page('Unavailable','<h1>Operator registry unavailable</h1>'));}
   if(!operator){res.setHeader('WWW-Authenticate','Basic realm="iAssetsPro private vendor console", charset="UTF-8"');return send(401,page('Authentication required','<h1>Operator authentication required</h1>'));}
   const draftPath=/^\/customer\/([a-zA-Z0-9_-]{1,63})\/license-draft$/.exec(req.url??'');
   if(req.method!=='GET'&&!(req.method==='POST'&&draftPath)){res.setHeader('Allow','GET');return send(405,page('Read only','<h1>Read-only console</h1>'));}
-  if(draftPath&&req.method==='POST'&&(req.headers.origin!=='http://'+deps.host||req.headers['content-type']!=='application/x-www-form-urlencoded'))return send(403,page('Forbidden','<h1>Same-origin form required</h1>'));
+  if(draftPath&&req.method==='POST'&&(req.headers.origin!==expectedOrigin||req.headers['content-type']!=='application/x-www-form-urlencoded'))return send(403,page('Forbidden','<h1>Same-origin form required</h1>'));
   try{
    if(req.url==='/'){const customers=deps.list().filter(c=>canInspectCustomer(operator,c.id));deps.audit({operatorId:operator.id,action:'list',outcome:'allowed'});return send(200,listPage(customers));}
    if(draftPath){const customer=canInspectCustomer(operator,draftPath[1])&&Object.hasOwn(operator.requesterActors??{},draftPath[1])?deps.list().find(c=>c.id===draftPath[1]):undefined;

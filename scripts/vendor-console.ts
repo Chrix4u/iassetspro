@@ -20,6 +20,8 @@ async function main(){
  const list=()=>parseVendorRegistry(JSON.parse(file('registry.json',262144)));
  const operators=()=>parseConsoleOperators(JSON.parse(file('operators.json',262144)));
  const endpoints=()=>parseInspectionEndpoints(JSON.parse(file('inspection-endpoints.json',262144)),list());
+ const proxyPath=join(root,'https-proxy.json');let httpsProxy:{host:string;token:string}|undefined;
+ try{lstatSync(proxyPath);const raw=JSON.parse(file('https-proxy.json',4096));if(!raw||Object.keys(raw).length!==2||raw.host!=='iassetsproadmin.lightworldtech.com'||typeof raw.token!=='string'||! /^[a-f0-9]{64}$/.test(raw.token))throw new Error('Invalid HTTPS proxy configuration');httpsProxy=raw;}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
  const configured=list();operators();const initial=endpoints();for(const customer of configured)verifyInspectionConnection(file(customer.id+'.dsn',8192).trim(),initial.get(customer.id)!);const ledger=createRequestLedger(join(root,'requests'),uid);const host='127.0.0.1:'+port;
  const withCustomer=async<T>(customer:ReturnType<typeof list>[number],fn:(db:PrismaClient,endpoint:InspectionEndpoint)=>Promise<T>)=>{
    const endpoint=endpoints().get(customer.id);if(!endpoint||endpoint.database!==customer.database)throw new Error('Target mismatch');
@@ -27,7 +29,7 @@ async function main(){
    const db=new PrismaClient({adapter:new PrismaPg({connectionString:url,connectionTimeoutMillis:5000,max:1})});try{return await fn(db,endpoint);}finally{await db.$disconnect();}
  };
  if(mode==='--check'){if(!configured.length)throw new Error('No installation configured');for(const customer of configured)await withCustomer(customer,(db,endpoint)=>inspectVendorCustomer(db,customer,endpoint));console.log(JSON.stringify({checked:configured.length,status:'configuration-verified',listener:false}));return;}
- const server=createServer({maxHeaderSize:8192,requestTimeout:15000,headersTimeout:10000},createVendorConsoleHandler({host,operators,list,ledger,audit:event=>console.log(JSON.stringify({type:'vendor_console_access',at:new Date().toISOString(),...event})),inspect:customer=>withCustomer(customer,(db,endpoint)=>inspectVendorCustomer(db,customer,endpoint)),statuses:(customer,receipts)=>withCustomer(customer,(db,endpoint)=>inspectRequestStatuses(db,customer,receipts,endpoint))}));server.maxConnections=20;server.keepAliveTimeout=2000;server.listen(port,'127.0.0.1',()=>console.log('Private read-only vendor console listening on '+host));
+ const server=createServer({maxHeaderSize:8192,requestTimeout:15000,headersTimeout:10000},createVendorConsoleHandler({host,httpsProxy,operators,list,ledger,audit:event=>console.log(JSON.stringify({type:'vendor_console_access',at:new Date().toISOString(),...event})),inspect:customer=>withCustomer(customer,(db,endpoint)=>inspectVendorCustomer(db,customer,endpoint)),statuses:(customer,receipts)=>withCustomer(customer,(db,endpoint)=>inspectRequestStatuses(db,customer,receipts,endpoint))}));server.maxConnections=20;server.keepAliveTimeout=2000;server.listen(port,'127.0.0.1',()=>console.log('Private read-only vendor console listening on '+host));
  server.on('error',()=>{console.error('Private vendor console could not bind');process.exitCode=1;});
 }
 main().catch(()=>{console.error('Vendor console refused: verify dedicated operator account, private registry, connection permissions and port.');process.exitCode=1;});

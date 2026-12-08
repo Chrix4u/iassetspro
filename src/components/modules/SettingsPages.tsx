@@ -890,11 +890,9 @@ const moduleIconMap: Record<string, React.ComponentType<{ className?: string }>>
 export function SettingsModulesPage() {
   const [modules, setModules] = useState<Module[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState('licensing');
   const [searchQuery, setSearchQuery] = useState('');
   const { hasPermission, isAdmin } = useAuthStore();
   const refreshModules = useNavigationStore(s => s.refreshModules);
-  const canLicense = isAdmin() || hasPermission('modules.activate');
   const canManage = isAdmin() || hasPermission('modules.manage');
 
   useEffect(() => {
@@ -930,24 +928,8 @@ export function SettingsModulesPage() {
     );
   }, [modules, searchQuery]);
 
-  // Licensing tab shows all modules
-  const licensingModules = filteredModules;
-  // Activation tab shows only licensed modules
+  // Only owner-licensed modules can be activated by customer administrators.
   const activationModules = filteredModules.filter(m => m.isLicensed || m.isCore);
-
-  const handleLicenseToggle = async (mod: Module) => {
-    if (mod.isCore) return;
-    const nextIsActive = !mod.isActive;
-    const res = await api.patch(`/api/modules/${mod.id}`, { isActive: nextIsActive });
-    if (res.success) {
-      const snapshot = await api.get<Module[]>('/api/modules');
-      if (snapshot.success && snapshot.data) setModules(snapshot.data);
-      toast.success(`${mod.name} ${nextIsActive ? 'licensed successfully' : 'license revoked'}`);
-      await refreshModules(); // sync sidebar immediately
-    } else {
-      toast.error(res.error || 'Failed to update module license');
-    }
-  };
 
   const handleEnableToggle = async (mod: Module) => {
     if (mod.isCore && mod.isEnabled) return;
@@ -967,13 +949,6 @@ export function SettingsModulesPage() {
     }
   };
 
-  const getLicenseStatus = (mod: Module): { label: string; color: string } => {
-    if (mod.isCore) return { label: 'Licensed (Core)', color: 'text-emerald-700 bg-emerald-50' };
-    if (mod.validUntil && new Date(mod.validUntil) < new Date()) return { label: 'Expired', color: 'text-red-600 bg-red-50' };
-    if (!mod.isLicensed) return { label: 'Unlicensed', color: 'text-slate-500 bg-slate-100' };
-    return { label: 'Licensed', color: 'text-emerald-700 bg-emerald-50' };
-  };
-
   const getCardBorderStyle = (mod: Module): string => {
     const isEnabled = mod.isOperational || mod.isCore;
     const isActive = mod.isActive || mod.isCore;
@@ -988,9 +963,9 @@ export function SettingsModulesPage() {
     <div className="page-content">
       {/* Header */}
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">Module Management</h1>
+        <h1 className="text-2xl font-bold tracking-tight">Module Activation</h1>
         <p className="text-muted-foreground text-sm mt-0.5">
-          Two-tier module system: vendor licensing controls availability, company activation enables features
+          Activate or deactivate modules licensed by the system owner. Contact Lightworld Technologies for license changes.
         </p>
       </div>
 
@@ -1003,7 +978,7 @@ export function SettingsModulesPage() {
                 <Layers className="h-4.5 w-4.5" />
               </div>
               <div>
-                <p className="text-xs text-muted-foreground font-medium">Total Modules</p>
+                <p className="text-xs text-muted-foreground font-medium">Available Modules</p>
                 <p className="text-xl font-bold">{stats.total}</p>
               </div>
             </div>
@@ -1052,18 +1027,6 @@ export function SettingsModulesPage() {
 
       {/* Tabs & Search */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <Tabs value={activeTab} onValueChange={setActiveTab}>
-          <TabsList>
-            <TabsTrigger value="licensing" className="gap-1.5">
-              <Shield className="h-3.5 w-3.5" />
-              Module Licensing
-            </TabsTrigger>
-            <TabsTrigger value="activation" className="gap-1.5">
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              Module Activation
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
         <div className="relative w-full sm:w-64">
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input
@@ -1075,105 +1038,7 @@ export function SettingsModulesPage() {
         </div>
       </div>
 
-      {/* Licensing Tab */}
-      {activeTab === 'licensing' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {licensingModules.map(mod => {
-            const Icon = moduleIconMap[mod.code] || Boxes;
-            const licenseStatus = getLicenseStatus(mod);
-            const borderStyle = getCardBorderStyle(mod);
-            const isGreyedOut = !mod.isActive && !mod.isCore;
-
-            return (
-              <Card key={mod.id} className={`shadow-sm transition-all hover:shadow-md ${borderStyle} ${isGreyedOut ? 'opacity-60' : ''}`}>
-                <CardContent className="p-5">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-start gap-3 min-w-0">
-                      <div className={`h-10 w-10 rounded-lg flex items-center justify-center shrink-0 ${mod.isActive || mod.isCore ? 'bg-emerald-100 text-emerald-600' : 'bg-slate-100 text-slate-400'}`}>
-                        <Icon className="h-5 w-5" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <h3 className="font-semibold text-sm truncate">{mod.name}</h3>
-                          {mod.isCore ? (
-                            <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200 flex items-center gap-0.5">
-                              <Lock className="h-2.5 w-2.5" />
-                              CORE
-                            </Badge>
-                          ) : (
-                            <Badge variant="outline" className="text-[10px] bg-slate-50 text-slate-500 border-slate-200">OPTIONAL</Badge>
-                          )}
-                        </div>
-                        <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">{mod.description}</p>
-                      </div>
-                    </div>
-                    {canLicense && (
-                      <Switch
-                        checked={mod.isActive || mod.isCore}
-                        onCheckedChange={() => handleLicenseToggle(mod)}
-                        disabled={mod.isCore || mod.activationLocked}
-                        className="shrink-0"
-                      />
-                    )}
-                  </div>
-
-                  {/* Module meta */}
-                  <div className="flex items-center gap-2 mt-3">
-                    <Badge variant="outline" className="text-[10px] font-mono">{mod.code}</Badge>
-                    <span className="text-[10px] text-muted-foreground">v{mod.version}</span>
-                  </div>
-
-                  {/* Status row */}
-                  <div className="mt-3 pt-3 border-t grid grid-cols-2 gap-2">
-                    <div>
-                      <p className="text-[10px] text-muted-foreground mb-0.5">License Status</p>
-                      <span className={`inline-flex items-center text-[11px] font-medium px-1.5 py-0.5 rounded ${licenseStatus.color}`}>
-                        {licenseStatus.label}
-                      </span>
-                    </div>
-                    <div>
-                      <p className="text-[10px] text-muted-foreground mb-0.5">Activation</p>
-                      <div className="flex items-center gap-1.5">
-                        <div className={`h-1.5 w-1.5 rounded-full ${mod.isOperational || mod.isCore ? 'bg-emerald-500' : 'bg-slate-300'}`} />
-                        <span className="text-[11px] font-medium">{mod.isOperational || mod.isCore ? 'Active' : 'Inactive'}</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* License period & licensed by */}
-                  {mod.isActive && (mod.validFrom || mod.validUntil || mod.licensedAt) && (
-                    <div className="mt-2.5 pt-2.5 border-t space-y-1">
-                      {mod.validFrom && mod.validUntil && (
-                        <p className="text-[10px] text-muted-foreground">
-                          <Calendar className="inline h-3 w-3 mr-1 -mt-px" />
-                          {formatUiDate(mod.validFrom)} — {formatUiDate(mod.validUntil)}
-                        </p>
-                      )}
-                      {mod.licensedAt && (
-                        <p className="text-[10px] text-muted-foreground">
-                          <Clock className="inline h-3 w-3 mr-1 -mt-px" />
-                          Licensed {formatDistanceToNow(new Date(mod.licensedAt), { addSuffix: true })}
-                          {mod.licensedByUser && <> by {mod.licensedByUser.fullName}</>}
-                        </p>
-                      )}
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-            );
-          })}
-          {licensingModules.length === 0 && (
-            <div className="col-span-full flex flex-col items-center justify-center py-12 text-muted-foreground">
-              <Search className="h-8 w-8 mb-2" />
-              <p className="text-sm font-medium">No modules found</p>
-              <p className="text-xs">Try adjusting your search query</p>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Activation Tab */}
-      {activeTab === 'activation' && (
+      {/* Owner-licensed modules */}
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {activationModules.map(mod => {
             const Icon = moduleIconMap[mod.code] || Boxes;
@@ -1209,6 +1074,7 @@ export function SettingsModulesPage() {
                         onCheckedChange={() => handleEnableToggle(mod)}
                         disabled={mod.isCore || mod.activationLocked}
                         className="shrink-0"
+                        aria-label={`${isEnabled ? 'Deactivate' : 'Activate'} ${mod.name}`}
                       />
                     )}
                   </div>
@@ -1266,19 +1132,18 @@ export function SettingsModulesPage() {
             <div className="col-span-full flex flex-col items-center justify-center py-12 text-muted-foreground">
               <Key className="h-8 w-8 mb-2" />
               <p className="text-sm font-medium">No licensed modules</p>
-              <p className="text-xs">License modules from the licensing tab first</p>
+              <p className="text-xs">Contact Lightworld Technologies to request additional modules</p>
             </div>
           )}
         </div>
-      )}
 
       {/* Permission notice */}
-      {!canLicense && !canManage && (
+      {!canManage && (
         <Card className="border-0 shadow-sm bg-amber-50">
           <CardContent className="p-4 flex items-center gap-3">
             <ShieldAlert className="h-5 w-5 text-amber-500 shrink-0" />
             <p className="text-sm text-amber-700">
-              You need <strong>modules.activate</strong> or <strong>modules.manage</strong> permission to manage modules. Contact your administrator.
+              You need <strong>modules.manage</strong> permission to activate or deactivate modules. Contact your administrator.
             </p>
           </CardContent>
         </Card>

@@ -7,7 +7,7 @@ import { isControlPlaneCoreModule, isSystemModuleLicensed, isSystemModuleOperati
 // Prevent any response caching — module states change dynamically
 export const dynamic = 'force-dynamic';
 
-// Only control-plane managers may browse inactive or unlicensed catalog entries.
+// Activation managers may browse licensed inactive modules; unlicensed catalog is vendor-only.
 // Ordinary users receive the operational registry needed for navigation.
 export async function GET(request: NextRequest) {
   try {
@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
     }
 
     const isAdm = isAdmin(session);
-    const canManageCatalog = isAdm || hasPermission(session, 'modules.activate') || hasPermission(session, 'modules.manage');
+    const canManageCatalog = isAdm || hasPermission(session, 'modules.manage');
     const now = new Date();
 
     const allModules = await db.systemModule.findMany({
@@ -28,23 +28,9 @@ export async function GET(request: NextRequest) {
     });
 
     const modules = allModules.filter(m => installationAllowsModule(m.code)
-      && (canManageCatalog || isSystemModuleOperational(m, now)));
+      && (canManageCatalog ? isSystemModuleLicensed(m, now) : isSystemModuleOperational(m, now)));
 
-    // Collect all licensedBy user IDs to batch-fetch
-    const picked = modules.map((m) => pickEffectiveCompanyModule(m.companyModules));
-    const licensedByUserIds = picked
-      .map((cm) => cm?.licensedBy)
-      .filter((id): id is string => !!id);
-
-    // Batch fetch all licensed-by users
-    let licensedByUsers: Record<string, { id: string; fullName: string }> = {};
-    if (licensedByUserIds.length > 0) {
-      const users = await db.user.findMany({
-        where: { id: { in: licensedByUserIds } },
-        select: { id: true, fullName: true },
-      });
-      licensedByUsers = Object.fromEntries(users.map((u) => [u.id, { id: u.id, fullName: u.fullName }]));
-    }
+    const picked = modules.map(m => pickEffectiveCompanyModule(m.companyModules));
 
     const data = modules.map((m, idx) => {
       const companyModule = picked[idx];
@@ -61,7 +47,7 @@ export async function GET(request: NextRequest) {
         isSystemLicensed: m.isSystemLicensed,
         isLicensed,
         isOperational: isSystemModuleOperational(m, now),
-        licenseKey: isAdm ? m.licenseKey : null,
+        licenseKey: null,
         validFrom: isAdm ? m.validFrom : null,
         validUntil: isAdm ? m.validUntil : null,
         // Company module activation status
@@ -71,10 +57,8 @@ export async function GET(request: NextRequest) {
         activatedAt: companyModule?.activatedAt ?? null,
         // Licensing fields
         licensedAt: companyModule?.licensedAt ?? null,
-        licensedBy: companyModule?.licensedBy ?? null,
-        licensedByUser: companyModule?.licensedBy
-          ? licensedByUsers[companyModule.licensedBy] ?? null
-          : null,
+        licensedBy: null,
+        licensedByUser: null,
       };
     });
 

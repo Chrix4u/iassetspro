@@ -35,9 +35,13 @@ export function buildVendorPlan(manifest: VendorManifest, rows: VendorModuleRow[
     if (grant && new Date(change.validUntil!)<=now) throw new Error('Cannot grant an expired license: '+change.code);
     const remainsValid = grant && new Date(change.validFrom!)<=now;
     // Expiry, revocation and future grants never silently resurrect activation.
-    const resetCompany = !wasValid || !remainsValid;
+    const alreadyLicensed = local[0]?.isActive===true && !!local[0]?.licensedAt;
+    const resetCompany = !wasValid || !remainsValid || !alreadyLicensed;
+    // Digest binds owner-only company licensing semantics; new grants create an
+    // inactive company entitlement, never implicitly activate it.
+    const companyLicense = grant ? (alreadyLicensed && !resetCompany ? 'preserve' : 'grant') : 'revoke';
     const before = {isSystemLicensed:row.isSystemLicensed,validFrom:row.validFrom,validUntil:row.validUntil,updatedAt:row.updatedAt,companyModules:local};
-    return {id:row.id,code:row.code,before,next,resetCompany};
+    return {id:row.id,code:row.code,before,next,resetCompany,companyLicense};
   });
   const plan = {manifest,entries};
   return { ...plan, digest:createHash('sha256').update(JSON.stringify(plan)).digest('hex') };

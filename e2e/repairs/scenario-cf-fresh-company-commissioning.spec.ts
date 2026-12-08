@@ -23,15 +23,17 @@ test('Fresh company: first administrator, vendor grant and standalone Repairs ac
   const catalog=async()=>{const res=await request.get('/api/modules',{headers});expect(res.status()).toBe(200);return (await res.json()).data as {id:string;code:string;isOperational:boolean;isLicensed:boolean}[];};
   const enabled=async()=>(await catalog()).filter(m=>m.isOperational).map(m=>m.code).sort();
   expect(await enabled()).toEqual(['core','modules']);
-  const codes=['repairs','maintenance_requests','work_orders'];const entries=await catalog();
-  const repair=entries.find(m=>m.code==='repairs')!;expect(repair).toBeDefined();
+  const codes=['repairs','maintenance_requests','work_orders'];expect((await catalog()).map(m=>m.code).sort()).toEqual(['core','modules']);
+  const repair=await db.systemModule.findUniqueOrThrow({where:{code:'repairs'},select:{id:true}});
   const patch=(id:string,data:Record<string,boolean>)=>request.patch('/api/modules/'+id,{headers,data});
-  expect((await patch(repair.id,{isActive:true})).status()).toBe(400);
+  expect((await patch(repair.id,{isActive:true})).status()).toBe(403);
+  expect((await patch(repair.id,{isEnabled:true})).status()).toBe(400);
   const actor=await db.user.create({data:{username:'fixture-vendor-audit',email:'fixture-vendor@example.invalid',fullName:'Isolated vendor audit actor',passwordHash:'unusable-fixture',isVendorAdmin:true,status:'active'}});
   const now=Date.now();const manifest=parseVendorManifest({database:'repairs_fresh_install_uat',companyId:company.id,actorId:actor.id,reference:'fixture-contract',changes:codes.map(code=>({code,action:'grant',validFrom:new Date(now-60000).toISOString(),validUntil:new Date(now+86400000).toISOString()}))});
   const preview=await executeVendorOperation(db,manifest,'--preview');await executeVendorOperation(db,manifest,'--apply',preview.digest);
   expect(await enabled()).toEqual(['core','modules']);
-  for(const code of codes){const entry=entries.find(m=>m.code===code)!;expect(entry).toBeDefined();expect((await patch(entry.id,{isEnabled:true})).status()).toBe(400);const licensed=await patch(entry.id,{isActive:true});expect(licensed.status()).toBe(200);expect((await licensed.json()).data).toMatchObject({isLicensed:true,isOperational:false});const activated=await patch(entry.id,{isEnabled:true});expect(activated.status()).toBe(200);expect((await activated.json()).data.isOperational).toBe(true);}
+  const entries=await catalog();
+  for(const code of codes){const entry=entries.find(m=>m.code===code)!;expect(entry).toMatchObject({isLicensed:true,isOperational:false});expect((await patch(entry.id,{isActive:false})).status()).toBe(403);const activated=await patch(entry.id,{isEnabled:true});expect(activated.status()).toBe(200);expect((await activated.json()).data).toMatchObject({isLicensed:true,isOperational:true});const off=await patch(entry.id,{isEnabled:false});expect(off.status()).toBe(200);expect((await off.json()).data).toMatchObject({isLicensed:true,isOperational:false});expect((await patch(entry.id,{isEnabled:true})).status()).toBe(200);}
   expect(await enabled()).toEqual(['core','maintenance_requests','modules','repairs','work_orders']);
   for(const path of ['/api/assets','/api/inventory','/api/tools','/api/pm-schedules','/api/digital-twin-scenes','/api/work-orders?type=preventive'])expect((await request.get(path,{headers})).status(),path).toBe(403);
   expect((await request.get('/api/work-orders',{headers})).status()).toBe(200);

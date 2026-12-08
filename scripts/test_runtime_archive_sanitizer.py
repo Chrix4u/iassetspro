@@ -127,6 +127,19 @@ class RuntimeArchiveSanitizerTests(unittest.TestCase):
                     sanitize_runtime_archive(archive, manifest, self.SHA, report_path)
                 self.assertEqual(archive.read_bytes(), original)
 
+    def test_new_customer_archive_rejects_known_non_runtime_payloads_without_breaking_historical_recovery(self):
+        for path in ("./seed-data.sql", "./dev.pid", "./vps-screenshots/01-dashboard.png", "./prisma/seed-demo-users-only.ts", "./prisma/seed-rotary-printer.ts"):
+            with self.subTest(path=path), tempfile.TemporaryDirectory() as directory:
+                archive, manifest, _ = self.fixture(directory, extra_member=(path, b"synthetic test payload"))
+                self.assertEqual(inspect_archive(archive, manifest, self.SHA), hashlib.sha256(archive.read_bytes()).hexdigest())
+                with self.assertRaisesRegex(ValueError, "development payload in new customer runtime"):
+                    inspect_archive(archive, manifest, self.SHA, customer_clean=True)
+
+    def test_customer_archive_preserves_required_reference_seed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive, manifest, _ = self.fixture(directory, extra_member=("./prisma/seed-constants.ts", b"reference seed"))
+            self.assertEqual(inspect_archive(archive, manifest, self.SHA, customer_clean=True), hashlib.sha256(archive.read_bytes()).hexdigest())
+
     def test_rejects_source_checksum_mismatch(self):
         with tempfile.TemporaryDirectory() as directory:
             archive, manifest, report_path = self.fixture(directory, include_db=True)

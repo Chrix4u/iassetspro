@@ -1,12 +1,14 @@
 import {test,expect} from '@playwright/test';
 import {PrismaClient} from '@prisma/client';
 import {createAdapter} from '../../src/lib/create-postgres-adapter';
+import {executeVendorOperation} from '../../src/lib/vendor-entitlement-service';
+import {parseVendorManifest} from '../../src/lib/vendor-entitlement-plan';
 import {authenticateAs} from './helpers/auth';
 import {getToken,apiCall,lookupPlantId,lookupUserByKey,approveMR,convertMR,getWO,startWO,logTime,completeWO,verifyWO,closeWO} from './helpers/api';
 
 test('Standalone Repairs: manual machine without Assets, Inventory, Tools or PM, through verified closure',async({browser,request})=>{
  test.skip(process.env.REPAIRS_STANDALONE_FIXTURE!=='1','Dedicated standalone acceptance fixture');
- if(process.env.CI!=='true'||!process.env.DATABASE_URL?.includes('/repairs_standalone_uat?schema=public')||process.env.PLAYWRIGHT_BASE_URL!=='http://127.0.0.1:3000')throw new Error('Dedicated isolated acceptance fixture required');
+ if(process.env.CI!=='true'||!process.env.DATABASE_URL||new URL(process.env.DATABASE_URL).hostname!=='127.0.0.1'||new URL(process.env.DATABASE_URL).pathname!=='/repairs_standalone_uat'||process.env.PLAYWRIGHT_BASE_URL!=='http://127.0.0.1:3000')throw new Error('Dedicated isolated acceptance fixture required');
  test.setTimeout(150000);
  const planner=await getToken('planner'), requester=await getToken('requester'), supervisor=await getToken('supervisor'), tech=await getToken('tech_single');
  const modules=await apiCall(planner,'GET','/api/modules');expect(modules.status).toBe(200);
@@ -34,9 +36,17 @@ test('Standalone Repairs: manual machine without Assets, Inventory, Tools or PM,
   expect((await apiCall(requester,'GET','/api/modules')).data.data.some((m:{code:string})=>m.code==='assets')).toBe(true);
   expect(await set({isEnabled:false})).toMatchObject({isLicensed:true,isOperational:false});
   expect((await apiCall(planner,'GET','/api/assets')).status).toBe(403);
-  expect(await set({isActive:false})).toMatchObject({isLicensed:false,isEnabled:false,isOperational:false});
+  for(const isActive of [false,true])expect((await apiCall(admin,'PATCH',path,{isActive})).status).toBe(403);
+  const profiles=await db.companyProfile.findMany({take:2});expect(profiles.length).toBeLessThanOrEqual(1);
+  const company=profiles[0]??await db.companyProfile.create({data:{companyName:'Standalone CI installation'}});
+  const vendor=await db.user.create({data:{username:'standalone-vendor-'+stamp,email:'standalone-vendor-'+stamp+'@example.invalid',fullName:'Standalone CI vendor audit',passwordHash:'unusable-fixture',status:'active',isVendorAdmin:true}});
+  const apply=async(change:unknown)=>{const manifest=parseVendorManifest({database:'repairs_standalone_uat',companyId:company.id,actorId:vendor.id,reference:'standalone-ci-contract',changes:[change]});const preview=await executeVendorOperation(db,manifest,'--preview');await executeVendorOperation(db,manifest,'--apply',preview.digest);};
+  await apply({code:'assets',action:'revoke'});
+  expect((await apiCall(admin,'GET','/api/modules')).data.data.some((m:{code:string})=>m.code==='assets')).toBe(false);
   expect((await apiCall(admin,'PATCH',path,{isEnabled:true})).status).toBe(400);
-  expect(await set({isActive:true})).toMatchObject({isLicensed:true,isEnabled:false,isOperational:false});
+  const now=Date.now();
+  await apply({code:'assets',action:'grant',validFrom:new Date(now-60000).toISOString(),validUntil:new Date(now+86400000).toISOString()});
+  expect((await apiCall(admin,'GET','/api/modules')).data.data.find((m:{code:string})=>m.code==='assets')).toMatchObject({isLicensed:true,isEnabled:false,isOperational:false});
   expect((await apiCall(planner,'GET','/api/assets')).status).toBe(403);
   expect((await apiCall(requester,'GET','/api/modules')).data.data.some((m:{code:string})=>m.code==='assets')).toBe(false);
  }finally{await db.$disconnect();}

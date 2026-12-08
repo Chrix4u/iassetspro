@@ -310,7 +310,7 @@ function SidebarContent({ forceExpanded }: { forceExpanded?: boolean } = {}) {
         { page: 'settings-general', label: 'General', icon: Settings },
         { page: 'settings-users', label: 'Users', icon: Users },
         { page: 'settings-roles', label: 'Roles & Permissions', icon: Shield },
-        { page: 'settings-modules', label: 'Module Management', icon: Boxes },
+        { page: 'settings-modules', label: 'Module Activation', icon: Boxes },
         { page: 'settings-company', label: 'Company Profile', icon: Building2 },
         { page: 'settings-plants', label: 'Plants', icon: Factory },
         { page: 'settings-departments', label: 'Departments', icon: Building },

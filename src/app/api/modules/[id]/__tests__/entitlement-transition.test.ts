@@ -8,7 +8,7 @@ const now=new Date();
 const base={id:'pm',code:'pm_schedules',isCore:false,isSystemLicensed:true,validFrom:null,validUntil:null,companyModules:[{id:'company-pm',companyId:'__default__',isActive:true,isEnabled:true,licensedAt:now,activatedAt:now,licensedBy:'owner',activatedBy:'owner',activationLocked:false}]};
 const request=(body:unknown)=>new NextRequest('http://localhost/api/modules/pm',{method:'PATCH',body:JSON.stringify(body)});
 const change=(body:unknown)=>PATCH(request(body),{params:Promise.resolve({id:'pm'})});
-describe('Company module licensing and activation',()=>{
+describe('Customer activation only; owner-exclusive licensing',()=>{
  beforeEach(()=>{
   vi.clearAllMocks();
   f.session.mockReturnValue({userId:'owner',roles:['admin'],permissions:[]});
@@ -16,20 +16,21 @@ describe('Company module licensing and activation',()=>{
   f.transaction.mockImplementation(async fn=>fn({$executeRaw:f.lock,systemModule:{findUnique:f.find},companyModule:{update:f.update,create:f.create},auditLog:{create:f.audit}}));
   f.update.mockImplementation(async ({data})=>({...base.companyModules[0],...data}));
  });
- it('revokes license and activation atomically with an audit record',async()=>{
-  const response=await change({isActive:false});expect(response.status).toBe(200);
-  expect((await response.json()).data).toMatchObject({isActive:false,isEnabled:false,isLicensed:false,isOperational:false});
-  expect(f.update).toHaveBeenCalledWith(expect.objectContaining({where:{id:'company-pm'},data:expect.objectContaining({isEnabled:false,activatedAt:null})}));expect(f.audit).toHaveBeenCalledOnce();
+ it('rejects license and unlicense requests even for customer admins or legacy licensing permission holders',async()=>{
+  for(const actor of [{userId:'admin',roles:['admin'],permissions:[]},{userId:'delegate',roles:[],permissions:['modules.activate','modules.manage']}]){f.session.mockReturnValue(actor);for(const body of [{isActive:false},{isActive:true},{isActive:true,isEnabled:true},{isSystemLicensed:true},{licensedAt:now.toISOString()},{licensedBy:'admin'},{licenseKey:'test'},{validUntil:now.toISOString()}])expect((await change(body)).status).toBe(403);}
+  expect(f.transaction).not.toHaveBeenCalled();
  });
- it('licenses a vendor-authorized but inactive company module without automatically activating it',async()=>{
-  f.find.mockResolvedValue({...base,companyModules:[{...base.companyModules[0],isActive:false,isEnabled:false}]});
-  const response=await change({isActive:true});expect(response.status).toBe(200);expect((await response.json()).data).toMatchObject({isLicensed:true,isEnabled:false,isOperational:false});
+ it('deactivates and reactivates a licensed module without modifying its license or creating a record',async()=>{
+  const off=await change({isEnabled:false});expect(off.status).toBe(200);expect((await off.json()).data).toMatchObject({isActive:true,isEnabled:false,isLicensed:true,isOperational:false});
+  expect(f.update).toHaveBeenCalledWith({where:{id:'company-pm'},data:{isEnabled:false,activatedAt:null,activatedBy:null}});
+  f.find.mockResolvedValue({...base,companyModules:[{...base.companyModules[0],isEnabled:false,activatedAt:null,activatedBy:null}]});
+  const on=await change({isEnabled:true});expect(on.status).toBe(200);expect((await on.json()).data).toMatchObject({isActive:true,isEnabled:true,isLicensed:true,isOperational:true});expect(f.create).not.toHaveBeenCalled();expect(f.audit).toHaveBeenCalledTimes(2);
  });
- it('prevents activation-only permissions from changing the license',async()=>{
-  f.session.mockReturnValue({userId:'operator',roles:[],permissions:['modules.manage']});expect((await change({isActive:true})).status).toBe(403);expect(f.transaction).not.toHaveBeenCalled();
+ it('rejects activation by legacy licensing permission alone',async()=>{
+  f.session.mockReturnValue({userId:'operator',roles:[],permissions:['modules.activate']});expect((await change({isEnabled:true})).status).toBe(403);expect(f.transaction).not.toHaveBeenCalled();
  });
- it('preserves the vendor authorization and expiry boundary',async()=>{
-  f.find.mockResolvedValue({...base,isSystemLicensed:false});expect((await change({isActive:true})).status).toBe(400);expect(f.update).not.toHaveBeenCalled();
+ it('preserves vendor authorization and expiry and never creates company licenses',async()=>{
+  for(const state of [{...base,isSystemLicensed:false},{...base,validUntil:new Date(0)},{...base,companyModules:[]}]){f.find.mockResolvedValue(state);expect((await change({isEnabled:true})).status).toBe(400);}expect(f.update).not.toHaveBeenCalled();expect(f.create).not.toHaveBeenCalled();
  });
  it('refuses to disable platform core',async()=>{
   f.find.mockResolvedValue({...base,code:'core'});expect((await change({isEnabled:false})).status).toBe(400);expect(f.update).not.toHaveBeenCalled();

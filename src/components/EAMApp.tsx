@@ -158,7 +158,7 @@ const PAGE_TITLES: Record<string, string> = {
   'settings-general': 'General Settings',
   'settings-users': 'Users',
   'settings-roles': 'Roles & Permissions',
-  'settings-modules': 'Module Management',
+  'settings-modules': 'Module Activation',
   'settings-company': 'Company Profile',
   'settings-plants': 'Plants',
   'settings-departments': 'Departments',

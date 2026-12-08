@@ -26,8 +26,14 @@ export async function executeVendorOperation(db: PrismaClient, manifest: VendorM
       }
       for(const entry of plan.entries){
         await tx.systemModule.update({where:{id:entry.id},data:{isSystemLicensed:entry.next.isSystemLicensed,validFrom:entry.next.validFrom?new Date(entry.next.validFrom):null,validUntil:entry.next.validUntil?new Date(entry.next.validUntil):null}});
-        if(entry.resetCompany) for(const company of entry.before.companyModules) await tx.companyModule.update({where:{id:company.id},data:{isActive:false,isEnabled:false,activatedAt:null,activatedBy:null}});
-        await tx.auditLog.create({data:{userId:manifest.actorId,entityType:'vendor_entitlement',entityId:entry.id,action:'update',oldValues:JSON.stringify(entry.before),newValues:JSON.stringify({code:entry.code,...entry.next,resetCompany:entry.resetCompany,reference:manifest.reference,digest:plan.digest,...(approval?{approval}: {})})}});
+        if(entry.companyLicense!=='preserve'){
+          const grant=entry.companyLicense==='grant';
+          const data={isActive:grant,isEnabled:false,licensedAt:grant?new Date():null,licensedBy:grant?manifest.actorId:null,activatedAt:null,activatedBy:null};
+          const company=entry.before.companyModules[0];
+          if(company)await tx.companyModule.update({where:{id:company.id},data});
+          else if(grant)await tx.companyModule.create({data:{systemModuleId:entry.id,companyId:'__default__',...data}});
+        }
+        await tx.auditLog.create({data:{userId:manifest.actorId,entityType:'vendor_entitlement',entityId:entry.id,action:'update',oldValues:JSON.stringify(entry.before),newValues:JSON.stringify({code:entry.code,...entry.next,resetCompany:entry.resetCompany,companyLicense:entry.companyLicense,reference:manifest.reference,digest:plan.digest,...(approval?{approval}: {})})}});
       }
       if(approval?.requestId)await tx.auditLog.create({data:{userId:manifest.actorId,entityType:'vendor_license_request_completion',entityId:approval.requestId,action:'create',newValues:JSON.stringify({reference:manifest.reference,digest:plan.digest,approval,modules:plan.entries.map(e=>e.code)})}});
       return {mode,company:companies[0],digest:plan.digest,updated:plan.entries.map(e=>e.code)};

@@ -71,7 +71,12 @@ describe('production deployment workflow gate', () => {
       'utf8',
     );
 
-    expect(workflow).toContain('tar --mode=go-w --dereference --hard-dereference -C .release-bundle -czf "$ARTIFACT" .');
+    expect(workflow).toContain('tar --mode=go-w --dereference --hard-dereference');
+    expect(workflow).toContain('-C .release-bundle -czf "$ARTIFACT" .');
+    for (const entry of ['seed-data.sql', 'dev.pid', 'vps-screenshots', 'prisma/seed-demo-users-only.ts', 'prisma/seed-rotary-printer.ts']) {
+      expect(workflow).toContain("--exclude='./" + entry + "'");
+    }
+    expect(workflow).toContain('"$GITHUB_SHA" --customer-clean');
     expect(workflow).toContain('release artifact contains link entry');
     expect(workflow).toContain('substr($1,1,1) == "l" || substr($1,1,1) == "h"');
   });

@@ -1,10 +1,12 @@
 import hashlib
 import io
+import os
 import pathlib
 import tarfile
 import tempfile
 import unittest
 from extract_customer_runtime import extract_customer_runtime
+from verify_installed_customer_runtime import verify_installed
 
 class CustomerRuntimeExtractionTests(unittest.TestCase):
     sha = "a" * 40
@@ -33,6 +35,20 @@ class CustomerRuntimeExtractionTests(unittest.TestCase):
             self.assertEqual((dest / "prisma/schema.prisma").stat().st_mode & 0o7777, 0o644)
             with self.assertRaises(FileExistsError):
                 extract_customer_runtime(archive, manifest, self.sha, digest, dest)
+    def test_rechecks_installed_tree_and_refuses_changed_or_added_payload(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            archive, manifest, digest = self.archive(root)
+            dest = root / self.sha
+            extract_customer_runtime(archive, manifest, self.sha, digest, dest)
+            self.assertEqual(verify_installed(archive, manifest, self.sha, digest, dest, os.getuid(), os.getgid()), digest)
+            (dest / "server.js").write_bytes(b"changed")
+            with self.assertRaises(ValueError):
+                verify_installed(archive, manifest, self.sha, digest, dest, os.getuid(), os.getgid())
+            (dest / "server.js").write_bytes(b"fixture")
+            (dest / "extra.js").write_bytes(b"unexpected")
+            with self.assertRaises(ValueError):
+                verify_installed(archive, manifest, self.sha, digest, dest, os.getuid(), os.getgid())
     def test_refuses_wrong_checksum_and_embedded_release(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)

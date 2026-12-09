@@ -18,3 +18,8 @@ No customer license or commercial changes during feature acceptance. Unknown pro
 - Implemented owner account security view, same-origin revocation of all sessions belonging to the authenticated operator, and login/logout/review audit events.
 - Focused local acceptance: 29 tests across six files passed, including foreign customer and operator rejection, exact-origin revocation, isolation of another operator's session and original receipt preservation.
 - No production licensing writes, signing keys, customer allocation or commercial ledger changes. Hosted exact-head CI, certified console deployment and authenticated responsive browser acceptance remain required. MFA, credential recovery, durable audit retention and independently signed execution remain separate milestones.
+
+## Reviewed customer database allocation candidate — 2026-12-09
+- Added a separate private operator preview/apply utility bound to the reviewed allocation plan and PostgreSQL system identifier; checks reserved names under a cluster lock and refuses partial/repeated allocation.
+- Restricted owner is initially NOLOGIN, database connections start disabled, PUBLIC privileges are revoked, and login is enabled last with a SCRAM verifier. No automated destructive rollback. Other database ACLs and authentication policy must be verified separately.
+- Seven focused tests passed. Added real disposable PostgreSQL acceptance to required CI; result pending. No real customer database or role was created.

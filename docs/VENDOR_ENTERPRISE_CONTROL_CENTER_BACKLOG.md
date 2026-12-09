@@ -60,3 +60,7 @@ No customer license or commercial changes during feature acceptance. Unknown pro
 ## Customer origin template and certificate preparation candidate
 - Deterministic dedicated Nginx virtual host and proxy include for exact customer hostname/loopback port; reviewed startup receipt, certificate hostname/key/chain/validity and system trust validation; exclusive private staging with no key output.
 - 19 focused tests passed plus one isolated real Nginx syntax test. No live nginx reload, DNS, certificate issuance or customer changes. Actual ACME issuance/renewal and guarded installation/activation of the combined proxy configuration remain open.
+
+## Initial Webuzo origin activation candidate
+- Baseline-bound exclusive virtual-host addition, reviewed certificate/startup/recovery evidence, conservative hostname collision rejection, combined config comparison, target master identity check, HTTPS verification and candidate quarantine on failure.
+- 23 focused tests including isolated real Nginx syntax passed. No live reload or certificate installation. Shared proxy maintenance coordination, disposable activation/rollback rehearsal, ACME issuance/renewal and actual customer acceptance remain outstanding.

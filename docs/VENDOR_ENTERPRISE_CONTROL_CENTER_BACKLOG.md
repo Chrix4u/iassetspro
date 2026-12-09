@@ -45,3 +45,8 @@ No customer license or commercial changes during feature acceptance. Unknown pro
 - Validates exact existing staged configuration bytes, previously allocated host identities/paths, unused ports, empty destinations and reviewed certified archive under deployment lock.
 - Exclusive new runtime extraction, private configuration and service unit installation with verified file modes, initial release link last; no service startup or automatic destructive rollback.
 - Local focused TypeScript suite: 22 passed; three disposable Python extraction tests passed. Full hosted CI, disposable OS/service installation and private commissioning acceptance remain required.
+
+## Offline first administrator and guarded startup candidate
+- Offline new-customer administrator creation guarded by exact database owner, private ACL, migration history, empty operational data and core-only catalog; shared advisory lock with existing first-run endpoint.
+- Rechecks installed archive tree and staged service bytes, inactive service identities, exact first-admin evidence, starts dedicated Redis then app, verifies loopback listeners and health; attempts to stop only attempted customer services on failure.
+- 19 focused TypeScript and four temporary Python archive tests passed. Actual isolated database first-admin rehearsal and systemd startup acceptance remain open. No real customer account, database or service was changed.

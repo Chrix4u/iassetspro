@@ -68,7 +68,7 @@ async function main(){
  const next=await executeVendorOperation(db,grant,'--preview');
  await executeVendorOperation(db,grant,'--apply',next.digest);
  state=await db.systemModule.findUniqueOrThrow({where:{code:'assets'},include:{companyModules:true}});
- assert.equal(state.isSystemLicensed,true);assert.ok(state.companyModules.every(c=>!c.isEnabled&&!c.isActive));
+ assert.equal(state.isSystemLicensed,true);assert.ok(state.companyModules.length>0&&state.companyModules.every(c=>!c.isEnabled&&c.isActive&&c.licensedAt&&c.licensedBy===actor.id));
  assert.equal(await db.auditLog.count({where:{userId:actor.id,entityType:'vendor_entitlement'}}),3);
  const customer:VendorCustomer={id:'fixture',companyId:profile.id,database:'repairs_standalone_uat',hostname:'fixture.example.test',environment:'staging',profile:'full'};
  // Ephemeral signing identities exist only inside this isolated CI process.
@@ -108,7 +108,7 @@ async function main(){
  const snapshot=await inspectVendorCustomer(db,customer);
  assert.equal(snapshot.companyName,profile.companyName);
  const assets=snapshot.modules.find(m=>m.code==='assets');
- assert.ok(assets?.vendorAuthorized);assert.equal(assets.licensed,false);assert.equal(assets.operational,false);
+ assert.ok(assets?.vendorAuthorized);assert.equal(assets.licensed,true);assert.equal(assets.operational,false);
  assert.ok(snapshot.modules.find(m=>m.code==='repairs')?.operational);
  await assert.rejects(inspectVendorCustomer(db,{...customer,companyId:'wrong-company'}),/Company identity/);
  await assert.rejects(inspectVendorCustomer(db,{...customer,database:'wrong-db'}),/Database identity/);

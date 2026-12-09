@@ -56,3 +56,7 @@ No customer license or commercial changes during feature acceptance. Unknown pro
 - Provider record readback and separate read-only public HTTPS acceptance; no overwrite, deletion, automatic retry, zone-wide TLS change or proxy/certificate installation.
 - New generated installations have a non-secret installation ID; older staged packages need separately reviewed migration, not credential regeneration.
 - 35 focused tests passed (including mocked provider transport). Hosted CI, real test-zone acceptance, proxy/certificate provisioning, independently verified recovery and full customer acceptance remain required.
+
+## Customer origin template and certificate preparation candidate
+- Deterministic dedicated Nginx virtual host and proxy include for exact customer hostname/loopback port; reviewed startup receipt, certificate hostname/key/chain/validity and system trust validation; exclusive private staging with no key output.
+- 19 focused tests passed plus one isolated real Nginx syntax test. No live nginx reload, DNS, certificate issuance or customer changes. Actual ACME issuance/renewal and guarded installation/activation of the combined proxy configuration remain open.

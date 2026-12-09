@@ -5,7 +5,7 @@ import {dirname,isAbsolute,join} from 'node:path';
 import {prepareCustomerInstallation} from '../src/lib/customer-installation-plan';
 import {hostReservationProbe} from '../src/lib/customer-host-reservation';
 import {executeHostAllocation,type HostAllocationOperations,type HostAccount} from '../src/lib/customer-host-allocation';
-const env={PATH:'/usr/sbin:/usr/bin:/sbin:/bin',LANG:'C',LC_ALL:'C'};
+const env:NodeJS.ProcessEnv={NODE_ENV:'production',PATH:'/usr/sbin:/usr/bin:/sbin:/bin',LANG:'C',LC_ALL:'C'};
 function run(command:string,args:string[]){
  const r=spawnSync(command,args,{env,encoding:'utf8',timeout:30000,maxBuffer:65536});
  if(r.error||r.status!==0)throw new Error('Host command failed');

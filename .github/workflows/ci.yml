@@ -538,6 +538,9 @@ jobs:
           IASSETSPRO_DEPLOYMENT_PROFILE: full
         run: bunx tsx scripts/verify-vendor-entitlement-fixture.ts
 
+      - name: Verify generated private customer configuration against isolated Redis
+        run: timeout 90s bun --no-env-file scripts/verify-customer-config-fixture.ts --hosted-fixture
+
       - name: Verify reviewed customer database allocation in isolated PostgreSQL
         shell: bash
         run: |

@@ -29,3 +29,9 @@ No customer license or commercial changes during feature acceptance. Unknown pro
 - Read-only check, one write at most per invocation, exact completion evidence comparison, and reconciliation without automatic retries.
 - No browser write credentials, automatic grants, signer enrollment or live licensing changes. Backup/drain acceptance and durable independent audit retention remain operator requirements.
 - Added isolated PostgreSQL CI fixture coverage for check, apply and already-completed result. Hosted verification required.
+
+## New customer private configuration package
+- Generates reviewed-plan-bound staged app/cache environment, separate random credentials, named Redis ACL, AI master key and service templates with exclusive owner-private file creation.
+- No overwrites, credential logging, live service installs or allocations. Staging is not deployment or credential rotation.
+- Local focused config/planning/allocation suite: 18 passed; real socket-only disposable Redis 6.2 ACL and BullMQ round trip passed. Hosted isolated Redis 7 rehearsal added to required CI.
+- Host account and directory allocation, artifact installation, TLS/DNS, recovery and actual customer acceptance remain open.

@@ -23,3 +23,9 @@ No customer license or commercial changes during feature acceptance. Unknown pro
 - Added a separate private operator preview/apply utility bound to the reviewed allocation plan and PostgreSQL system identifier; checks reserved names under a cluster lock and refuses partial/repeated allocation.
 - Restricted owner is initially NOLOGIN, database connections start disabled, PUBLIC privileges are revoked, and login is enabled last with a SCRAM verifier. No automated destructive rollback. Other database ACLs and authentication policy must be verified separately.
 - Seven focused tests passed. Added real disposable PostgreSQL acceptance to required CI; result pending. No real customer database or role was created.
+
+## Receipt execution and reconciliation candidate
+- Separate root-controlled one-shot operator worker, bound to saved receipt, independently verified signatures, registered database endpoint, exact preview digest and explicit approval fingerprint.
+- Read-only check, one write at most per invocation, exact completion evidence comparison, and reconciliation without automatic retries.
+- No browser write credentials, automatic grants, signer enrollment or live licensing changes. Backup/drain acceptance and durable independent audit retention remain operator requirements.
+- Added isolated PostgreSQL CI fixture coverage for check, apply and already-completed result. Hosted verification required.

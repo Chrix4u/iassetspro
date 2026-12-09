@@ -1,3 +1,4 @@
+import {executeReviewedReceipt,reviewedReceiptDependencies} from '../src/lib/vendor-receipt-execution';
 import assert from 'node:assert/strict';
 import {verifyVendorConsoleServiceFixture} from './verify-vendor-console-service-fixture';
 import { mkdtempSync } from 'node:fs';
@@ -96,7 +97,11 @@ async function main(){
  const makeEnvelope=(p:typeof receiptPayload)=>{const b=approvalSigningBytes(p);return {payload:p,signatures:[{operatorId:'ci-requester',signature:sign(null,b,requester.privateKey).toString('base64')},{operatorId:'ci-approver',signature:sign(null,b,approver.privateKey).toString('base64')}]};};
  const receiptApproval=verifyVendorLicenseApproval(makeEnvelope(receiptPayload),authorities,customer,connection,new Date(),receipt);
  const receiptAttribution={operators:receiptApproval.operators,approvalFingerprint:receiptApproval.approvalFingerprint,expiresAt:receiptApproval.expiresAt,requestId:receiptApproval.requestId};
- await executeVendorOperation(db,receiptApproval.manifest,'--apply',receiptApproval.digest,receiptAttribution);
+ const workerInput={receipt,envelope:makeEnvelope(receiptPayload),authorities,customer,target:connection,mode:'--apply' as const,approvedFingerprint:receiptApproval.approvalFingerprint};
+ const workerDeps=reviewedReceiptDependencies(db,customer);
+ assert.equal((await executeReviewedReceipt({...workerInput,mode:'--check'},workerDeps)).status,'ready-for-authorized-operator');
+ assert.equal((await executeReviewedReceipt(workerInput,workerDeps)).status,'completed');
+ assert.equal((await executeReviewedReceipt(workerInput,workerDeps)).status,'already-completed');
  const fresh=await executeVendorOperation(db,grant,'--preview');
  const repeat=verifyVendorLicenseApproval(makeEnvelope({...receiptPayload,planDigest:fresh.digest}),authorities,customer,connection,new Date(),receipt);
  await assert.rejects(executeVendorOperation(db,repeat.manifest,'--apply',repeat.digest,{...receiptAttribution,approvalFingerprint:repeat.approvalFingerprint}),/Request already completed/);

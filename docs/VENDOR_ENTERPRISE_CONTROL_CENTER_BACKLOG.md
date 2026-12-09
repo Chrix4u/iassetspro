@@ -1,0 +1,20 @@
+# Enterprise Control Center — implementation and acceptance backlog
+Owner-approved scope: 2026-12-08. This is a separate Lightworld vendor service, not a customer administrator.
+Do not claim a milestone complete until actual functional acceptance passes. All displayed values must have provenance; unknown values are unavailable, never synthetic zeros.
+## Delivery order
+- [ ] Executive dashboard, scoped portfolio licensing overview, expiry watchlist, customer directory, responsive navigation.
+- [ ] Owner account security: session management and security-event audit, individual identities, password rotation/recovery, MFA enrollment and recovery, reauthentication for sensitive actions, durable independent event retention.
+- [ ] License operations: receipt-bound review, actual database preview, independent approval, guarded execution worker, status reconciliation, dependency/drain checks, activation/renewal/revocation acceptance. Console must never inherit customer write credentials or signing keys. Existing separate vendor authorization and company activation semantics remain intact.
+- [ ] Customer registration, installation proposal, allocation inventory and reservation locks, dedicated PostgreSQL/Redis/app identities, verified artifact, TLS/DNS, onboarding, commissioning and recovery evidence. No automatic provisioning from an unreviewed form.
+- [ ] Commercial control: packages, price versions, subscriptions, invoices, payment reconciliation, refunds, renewal notices and revenue reports. Start with independent vendor records; do not infer payment from a license.
+- [ ] Operations: genuine health metrics, deployment/release inventory, backups and restore rehearsals, expiry/incident notifications and customer support. Maintain active plus verified rollback; no deletion of active or unpushed work.
+- [ ] Role-scoped UI and APIs, customer isolation, mobile/desktop acceptance, PostgreSQL transaction rehearsals and actual browser canaries. Verify pilot Repairs-only restrictions after releases.
+## Constraints
+No customer license or commercial changes during feature acceptance. Unknown provider credentials, pricing, recipients and approval signers are commissioning dependencies, not invented configuration. No destructive operation without separate authorization. Keep GTP and engineering installations isolated.
+
+## First vertical slice — 2026-12-09
+- Implemented scoped executive overview and license portfolio with five-installation pagination, measured expiry watchlist and explicit unavailable evidence.
+- Implemented read-only receipt review with live observed module state, existing execution evidence and immutable receipt download.
+- Implemented owner account security view, same-origin revocation of all sessions belonging to the authenticated operator, and login/logout/review audit events.
+- Focused local acceptance: 29 tests across six files passed, including foreign customer and operator rejection, exact-origin revocation, isolation of another operator's session and original receipt preservation.
+- No production licensing writes, signing keys, customer allocation or commercial ledger changes. Hosted exact-head CI, certified console deployment and authenticated responsive browser acceptance remain required. MFA, credential recovery, durable audit retention and independently signed execution remain separate milestones.

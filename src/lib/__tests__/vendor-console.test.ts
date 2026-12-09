@@ -49,7 +49,7 @@ describe('private vendor browser console HTTP boundary',()=>{
    const form={...headers,'content-type':'application/x-www-form-urlencoded',origin:'https://'+proxy.host};
    expect((await call('/login',{...form,origin:'https://foreign.example'},'POST','username=vendor&password='+token)).status).toBe(403);
    const invalid=await call('/login',form,'POST','username=vendor&password=incorrect');expect(invalid.status).toBe(401);expect(invalid.headers['www-authenticate']).toBeUndefined();expect(invalid.body).toContain('Username or password is incorrect');
-   const signed=await call('/login',form,'POST','username=vendor&password='+token);expect(signed.status).toBe(303);expect(signed.headers.location).toBe('/');const setCookie=signed.headers['set-cookie']![0];expect(setCookie).toContain('__Host-iassetspro_owner=');expect(setCookie).toContain('Secure; HttpOnly; SameSite=Strict');expect(setCookie).not.toContain(token);const session={...headers,cookie:setCookie.split(';')[0]};
+   const signed=await call('/login',form,'POST','username=vendor&password='+token);expect(signed.status).toBe(303);expect(signed.headers.location).toBe('/overview');const setCookie=signed.headers['set-cookie']![0];expect(setCookie).toContain('__Host-iassetspro_owner=');expect(setCookie).toContain('Secure; HttpOnly; SameSite=Strict');expect(setCookie).not.toContain(token);const session={...headers,cookie:setCookie.split(';')[0]};
    const dashboard=await call('/',session);expect(dashboard.body).toContain('Sign out');expect(dashboard.headers['referrer-policy']).toBe('same-origin');expect((await call('/customer/other',session)).status).toBe(404);expect((await call('/customer/pilot',session,'PATCH')).status).toBe(405);
    const path='/customer/pilot/license-draft',draft={...form,cookie:session.cookie},body='module=repairs&action=revoke&reference=https-fixture';
    expect((await call(path,{...draft,origin:'http://'+host},'POST',body)).status).toBe(403);
@@ -57,5 +57,37 @@ describe('private vendor browser console HTTP boundary',()=>{
    expect((await call('/logout',{...session,origin:'https://foreign.example'},'POST')).status).toBe(403);const logout=await call('/logout',{...session,origin:form.origin},'POST');expect(logout.status).toBe(303);expect(logout.headers['set-cookie']![0]).toContain('Max-Age=0');expect((await call('/',session)).body).toContain('Welcome back');
   }finally{handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses});}
  });;
+
+ it('reviews only authorized unsigned receipts and preserves their original content',async()=>{
+  const path='/customer/pilot/license-draft',headers={authorization:auth,origin:'http://'+host,'content-type':'application/x-www-form-urlencoded'};
+  const saved=await call(path,headers,'POST','module=repairs&action=revoke&reference=review-fixture');
+  expect(saved.status).toBe(200);const receipt=JSON.parse(saved.body),url='/customer/pilot/requests/'+receipt.id+'/review';
+  statuses.mockResolvedValueOnce(new Map([[receipt.id,'completed']]));
+  const review=await call(url,{authorization:auth});expect(review.status).toBe(200);expect(review.body).toContain('Execution recorded');expect(review.body).toContain('review-fixture');expect(review.body).toContain('not the privileged transactional preview');expect(review.body).not.toContain('pilot_db');
+  expect((await call(url,{authorization:secondAuth})).status).toBe(404);
+  expect((await call(url.replace('/pilot/','/other/'),{authorization:auth})).status).toBe(404);
+  operators.mockReturnValueOnce([records[0],{...records[1],reviewCustomers:['pilot']}]);
+  expect((await call(url,{authorization:secondAuth})).status).toBe(200);
+  expect(JSON.parse((await call(url.replace('/review',''),{authorization:auth})).body)).toEqual(receipt);
+  expect((await call(url,{authorization:auth},'POST')).status).toBe(405);
+ });
+ it('requires exact origin to revoke all owner sessions and preserves another operator session',async()=>{
+  const proxy={host:'iassetsproadmin.lightworldtech.com',token:'c'.repeat(64)};
+  handler=createVendorConsoleHandler({host,httpsProxy:proxy,operators,audit,list,inspect,ledger,statuses});
+  try{
+   const headers={host:proxy.host,'x-iassetspro-console-proxy':proxy.token};
+   const form={...headers,'content-type':'application/x-www-form-urlencoded',origin:'https://'+proxy.host};
+   const sign=async(username:string,password:string)=>{const r=await call('/login',form,'POST','username='+username+'&password='+password);expect(r.status).toBe(303);return {...headers,cookie:r.headers['set-cookie']![0].split(';')[0]};};
+   const a=await sign('vendor',token),b=await sign('vendor',token),otherSession=await sign('reviewer',secondToken);
+   expect((await call('/security',a)).body).toContain('Sign out all sessions');
+   expect((await call('/security/revoke-sessions',{...a,origin:'https://foreign.example'},'POST')).status).toBe(403);
+   expect((await call('/security',b)).body).toContain('Account security');
+   const revoked=await call('/security/revoke-sessions',{...a,origin:form.origin},'POST');expect(revoked.status).toBe(303);expect(revoked.headers['set-cookie']![0]).toContain('Max-Age=0');
+   for(const session of [a,b])expect((await call('/security',session)).body).toContain('Welcome back');
+   expect((await call('/security',otherSession)).body).toContain('Account security');
+   expect(audit).toHaveBeenCalledWith({operatorId:'vendor',action:'sessions-revoked',outcome:'allowed'});
+  }finally{handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses});}
+ });
+ it('shows a scoped measured portfolio with unavailable inspection evidence, not fake zeros',async()=>{const result=await call('/overview',{authorization:auth});expect(result.status).toBe(200);expect(result.body).toContain('License expiry watchlist');expect(result.body).toContain('pilot.example.test');expect(result.body).not.toContain('other.example.test');expect(result.body).not.toContain('pilot_db');expect(inspect).toHaveBeenCalledExactlyOnceWith(customer);inspect.mockRejectedValueOnce(new Error('private failure'));const unavailable=await call('/licensing',{authorization:auth});expect(unavailable.status).toBe(200);expect(unavailable.body).toContain('Unavailable');expect(unavailable.body).not.toContain('private failure');expect((await call('/overview?offset=5',{authorization:auth})).status).toBe(404);expect((await call('/security/revoke-sessions',{authorization:auth},'POST')).status).toBe(405);});
 
 });

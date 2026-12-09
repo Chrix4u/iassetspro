@@ -1,7 +1,7 @@
 import {createOwnerSessions} from './vendor-console-session';
 import {ownerLogin} from './vendor-console-login';
 import {timingSafeEqual,randomBytes} from 'node:crypto';
-import {page,listPage,detailPage,draftPage,requestsPage,mayReadRequests,ownerMenu,draftEnhancement} from './vendor-console-views';
+import {page,listPage,detailPage,draftPage,requestsPage,mayReadRequests,ownerMenu,draftEnhancement,portfolioPage,securityPage,receiptReviewPage,type PortfolioEntry} from './vendor-console-views';
 import { authenticateConsoleOperator, canInspectCustomer, type VendorConsoleOperator } from './vendor-console-operators';
 import { createLicenseDraft } from './vendor-license-draft';
 import type { RequestStatus } from './vendor-request-status';
@@ -11,7 +11,7 @@ import type { VendorCustomer } from './vendor-customer-registry';
 import type { inspectVendorCustomer } from './vendor-customer-inspection';
 
 type Snapshot = Awaited<ReturnType<typeof inspectVendorCustomer>>;
-export type ConsoleDependencies = { host: string; httpsProxy?: {host:string; token:string}; operators: () => VendorConsoleOperator[]; audit: (event: {operatorId:string;action:'list'|'inspect'|'draft'|'requests';customerId?:string;outcome:'allowed'|'denied'|'failed'}) => void; ledger: RequestLedger; statuses: (customer:VendorCustomer,receipts:RequestReceipt[])=>Promise<Map<string,RequestStatus>>; list: () => VendorCustomer[]; inspect: (customer: VendorCustomer) => Promise<Snapshot> };
+export type ConsoleDependencies = { host: string; httpsProxy?: {host:string; token:string}; operators: () => VendorConsoleOperator[]; audit: (event: {operatorId:string;action:'list'|'inspect'|'draft'|'requests'|'overview'|'sessions-revoked'|'login'|'logout'|'review';customerId?:string;outcome:'allowed'|'denied'|'failed'}) => void; ledger: RequestLedger; statuses: (customer:VendorCustomer,receipts:RequestReceipt[])=>Promise<Map<string,RequestStatus>>; list: () => VendorCustomer[]; inspect: (customer: VendorCustomer) => Promise<Snapshot> };
 function sendReceipt(res:ServerResponse,receipt:RequestReceipt){res.setHeader('Content-Type','application/json; charset=utf-8');res.setHeader('Content-Disposition','attachment; filename=license-request-'+receipt.id+'.json');res.statusCode=200;res.end(JSON.stringify(receipt,null,2));}
 async function readDraftForm(req:IncomingMessage){let size=0;const parts:Buffer[]=[];for await(const chunk of req){const b=Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk);size+=b.length;if(size>16384)throw new Error('Request too large');parts.push(b);}return new URLSearchParams(Buffer.concat(parts).toString('utf8'));}
 export function createVendorConsoleHandler(deps:ConsoleDependencies){
@@ -46,23 +46,34 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
      const username=form.get('username'),password=form.get('password');
      const valid=[...form.keys()].length===2&&form.getAll('username').length===1&&form.getAll('password').length===1&&username&&password&&/^[A-Za-z0-9_-]{1,63}$/.test(username)&&/^[a-f0-9]{64}$/.test(password);
      const authenticated=valid?authenticateConsoleOperator('Basic '+Buffer.from(username+':'+password).toString('base64'),operators):null;
-     if(!authenticated){failedLogins++;return login(401,'Username or password is incorrect.');}
-     res.setHeader('Set-Cookie',sessions.issue(authenticated,req.headers.cookie));return redirect('/');
+     if(!authenticated){failedLogins++;deps.audit({operatorId:'unauthenticated',action:'login',outcome:'denied'});return login(401,'Username or password is incorrect.');}
+     res.setHeader('Set-Cookie',sessions.issue(authenticated,req.headers.cookie));deps.audit({operatorId:authenticated.id,action:'login',outcome:'allowed'});return redirect('/overview');
     }
     if(req.url==='/logout'&&req.method==='POST'){
      if(req.headers.origin!==expectedOrigin)return send(403,page('Forbidden','<h1>Same-origin form required</h1>'));
-     res.setHeader('Set-Cookie',sessions.revoke(req.headers.cookie));return redirect('/login');
+     const current=sessions.get(req.headers.cookie,operators);res.setHeader('Set-Cookie',sessions.revoke(req.headers.cookie));if(current)deps.audit({operatorId:current.id,action:'logout',outcome:'allowed'});return redirect('/login');
     }
     operator=sessions.get(req.headers.cookie,operators);
     if(!operator){if(req.method==='GET')return login();return login(401,'Your session has ended. Please sign in again.');}
-    if(req.url==='/login'&&req.method==='GET')return redirect('/');
+    if(req.url==='/login'&&req.method==='GET')return redirect('/overview');
     webOperator=operator;
+    if(req.url==='/security/revoke-sessions'&&req.method==='POST'){if(req.headers.origin!==expectedOrigin)return send(403,page('Forbidden','<h1>Same-origin form required</h1>'));res.setHeader('Set-Cookie',sessions.revokeAll(operator));deps.audit({operatorId:operator.id,action:'sessions-revoked',outcome:'allowed'});return redirect('/login');}
    }else{operator=authenticateConsoleOperator(req.headers.authorization,operators);if(!operator){res.setHeader('WWW-Authenticate','Basic realm="iAssetsPro private vendor console", charset="UTF-8"');return send(401,page('Authentication required','<h1>Operator authentication required</h1>'));}}
   }catch{return send(503,page('Unavailable','<h1>Operator registry unavailable</h1>'));}
   const draftPath=/^\/customer\/([a-zA-Z0-9_-]{1,63})\/license-draft$/.exec(req.url??'');
   if(req.method!=='GET'&&!(req.method==='POST'&&draftPath)){res.setHeader('Allow','GET');return send(405,page('Read only','<h1>Read-only console</h1>'));}
   if(draftPath&&req.method==='POST'&&(req.headers.origin!==expectedOrigin||req.headers['content-type']!=='application/x-www-form-urlencoded'))return send(403,page('Forbidden','<h1>Same-origin form required</h1>'));
   try{
+   if(req.url==='/security')return send(200,securityPage(operator,proxy?sessions.count(operator):null));
+   const portfolio=/^\/(overview|licensing)(?:\?offset=(0|[1-9][0-9]{0,3}))?$/.exec(req.url??'');
+   if(portfolio){
+    const scoped=deps.list().filter(c=>canInspectCustomer(operator,c.id)),offset=Number(portfolio[2]??0);
+    if(offset%5!==0||(offset>0&&offset>=scoped.length))return send(404,page('Not found','<h1>Portfolio page unavailable</h1>'));
+    if(busy)return send(503,page('Busy','<h1>Another inspection is in progress</h1>'));busy=true;
+    try{const entries:PortfolioEntry[]=[],started=Date.now();for(const c of scoped.slice(offset,offset+5)){const entry:PortfolioEntry={customer:c};try{if(Date.now()-started<2000)entry.snapshot=await deps.inspect(c);}catch{deps.audit({operatorId:operator.id,action:'inspect',customerId:c.id,outcome:'failed'});}try{if(mayReadRequests(operator,c.id))entry.receipts=deps.ledger.list(c,operator).length;}catch{deps.audit({operatorId:operator.id,action:'requests',customerId:c.id,outcome:'failed'});}entries.push(entry);}
+     deps.audit({operatorId:operator.id,action:'overview',outcome:'allowed'});return send(200,portfolioPage(operator,entries,scoped.length,offset,portfolio[1]==='licensing'));
+    }finally{busy=false;}
+   }
    if(req.url==='/'){const customers=deps.list().filter(c=>canInspectCustomer(operator,c.id));deps.audit({operatorId:operator.id,action:'list',outcome:'allowed'});return send(200,listPage(customers));}
    if(draftPath){const customer=canInspectCustomer(operator,draftPath[1])&&Object.hasOwn(operator.requesterActors??{},draftPath[1])?deps.list().find(c=>c.id===draftPath[1]):undefined;
     if(!customer||customer.profile!=='full'){deps.audit({operatorId:operator.id,action:'draft',customerId:draftPath[1],outcome:'denied'});return send(404,page('Not found','<h1>License request unavailable</h1>'));}
@@ -71,6 +82,14 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
       let draft,form:URLSearchParams|undefined;try{form=await readDraftForm(req);draft=createLicenseDraft(customer,operator,snapshot,form);}catch{deps.audit({operatorId:operator.id,action:'draft',customerId:customer.id,outcome:'denied'});return send(400,draftPage(snapshot,operator,form,true));}
       const receipt=deps.ledger.submit(draft);deps.audit({operatorId:operator.id,action:'draft',customerId:customer.id,outcome:'allowed'});return sendReceipt(res,receipt);
     }finally{busy=false;}}
+   const review=/^\/customer\/([a-zA-Z0-9_-]{1,63})\/requests\/([a-f0-9]{64})\/review$/.exec(req.url??'');
+   if(review){
+    const c=canInspectCustomer(operator,review[1])&&mayReadRequests(operator,review[1])?deps.list().find(c=>c.id===review[1]):undefined;
+    const receipt=c?deps.ledger.get(review[2],c,operator):null;
+    if(!c||!receipt){deps.audit({operatorId:operator.id,action:'review',customerId:review[1],outcome:'denied'});return send(404,page('Not found','<h1>Request unavailable</h1>'));}
+    if(busy)return send(503,page('Busy','<h1>Another inspection is in progress</h1>'));busy=true;
+    try{const started=Date.now(),snapshot=await deps.inspect(c);let status:RequestStatus='unavailable';try{if(Date.now()-started<2000)status=(await deps.statuses(c,[receipt])).get(receipt.id)??'unavailable';}catch{deps.audit({operatorId:operator.id,action:'review',customerId:c.id,outcome:'failed'});}deps.audit({operatorId:operator.id,action:'review',customerId:c.id,outcome:'allowed'});return send(200,receiptReviewPage(snapshot,operator,receipt,status));}finally{busy=false;}
+   }
    const requests=/^\/customer\/([a-zA-Z0-9_-]{1,63})\/requests(?:\/([a-f0-9]{64}))?$/.exec(req.url??'');
    if(requests){const customer=canInspectCustomer(operator,requests[1])&&mayReadRequests(operator,requests[1])?deps.list().find(c=>c.id===requests[1]):undefined;
     if(!customer){deps.audit({operatorId:operator.id,action:'requests',customerId:requests[1],outcome:'denied'});return send(404,page('Not found','<h1>Request register unavailable</h1>'));}

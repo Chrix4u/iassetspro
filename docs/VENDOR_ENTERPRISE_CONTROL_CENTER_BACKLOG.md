@@ -35,3 +35,8 @@ No customer license or commercial changes during feature acceptance. Unknown pro
 - No overwrites, credential logging, live service installs or allocations. Staging is not deployment or credential rotation.
 - Local focused config/planning/allocation suite: 18 passed; real socket-only disposable Redis 6.2 ACL and BullMQ round trip passed. Hosted isolated Redis 7 rehearsal added to required CI.
 - Host account and directory allocation, artifact installation, TLS/DNS, recovery and actual customer acceptance remain open.
+
+## Reviewed host account and directory allocation candidate
+- Root-only preview/apply path bound to reviewed plan, capacity policy and exact resource digest; rechecks live collisions under the shared deployment lock.
+- Dedicated locked non-login app/cache accounts and groups, ordered exclusive directories, owner/mode verification and fail-closed partial allocation handling.
+- 15 focused tests passed and Linux inherited descriptor lock verified in a disposable file. No live accounts, storage paths or customer resources created. Real isolated OS provisioning and end-to-end commissioning remain required.

@@ -1,0 +1,18 @@
+import {describe,it,expect,vi} from 'vitest';
+import {prepareCustomerInstallation} from '../customer-installation-plan';
+import {executeHostAllocation,reviewHostAllocation,type HostAllocationOperations} from '../customer-host-allocation';
+const plan=prepareCustomerInstallation({version:1,customerId:'fixture',hostname:'fixture.example.test',environment:'staging',release:'a'.repeat(40),databasePort:5432,appPort:3101,redisPort:6401,contractReference:'fixture'},{version:1,approvedZone:'example.test',hostnames:[],databaseNames:[],roleNames:[],listenPorts:[5432],reservedPaths:[],serviceNames:[],osAccounts:[]});
+const minimum=1000;
+const review=reviewHostAllocation(plan,minimum);
+function fixture(){
+ const created:string[]=[];
+ const ops:HostAllocationOperations={probe:{run(command){if(command.endsWith('/ss'))return {status:0,stdout:'LISTEN 0 128 127.0.0.1:5432 0.0.0.0:*'};if(command.endsWith('/getent'))return {status:2,stdout:''};return {status:0,stdout:'not-found'};},path:p=>review.parents.includes(p)?'present':'absent',freeBytes:()=>2000},createAccount:vi.fn(a=>{created.push(a.name);}),createDirectory:vi.fn(d=>{created.push(d.path);}),verifyAccount:vi.fn(()=>true),verifyDirectory:vi.fn(()=>true)};
+ return {ops,created};
+}
+describe('reviewed host accounts and directories',()=>{
+ it('binds deterministic resource names and capacity policy to a digest; preview never writes',()=>{const {ops,created}=fixture();expect(executeHostAllocation(plan,minimum,'--preview',ops)).toMatchObject({status:'host_allocation_review',allocationDigest:review.allocationDigest});expect(created).toEqual([]);expect(reviewHostAllocation(plan,minimum+1).allocationDigest).not.toBe(review.allocationDigest);});
+ it('refuses stale digest and any occupied or unknown resources before writing',()=>{const {ops,created}=fixture();expect(()=>executeHostAllocation(plan,minimum,'--apply',ops,'b'.repeat(64))).toThrow(/digest/);ops.probe.path=()=> 'present';expect(()=>executeHostAllocation(plan,minimum,'--apply',ops,review.allocationDigest)).toThrow(/blocked/);expect(created).toEqual([]);});
+ it('refuses missing or unsafe common parents',()=>{const {ops,created}=fixture();ops.probe.path=()=> 'unsafe';expect(()=>executeHostAllocation(plan,minimum,'--apply',ops,review.allocationDigest)).toThrow(/parents/);expect(created).toEqual([]);});
+ it('creates only two dedicated locked-account intents and ordered private leaves',()=>{const {ops,created}=fixture();expect(executeHostAllocation(plan,minimum,'--apply',ops,review.allocationDigest)).toMatchObject({status:'host_accounts_and_directories_allocated'});expect(created).toEqual([...review.accounts.map(a=>a.name),...review.directories.map(d=>d.path)]);expect(review.accounts.every(a=>a.home==='/nonexistent'&&a.shell==='/usr/sbin/nologin')).toBe(true);expect(review.directories.find(d=>d.path===plan.allocation.storage.redis)).toMatchObject({owner:plan.allocation.redis.user,mode:0o700});expect(review.directories.find(d=>d.path===plan.allocation.storage.configRoot+'/ai-master')).toMatchObject({owner:plan.allocation.app.user,mode:0o700});expect(review.directories.find(d=>d.path===plan.allocation.storage.dataRoot)).toMatchObject({owner:'root',mode:0o711});});
+ it('stops on first failed account or directory verification without retrying',()=>{for(const phase of ['account','directory']){const {ops}=fixture();if(phase==='account')ops.verifyAccount=()=>false;else ops.verifyDirectory=()=>false;expect(()=>executeHostAllocation(plan,minimum,'--apply',ops,review.allocationDigest)).toThrow(/never retry/);expect(ops.createAccount).toHaveBeenCalledTimes(phase==='account'?1:2);expect(ops.createDirectory).toHaveBeenCalledTimes(phase==='account'?0:1);}});
+});

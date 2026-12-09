@@ -538,6 +538,15 @@ jobs:
           IASSETSPRO_DEPLOYMENT_PROFILE: full
         run: bunx tsx scripts/verify-vendor-entitlement-fixture.ts
 
+      - name: Verify reviewed customer database allocation in isolated PostgreSQL
+        shell: bash
+        run: |
+          # Join only the disposable PostgreSQL service network namespace to prove
+          # the allocator's loopback target without weakening its production guard.
+          pid="$(docker inspect --format '{{.State.Pid}}' "${{ job.services.postgres.id }}")"
+          test "$pid" -gt 1
+          sudo nsenter --target "$pid" --net -- env CI=true GITHUB_ACTIONS=true GITHUB_SHA="$GITHUB_SHA" IASSETSPRO_ALLOCATION_FIXTURE=1 "$(command -v bun)" --no-env-file scripts/verify-customer-database-allocation-fixture.ts
+
       - name: Provision separate fresh installation acceptance database
         run: |
           docker exec "${{ job.services.postgres.id }}" psql -U repairs_uat -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE repairs_fresh_owner LOGIN PASSWORD 'repairs_uat_pass' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"

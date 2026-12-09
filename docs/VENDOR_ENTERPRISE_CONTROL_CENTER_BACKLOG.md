@@ -40,3 +40,8 @@ No customer license or commercial changes during feature acceptance. Unknown pro
 - Root-only preview/apply path bound to reviewed plan, capacity policy and exact resource digest; rechecks live collisions under the shared deployment lock.
 - Dedicated locked non-login app/cache accounts and groups, ordered exclusive directories, owner/mode verification and fail-closed partial allocation handling.
 - 15 focused tests passed and Linux inherited descriptor lock verified in a disposable file. No live accounts, storage paths or customer resources created. Real isolated OS provisioning and end-to-end commissioning remain required.
+
+## Reviewed customer runtime and service installation candidate
+- Validates exact existing staged configuration bytes, previously allocated host identities/paths, unused ports, empty destinations and reviewed certified archive under deployment lock.
+- Exclusive new runtime extraction, private configuration and service unit installation with verified file modes, initial release link last; no service startup or automatic destructive rollback.
+- Local focused TypeScript suite: 22 passed; three disposable Python extraction tests passed. Full hosted CI, disposable OS/service installation and private commissioning acceptance remain required.

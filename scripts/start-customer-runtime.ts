@@ -86,7 +86,7 @@ async function main(){
     listener(a.app.port,a.app.service);
     const fetchJson=async(path:string)=>{const r=await fetch('http://127.0.0.1:'+a.app.port+path,{redirect:'error',signal:AbortSignal.timeout(5000)});if(!r.ok)throw new Error('Application readiness unavailable');return await r.json();};
     const health=await fetchJson('/api/health'),setup=await fetchJson('/api/setup/first-admin');
-    if(health.status!=='healthy'||health.buildVersion!==a.release||health.checks?.database?.status!=='healthy'||health.checks?.cache?.status!=='healthy'||setup.success!==true||setup.data?.setupRequired!==false||setup.data?.constantsReady!==true)throw new Error('Exact release health or closed first-run setup not verified');
+    if(health.status!=='healthy'||health.buildVersion!==a.release||health.installationId!==a.customerId||health.checks?.database?.status!=='healthy'||health.checks?.cache?.status!=='healthy'||setup.success!==true||setup.data?.setupRequired!==false||setup.data?.constantsReady!==true)throw new Error('Exact release health or closed first-run setup not verified');
    });},
    async stop(unit){if(![a.app.service,a.redis.service].includes(unit))throw new Error('Unexpected service');ctl(['stop',unit],60000);if(props(unit).ActiveState!=='inactive')throw new Error('Stop not verified');},
   };

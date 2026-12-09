@@ -55,6 +55,7 @@ export async function GET() {
       responseTimeMs: Date.now() - startTime,
       version: process.env.npm_package_version || '1.0.0',
       buildVersion: process.env.NEXT_PUBLIC_BUILD_VERSION || 'unknown',
+      installationId: /^[a-z][a-z0-9-]{0,29}$/.test(process.env.IASSETSPRO_INSTALLATION_ID || '') ? process.env.IASSETSPRO_INSTALLATION_ID : null,
       checks,
       system: {
         memory: memoryMB,

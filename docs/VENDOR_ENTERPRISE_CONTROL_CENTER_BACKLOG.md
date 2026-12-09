@@ -50,3 +50,9 @@ No customer license or commercial changes during feature acceptance. Unknown pro
 - Offline new-customer administrator creation guarded by exact database owner, private ACL, migration history, empty operational data and core-only catalog; shared advisory lock with existing first-run endpoint.
 - Rechecks installed archive tree and staged service bytes, inactive service identities, exact first-admin evidence, starts dedicated Redis then app, verifies loopback listeners and health; attempts to stop only attempted customer services on failure.
 - 19 focused TypeScript and four temporary Python archive tests passed. Actual isolated database first-admin rehearsal and systemd startup acceptance remain open. No real customer account, database or service was changed.
+
+## Reviewed Cloudflare DNS publication candidate
+- Create-only proxied A record, exact approved zone and existing Full (strict) setting, direct trusted origin TLS, same-customer and exact-release health binding, closed first-admin gate and independent recovery evidence digest.
+- Provider record readback and separate read-only public HTTPS acceptance; no overwrite, deletion, automatic retry, zone-wide TLS change or proxy/certificate installation.
+- New generated installations have a non-secret installation ID; older staged packages need separately reviewed migration, not credential regeneration.
+- 35 focused tests passed (including mocked provider transport). Hosted CI, real test-zone acceptance, proxy/certificate provisioning, independently verified recovery and full customer acceptance remain required.

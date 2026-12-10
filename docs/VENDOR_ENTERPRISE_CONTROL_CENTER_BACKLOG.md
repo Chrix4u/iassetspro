@@ -64,3 +64,10 @@ No customer license or commercial changes during feature acceptance. Unknown pro
 ## Initial Webuzo origin activation candidate
 - Baseline-bound exclusive virtual-host addition, reviewed certificate/startup/recovery evidence, conservative hostname collision rejection, combined config comparison, target master identity check, HTTPS verification and candidate quarantine on failure.
 - 23 focused tests including isolated real Nginx syntax passed. No live reload or certificate installation. Shared proxy maintenance coordination, disposable activation/rollback rehearsal, ACME issuance/renewal and actual customer acceptance remain outstanding.
+
+## Recovery, certificate and commercial administration batch
+- Cold new-installation backup capture, streamed integrity verification and typed fresh isolated recovery attestation required by origin/DNS gates. Actual isolated restore and recurring backup schedule remain unverified.
+- Exact DNS-01 Certbot issuance/renewal candidate, private lineage and trusted certificate staging. Missing Cloudflare DNS authenticator on current host; live certificate replacement and scheduled renewal remain open.
+- Independent commercial journal validates immutable package price versions, subscriptions, invoices, payment references, linked refunds and currency amounts in integer minor units; scoped read-only Super Admin commercial workspace with unavailable evidence state. No inference from licensing, no provider settlement, no new commercial records. Owner journal mutation controls, provider reconciliation, tax/credit notes, notices and complete commercial acceptance remain open.
+- Explicit commercial scope; existing sessions are invalidated on authorization changes and each operator is capped at eight active sessions. MFA enrollment/recovery and independent durable audit retention remain open.
+- No real customer, shared proxy, certificate, licensing or payment modifications performed.

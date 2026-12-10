@@ -1,0 +1,20 @@
+import {describe,it,expect} from 'vitest';
+import {reconcileCommercialSettlements} from '../vendor-settlement-reconciliation';
+const now=new Date('2026-12-10T12:00:00.000Z'),at='2026-12-10T00:00:00.000Z',end='2027-01-01T00:00:00.000Z',customers=new Set(['pilot','other']);
+const b={at,actor:'fixture-owner'};
+const journal=[{...b,id:'p',kind:'price',packageId:'repairs',priceId:'p1',currency:'GHS',amount:10000,modules:['repairs']},{...b,id:'s',kind:'subscription',customerId:'pilot',subscriptionId:'s1',priceId:'p1',startsAt:at,endsAt:end},{...b,id:'i',kind:'invoice',customerId:'pilot',subscriptionId:'s1',invoiceId:'i1',dueAt:end},{...b,id:'pay',kind:'payment',customerId:'pilot',invoiceId:'i1',reference:'ref1',currency:'GHS',amount:9000},{...b,id:'r',kind:'refund',customerId:'pilot',invoiceId:'i1',reference:'ref2',paymentReference:'ref1',currency:'GHS',amount:1000}];
+const p={kind:'payment',customerId:'pilot',invoiceId:'i1',reference:'ref1',currency:'GHS',amount:9000,settledAt:at};
+const refund={...p,kind:'refund',reference:'ref2',paymentReference:'ref1',amount:1000};
+const statement={version:1,provider:'fixture-provider',accountReference:'fixture-account',statementReference:'fixture-statement',exportedAt:now.toISOString(),entries:[p,refund]};
+const policy={version:1,provider:statement.provider,accountReference:statement.accountReference,statementReference:statement.statementReference,journalReferences:['ref1','ref2']};
+const bytes=(v:unknown)=>Buffer.from(JSON.stringify(v));
+const run=(s:unknown=statement,q:unknown=policy,j:unknown=journal)=>reconcileCommercialSettlements(bytes(j),bytes(s),q,customers,now);
+describe('read-only settlement statement reconciliation',()=>{
+ it('matches payment and linked refund exactly without claiming provider authenticity',()=>{const r=run();expect(r.status).toBe('consistent_with_supplied_statement');expect(r.counts).toEqual({consistent:2,notInStatement:0,notRecorded:0,conflicts:0});expect(r.providerAuthenticated).toBe(false);expect(r.changesApplied).toBe(false);expect(r.statementSha256).toMatch(/^[a-f0-9]{64}$/);});
+ it('reports omissions, external records and exact conflicts separately',()=>{const r=run({...statement,entries:[{...p,amount:8000,customerId:'other'},{...p,reference:'external'}]});expect(r.status).toBe('attention_required');expect(r.counts).toEqual({consistent:0,notInStatement:1,notRecorded:1,conflicts:1});expect(r.rows).toContainEqual({reference:'ref1',state:'conflict',differences:['customerId','amount']});});
+ it('does not implicitly match a journal entry excluded from the reviewed selection',()=>{const r=run(statement,{...policy,journalReferences:['ref1']});expect(r.rows).toContainEqual({reference:'ref2',state:'conflict',differences:['journal_reference_not_selected']});});
+ it('rejects mismatched refund links',()=>{const r=run({...statement,entries:[p,{...refund,paymentReference:'foreign'}]});expect(r.rows).toContainEqual({reference:'ref2',state:'conflict',differences:['paymentReference']});});
+ it('refuses duplicate, unknown customer, fractional, future and extraneous statement data',()=>{for(const entries of [[p,p],[{...p,customerId:'foreign'}],[{...p,amount:1.5}],[{...p,settledAt:end}],[{...p,secret:'x'}]])expect(()=>run({...statement,entries})).toThrow();});
+ it('refuses wrong account, statement, unknown or duplicate selected references and invalid journals',()=>{for(const q of [{...policy,accountReference:'other'},{...policy,statementReference:'other'},{...policy,journalReferences:['foreign']},{...policy,journalReferences:['ref1','ref1']}])expect(()=>run(statement,q)).toThrow();expect(()=>run(statement,policy,[...journal,journal[3]])).toThrow();});
+ it('never describes zero records as verified settlement',()=>{const r=run({...statement,entries:[]},{...policy,journalReferences:[]});expect(r.status).toBe('no_evidence');expect(r.rows).toEqual([]);});
+});

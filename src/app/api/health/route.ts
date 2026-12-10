@@ -1,26 +1,27 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { cache } from '@/lib/cache';
+import { readRedisHealth } from '@/lib/redis-health';
 
 // GET /api/health — system health check
 export async function GET() {
   const startTime = Date.now();
-  const checks: Record<string, { status: 'healthy' | 'degraded' | 'unhealthy'; latencyMs: number; details?: string }> = {};
+  const checks: Record<string, { status: 'healthy' | 'degraded' | 'unhealthy' | 'not_configured'; latencyMs: number; details?: string }> = {};
 
   // Database check
   try {
     const dbStart = Date.now();
     await db.$queryRaw`SELECT 1`;
     checks.database = { status: 'healthy', latencyMs: Date.now() - dbStart };
-  } catch (error) {
+  } catch {
     checks.database = {
       status: 'unhealthy',
       latencyMs: 0,
-      details: error instanceof Error ? error.message : 'Unknown error',
+      details: 'Database check failed',
     };
   }
 
-  // Cache check
+  // In-process memory cache check (not evidence of Redis connectivity)
   try {
     const cacheStart = Date.now();
     cache.set('health-check', 'ok', 5000);
@@ -34,6 +35,9 @@ export async function GET() {
     checks.cache = { status: 'degraded', latencyMs: 0, details: 'Cache check failed' };
   }
 
+  // Dedicated installations must have Redis; configured legacy instances must also pass.
+  checks.redis = await readRedisHealth(process.env.REDIS_URL, Boolean(process.env.IASSETSPRO_INSTALLATION_ID));
+
   // Memory usage
   const memUsage = process.memoryUsage();
   const memoryMB = {
@@ -45,7 +49,7 @@ export async function GET() {
 
   const cacheStats = cache.getStats();
 
-  const allHealthy = Object.values(checks).every(c => c.status === 'healthy');
+  const allHealthy = Object.entries(checks).every(([name,c]) => c.status === 'healthy' || (name === 'redis' && c.status === 'not_configured'));
 
   return NextResponse.json(
     {

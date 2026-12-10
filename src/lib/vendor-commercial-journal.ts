@@ -72,3 +72,23 @@ export function commercialCustomerView(journal:unknown,customerIds:ReadonlySet<s
  const p=projectCommercialJournal(journal,customerIds,now),visible=(id:string)=>allowed==='all'||allowed.includes(id);
  return {subscriptions:p.subscriptions.filter(s=>visible(s.customerId)),invoices:p.invoices.filter(i=>visible(i.customerId)),prices:p.prices.filter(pv=>allowed==='all'||p.subscriptions.some(s=>visible(s.customerId)&&s.priceId===pv.priceId)).map(({priceId,packageId,amount,currency,modules})=>({priceId,packageId,amount,currency,modules}))};
 }
+
+
+/** Totals cover only recorded settlements in the scoped projection; never mix currencies. */
+export function commercialPortfolio(view:ReturnType<typeof commercialCustomerView>,now=new Date()){
+ if(!Number.isFinite(now.getTime()))throw new Error('Valid observation time required');
+ const totals=new Map<Currency,{currency:Currency;invoiced:bigint;paid:bigint;refunded:bigint;outstanding:bigint}>();
+ for(const i of view.invoices){
+  const t=totals.get(i.currency)??{currency:i.currency,invoiced:BigInt(0),paid:BigInt(0),refunded:BigInt(0),outstanding:BigInt(0)};
+  t.invoiced+=BigInt(i.amount);t.paid+=BigInt(i.paid);t.refunded+=BigInt(i.refunded);t.outstanding+=BigInt(i.outstanding);totals.set(i.currency,t);
+ }
+ // A later term of the same package is the evidence of renewal. A different package is not.
+ const packages=new Map(view.prices.map(p=>[p.priceId,p.packageId]));
+ const limit=now.getTime()+30*86400000;
+ const renewals=view.subscriptions.filter(s=>s.status==='active'&&Date.parse(s.endsAt)<=limit&&!view.subscriptions.some(t=>t.subscriptionId!==s.subscriptionId&&t.customerId===s.customerId&&packages.get(t.priceId)===packages.get(s.priceId)&&Date.parse(t.startsAt)===Date.parse(s.endsAt)&&t.status==='scheduled')).sort((a,b)=>a.endsAt.localeCompare(b.endsAt));
+ return {totals:[...totals.values()].sort((a,b)=>a.currency.localeCompare(b.currency)).map(t=>({currency:t.currency,invoiced:t.invoiced.toString(),paid:t.paid.toString(),refunded:t.refunded.toString(),netReceived:(t.paid-t.refunded).toString(),outstanding:t.outstanding.toString()})),renewals};
+}
+export function formatMinorUnits(value:string){
+ if(!/^\d+$/.test(value))throw new Error('Nonnegative minor units required');
+ const v=value.padStart(3,'0');return v.slice(0,-2)+'.'+v.slice(-2);
+}

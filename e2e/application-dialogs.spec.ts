@@ -1,20 +1,28 @@
 import {test,expect} from '@playwright/test';
 import {signIn,openPage} from './helpers/strict-platform';
 
+// These tests deliberately intercept synthetic API fixtures. A claimed service
+// worker can bypass Playwright route interception; leave real offline coverage
+// to the separate service-worker and offline workflow tests.
+test.use({serviceWorkers:'block'});
+
 test('production rejection prompt validates input and preserves cancellation before sending a review',async({page,request})=>{
  await signIn(page,request);
  // Synthetic browser-only record: never write a real production entry.
  const fixture={id:'dialog-fixture',assetId:'fixture-machine',shiftTemplateId:'fixture-shift',productionDate:new Date().toISOString(),outputQuantity:100,defectiveQuantity:2,startDelayMinutes:0,productCode:'TEST',unit:'yards',targetQuantity:100,notes:null,availableMinutes:480,breakMinutes:0,repairMinutes:0,inputDeliveryMinutes:0,changeoverMinutes:0,startupCleaningMinutes:0,otherMinutes:0,preventiveMinutes:0,status:'submitted',reviewNote:null,meterReadingId:null,assetMeterId:null,runtimeMeterId:null,runtimeCounterHours:null,runtimeEvidence:null,runtimeMeterReadingId:null,recordedById:'fixture-operator',asset:{name:'Dialog fixture machine',assetTag:'DIALOG-FIXTURE'},shift:{name:'Day'},recordedBy:{fullName:'Fixture operator'},reviewedBy:null};
  const reviews:unknown[]=[];
- let native=0;
+ let native=0,recordLoads=0,reportLoads=0;
  page.on('dialog',async dialog=>{native++;await dialog.dismiss();});
- await page.route('**/api/production-surveys?**',route=>route.fulfill({json:{success:true,data:[fixture]}}));
- await page.route('**/api/production-surveys/report?**',route=>route.fulfill({json:{success:true,data:[]}}));
+ await page.route(url=>url.pathname==='/api/production-surveys',route=>{recordLoads++;return route.fulfill({json:{success:true,data:[fixture]}});});
+ await page.route(url=>url.pathname==='/api/production-surveys/report',route=>{reportLoads++;return route.fulfill({json:{success:true,data:[]}});});
  await page.route('**/api/production-surveys/dialog-fixture/review',async route=>{
   reviews.push(route.request().postDataJSON());await route.fulfill({json:{success:true,data:{}}});
  });
  await openPage(page,'production-survey','Production Survey & PM Usage');
+ await expect.poll(()=>recordLoads,{message:'Synthetic production record route must be intercepted'}).toBeGreaterThan(0);
+ await expect.poll(()=>reportLoads,{message:'Synthetic production report route must be intercepted'}).toBeGreaterThan(0);
  const row=page.getByRole('row').filter({hasText:'Dialog fixture machine'});
+ await expect(row).toBeVisible();
  const reject=row.getByRole('button',{name:'Reject',exact:true});
  await reject.click();
  const dialog=page.getByRole('dialog',{name:'Reject production entry?'});

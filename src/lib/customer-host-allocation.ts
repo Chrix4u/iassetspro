@@ -20,7 +20,7 @@ export function reviewHostAllocation(plan:CustomerInstallationPlan,minimumFreeBy
  const dir=(path:string,mode:number,owner='root',group=owner):HostDirectory=>({path,owner,group,mode});
  const directories=[
   dir(a.app.runtimeRoot,0o755),dir(a.app.runtimeRoot+'/releases',0o755),
-  dir(s.dataRoot,0o711),dir(s.uploads,0o700,a.app.user),dir(s.objects,0o700,a.app.user),dir(s.cad,0o700,a.app.user),dir(s.aiVault,0o700,a.app.user),dir(s.redis,0o700,a.redis.user),
+  dir(s.dataRoot,0o711),dir(s.dataRoot+'/app',0o711),dir(s.dataRoot+'/app/data',0o700,a.app.user),dir(s.uploads,0o700,a.app.user),dir(s.objects,0o700,a.app.user),dir(s.cad,0o700,a.app.user),dir(s.aiVault,0o700,a.app.user),dir(s.redis,0o700,a.redis.user),
   dir(s.configRoot,0o711),dir(s.configRoot+'/ai-master',0o700,a.app.user),
  ];
  const parents=['/opt/iassetspro-customers','/var/lib/iassetspro-customers','/etc/iassetspro-customers'];

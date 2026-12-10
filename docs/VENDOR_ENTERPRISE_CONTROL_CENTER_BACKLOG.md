@@ -85,3 +85,8 @@ No customer license or commercial changes during feature acceptance. Unknown pro
 ## Minimal Repairs readiness comparison
 - Added a read-only customer detail comparison against the five required standalone modules. Separates owner licensing, customer activation, unavailable catalog entries and ambiguity; reports optional active modules without assuming contract violation.
 - 30 focused tests passed, including existing vendor scope and presentation regressions. Actual customer module verification and witnessed pilot acceptance remain outstanding; no customer entitlement changes.
+
+## Dedicated release retention inventory
+- Read-only root inventory for the known vendor and GTP dedicated installations; checks the exact active symlink, running main process directory, explicit retained rollback revision, canonical release metadata and runtime entrypoint under the existing deployment lock.
+- Measures allocated storage and separates retired review candidates from unrecognized holds; stable inventory digest, no deletion authorization. Five disposable Python tests passed; live read-only inventories verified seven vendor and five GTP release directories with eight older review candidates totaling approximately 2.17 GiB.
+- The designated rollback is the previously healthy deployed revision, not proof of current recoverability. Dependency checks, independent durable artifact/recovery verification, host coordination and explicit deletion authorization remain mandatory before removing any release.

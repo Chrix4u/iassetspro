@@ -95,11 +95,15 @@ describe('private vendor browser console HTTP boundary',()=>{
   const commercialJournal=vi.fn(()=>journal);
   handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses,commercialJournal});
   try{
-   expect((await call('/commercial',{authorization:auth})).status).toBe(404);expect(commercialJournal).not.toHaveBeenCalled();
+   expect((await call('/commercial',{authorization:auth})).status).toBe(404);expect((await call('/commercial/invoices.csv',{authorization:auth})).status).toBe(404);expect(commercialJournal).not.toHaveBeenCalled();
    operators.mockReturnValue([ {...records[0],commercialCustomers:['pilot']},{...records[1],commercialCustomers:['other']} ]);
    const visible=await call('/commercial',{authorization:auth});expect(visible.status).toBe(200);expect(visible.body).toContain('private-invoice');expect(visible.body).toContain('GHS 100.00');
    const other=await call('/commercial',{authorization:secondAuth});expect(other.status).toBe(200);expect(other.body).not.toContain('private-invoice');
    expect((await call('/commercial',{authorization:auth},'POST')).status).toBe(405);
+   const csv=await call('/commercial/invoices.csv',{authorization:auth});expect(csv.status).toBe(200);expect(csv.headers['content-type']).toContain('text/csv');expect(csv.headers['content-disposition']).toContain('attachment');expect(csv.headers['cache-control']).toBe('private, no-store');expect(csv.body).toContain('private-invoice');expect(csv.body).toContain('operator_recorded_not_provider_verified');expect(csv.body).not.toContain('fixture-owner');
+   const deniedScope=await call('/commercial/invoices.csv',{authorization:secondAuth});expect(deniedScope.status).toBe(200);expect(deniedScope.body).not.toContain('private-invoice');expect((await call('/commercial/invoices.csv',{authorization:auth},'POST')).status).toBe(405);
+   commercialJournal.mockImplementationOnce(()=>{throw new Error('private export failure');});const badExport=await call('/commercial/invoices.csv',{authorization:auth});expect(badExport.status).toBe(503);expect(badExport.headers['content-disposition']).toBeUndefined();expect(badExport.body).not.toContain('private export failure');
+
    commercialJournal.mockImplementationOnce(()=>{throw new Error('private journal failure');});const unavailable=await call('/commercial',{authorization:auth});expect(unavailable.status).toBe(503);expect(unavailable.body).toContain('Commercial evidence unavailable');expect(unavailable.body).not.toContain('private journal failure');
   }finally{handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses});}
  });

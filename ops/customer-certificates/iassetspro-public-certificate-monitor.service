@@ -1,0 +1,22 @@
+[Unit]
+Description=iAssetsPro public TLS certificate expiry monitor
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+WorkingDirectory=/opt/iassetspro-certificate-monitor/current
+ExecStart=/usr/local/bin/bun --no-env-file scripts/monitor-vendor-public-certificates.ts
+Environment=NODE_ENV=production
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+TimeoutStartSec=20s

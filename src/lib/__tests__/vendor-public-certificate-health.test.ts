@@ -1,0 +1,11 @@
+import {describe,it,expect,vi} from 'vitest';
+import {classifyPublicCertificate,inspectPublicCertificates,IASSETSPRO_PUBLIC_HOSTS,type probePublicCertificate} from '../vendor-public-certificate-health';
+const now=new Date('2026-12-10T12:00:00.000Z'),host=IASSETSPRO_PUBLIC_HOSTS[0],fingerprint256=Array(32).fill('AB').join(':');
+const leaf=(hostname:string,days:number)=>({hostname,validFrom:'2026-12-01T00:00:00.000Z',validUntil:new Date(now.getTime()+days*86400000).toISOString(),fingerprint256});
+describe('public certificate readiness',()=>{
+ it('classifies exact 30 and 7 day boundaries, expiry and healthy leaf',()=>{for(const [days,status] of [[31,'healthy'],[30,'renewal_due'],[8,'renewal_due'],[7,'critical'],[1,'critical'],[0,'invalid'],[-1,'invalid']] as const)expect(classifyPublicCertificate(host,leaf(host,days),now).status).toBe(status);});
+ it('rejects wrong hostname, malformed fingerprint or impossible timestamps',()=>{for(const e of [leaf('elsewhere.example.test',31),{...leaf(host,31),fingerprint256:'invalid'},{...leaf(host,31),validFrom:'invalid'},{...leaf(host,31),validFrom:'2027-03-01T00:00:00.000Z'}])expect(()=>classifyPublicCertificate(host,e,now)).toThrow();});
+ it('returns invalid for a certificate that is not yet valid',()=>{expect(classifyPublicCertificate(host,{...leaf(host,31),validFrom:'2026-12-11T00:00:00.000Z'},now).status).toBe('invalid');});
+ it('checks exactly the three known endpoints and reports independent origin limitations',async()=>{const probe=vi.fn<typeof probePublicCertificate>(async h=>leaf(h,45));const report=await inspectPublicCertificates(probe,now);expect(report.status).toBe('healthy');expect(report.originCertificateVerified).toBe(false);expect(report.renewalPerformed).toBe(false);expect(probe.mock.calls.map(([h])=>h)).toEqual([...IASSETSPRO_PUBLIC_HOSTS]);});
+ it('keeps partial failure actionable without exposing transport secrets',async()=>{const report=await inspectPublicCertificates(async h=>{if(h===host)throw new Error('private transport message');return leaf(h,20);},now);expect(report.status).toBe('attention_required');expect(report.targets[0]).toEqual({hostname:host,status:'unavailable'});expect(report.targets[1].status).toBe('renewal_due');expect(JSON.stringify(report)).not.toContain('private transport message');});
+});

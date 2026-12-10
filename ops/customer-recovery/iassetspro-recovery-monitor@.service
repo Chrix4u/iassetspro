@@ -1,0 +1,26 @@
+[Unit]
+Description=iAssetsPro read-only recovery evidence monitor (%i)
+ConditionPathIsDirectory=/var/lib/iassetspro-recovery-monitor/%i
+ConditionPathExists=/run/lock/iassetspro-deploy.lock
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+WorkingDirectory=/opt/iassetspro-recovery-monitor/current
+ExecStart=/usr/local/bin/bun --no-env-file scripts/monitor-customer-recovery.ts /var/lib/iassetspro-recovery-monitor/%i
+Environment=NODE_ENV=production
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+ReadWritePaths=/run/lock/iassetspro-deploy.lock
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=30min

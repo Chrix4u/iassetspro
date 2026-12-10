@@ -77,6 +77,11 @@ No customer license or commercial changes during feature acceptance. Unknown pro
 - Currency-separated recorded settlements and 30-day renewal watchlist, no cross-currency sums or inferred revenue.
 - 31 focused tests passed and actual disposable root-private file append/replay rehearsal passed. Browser write/request workflow, authorized projection publication, independent audit/signature custody, provider reconciliation and automatic notices remain open. No live commercial records or licenses changed.
 
+## Recurring recovery evidence monitor candidate
+- Separately evaluates latest backup freshness, four private artifact checksums and recent isolated restore attestation for the same reviewed plan; missing, stale, mismatched or tampered evidence fails closed.
+- Scheduled read-only monitor CLI and least-privilege-oriented systemd service/timer templates; no credential file or customer database access, no automatic restore or backup creation.
+- 14 focused tests including real disposable private artifact hashing and tamper detection. Live timer installation, real customer capture/restore, off-host custody and alert delivery remain open.
+
 ## Minimal Repairs readiness comparison
 - Added a read-only customer detail comparison against the five required standalone modules. Separates owner licensing, customer activation, unavailable catalog entries and ambiguity; reports optional active modules without assuming contract violation.
 - 30 focused tests passed, including existing vendor scope and presentation regressions. Actual customer module verification and witnessed pilot acceptance remain outstanding; no customer entitlement changes.

@@ -90,4 +90,18 @@ describe('private vendor browser console HTTP boundary',()=>{
  });
  it('shows a scoped measured portfolio with unavailable inspection evidence, not fake zeros',async()=>{const result=await call('/overview',{authorization:auth});expect(result.status).toBe(200);expect(result.body).toContain('License expiry watchlist');expect(result.body).toContain('pilot.example.test');expect(result.body).not.toContain('other.example.test');expect(result.body).not.toContain('pilot_db');expect(inspect).toHaveBeenCalledExactlyOnceWith(customer);inspect.mockRejectedValueOnce(new Error('private failure'));const unavailable=await call('/licensing',{authorization:auth});expect(unavailable.status).toBe(200);expect(unavailable.body).toContain('Unavailable');expect(unavailable.body).not.toContain('private failure');expect((await call('/overview?offset=5',{authorization:auth})).status).toBe(404);expect((await call('/security/revoke-sessions',{authorization:auth},'POST')).status).toBe(405);});
 
+ it('requires explicit commercial scope, shows scoped journal and distinguishes unavailable evidence',async()=>{
+  const at='2026-01-01T00:00:00.000Z',base={at,actor:'fixture-owner'},journal=[{...base,id:'p',kind:'price',packageId:'repairs',priceId:'price1',currency:'GHS',amount:10000,modules:['repairs']},{...base,id:'s',kind:'subscription',customerId:'pilot',subscriptionId:'sub1',priceId:'price1',startsAt:at,endsAt:'2027-01-01T00:00:00.000Z'},{...base,id:'i',kind:'invoice',customerId:'pilot',subscriptionId:'sub1',invoiceId:'private-invoice',dueAt:'2027-01-01T00:00:00.000Z'}];
+  const commercialJournal=vi.fn(()=>journal);
+  handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses,commercialJournal});
+  try{
+   expect((await call('/commercial',{authorization:auth})).status).toBe(404);expect(commercialJournal).not.toHaveBeenCalled();
+   operators.mockReturnValue([ {...records[0],commercialCustomers:['pilot']},{...records[1],commercialCustomers:['other']} ]);
+   const visible=await call('/commercial',{authorization:auth});expect(visible.status).toBe(200);expect(visible.body).toContain('private-invoice');expect(visible.body).toContain('GHS 100.00');
+   const other=await call('/commercial',{authorization:secondAuth});expect(other.status).toBe(200);expect(other.body).not.toContain('private-invoice');
+   expect((await call('/commercial',{authorization:auth},'POST')).status).toBe(405);
+   commercialJournal.mockImplementationOnce(()=>{throw new Error('private journal failure');});const unavailable=await call('/commercial',{authorization:auth});expect(unavailable.status).toBe(503);expect(unavailable.body).toContain('Commercial evidence unavailable');expect(unavailable.body).not.toContain('private journal failure');
+  }finally{handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses});}
+ });
+
 });

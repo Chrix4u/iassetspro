@@ -1,3 +1,4 @@
+import {parseRecoveryEvidence} from '../src/lib/customer-recovery-evidence';
 /** Explicit new customer origin activation on the reviewed Webuzo nginx layout. */
 import {spawnSync} from 'node:child_process';
 import {closeSync,constants,fstatSync,fsyncSync,lstatSync,mkdirSync,openSync,readFileSync,realpathSync,linkSync,unlinkSync,writeFileSync} from 'node:fs';
@@ -56,7 +57,9 @@ async function main(){
   const activation=json('origin-activation-policy.json',8192) as {baselineDigest?:unknown;recoveryEvidenceDigest?:unknown};
   if(!activation||Object.keys(activation).length!==2||typeof activation.baselineDigest!=='string'||typeof activation.recoveryEvidenceDigest!=='string'||! /^[a-f0-9]{64}$/.test(activation.recoveryEvidenceDigest))throw new Error('Reviewed activation policy required');
   const {createHash}=await import('node:crypto');
-  if(createHash('sha256').update(privateRead(join(root,'recovery-evidence.json'),1048576)).digest('hex')!==activation.recoveryEvidenceDigest)throw new Error('Reviewed recovery evidence differs');
+  const recovery=privateRead(join(root,'recovery-evidence.json'),1048576);
+  parseRecoveryEvidence(JSON.parse(recovery.toString('utf8')),plan);
+  if(createHash('sha256').update(recovery).digest('hex')!==activation.recoveryEvidenceDigest)throw new Error('Reviewed recovery evidence differs');
   const certPath=join(root,'origin-fullchain.pem'),keyPath=join(root,'origin-privkey.pem');
   const cert=privateRead(certPath,65536),key=privateRead(keyPath,32768);
   const evidence=inspectOriginCertificate(a.hostname,cert,key),review=reviewCustomerOrigin(plan,startup.startupDigest,evidence),t=renderCustomerOrigin(plan);

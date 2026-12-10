@@ -8,4 +8,12 @@ describe('owner session lifetime and revocation',()=>{
  it('expires idle and absolute sessions and rotates on new sign-in',()=>{let now=0;const s=createOwnerSessions(()=>now);const c=header(s.issue(operator));now=30*60*1000;expect(s.get(c,[operator])).toBeNull();const a=header(s.issue(operator));const b=header(s.issue(operator,a));expect(s.get(a,[operator])).toBeNull();expect(s.get(b,[operator])).toEqual(operator);for(let i=0;i<16;i++){now+=29*60*1000;expect(s.get(b,[operator])).toEqual(operator);}now+=16*60*1000;expect(s.get(b,[operator])).toBeNull();});
  it('counts and revokes every session for one operator without affecting another operator',()=>{const s=createOwnerSessions();const other={...operator,id:'other',tokenHash:'c'.repeat(64)};const a=header(s.issue(operator)),b=header(s.issue(operator)),c=header(s.issue(other));expect(s.count(operator)).toBe(2);expect(s.count(other)).toBe(1);expect(s.revokeAll(operator)).toContain('Max-Age=0');expect(s.count(operator)).toBe(0);expect(s.get(a,[operator,other])).toBeNull();expect(s.get(b,[operator,other])).toBeNull();expect(s.get(c,[operator,other])).toEqual(other);});
 
+ it('invalidates existing sessions after scope changes and caps each account separately',()=>{
+  const s=createOwnerSessions(),a=header(s.issue(operator));expect(s.get(a,[{...operator,commercialCustomers:['gtp']}])).toBeNull();
+  const other={...operator,id:'other',tokenHash:'c'.repeat(64)};
+  for(let i=0;i<8;i++)s.issue(operator);
+  expect(()=>s.issue(operator)).toThrow(/capacity/);expect(s.count(operator)).toBe(8);
+  expect(s.get(header(s.issue(other)),[other])).toEqual(other);
+ });
+
 });

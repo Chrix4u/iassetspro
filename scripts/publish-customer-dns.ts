@@ -1,3 +1,4 @@
+import {parseRecoveryEvidence} from '../src/lib/customer-recovery-evidence';
 /** Operator-only create-only publication. No reverse proxy, certificate or zone-wide changes. */
 import {createHash} from 'node:crypto';
 import {join} from 'node:path';
@@ -20,7 +21,9 @@ async function main(){
   const identity=parseFirstAdminIdentity(json('first-admin-identity.json',8192)),startup=reviewCustomerStartup(plan,installation.installationDigest,identity);
   const receipt=json('startup-receipt.json',16384) as Record<string,unknown>;
   if(startup.startupDigest!==policy.startupDigest||receipt.status!=='loopback_runtime_started'||typeof receipt.administratorId!=='string'||!receipt.administratorId||Object.entries(startup).some(([k,v])=>JSON.stringify(receipt[k])!==JSON.stringify(v)))throw new Error('Matching reviewed startup receipt required');
-  if(createHash('sha256').update(privateRead(join(root,'recovery-evidence.json'),1048576)).digest('hex')!==policy.recoveryEvidenceDigest)throw new Error('Reviewed recovery evidence mismatch');
+  const recovery=privateRead(join(root,'recovery-evidence.json'),1048576);
+  parseRecoveryEvidence(JSON.parse(recovery.toString('utf8')),plan);
+  if(createHash('sha256').update(recovery).digest('hex')!==policy.recoveryEvidenceDigest)throw new Error('Reviewed recovery evidence mismatch');
   const token=privateRead(join(root,'cloudflare-publication.token'),1024).toString('utf8').trim();
   const ops=cloudflarePublicationOperations(policy,plan.allocation.hostname,token);
   const result=mode==='--verify'?await verifyPublishedCustomer(plan,policy,ops,()=>verifyOriginHttps(plan.allocation.hostname,plan.allocation.hostname),digest!):await executePublication(plan,policy,mode as '--preview'|'--apply',ops,digest);

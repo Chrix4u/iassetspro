@@ -71,3 +71,8 @@ No customer license or commercial changes during feature acceptance. Unknown pro
 - Independent commercial journal validates immutable package price versions, subscriptions, invoices, payment references, linked refunds and currency amounts in integer minor units; scoped read-only Super Admin commercial workspace with unavailable evidence state. No inference from licensing, no provider settlement, no new commercial records. Owner journal mutation controls, provider reconciliation, tax/credit notes, notices and complete commercial acceptance remain open.
 - Explicit commercial scope; existing sessions are invalidated on authorization changes and each operator is capped at eight active sessions. MFA enrollment/recovery and independent durable audit retention remain open.
 - No real customer, shared proxy, certificate, licensing or payment modifications performed.
+
+## Reviewed commercial event mutation and reporting
+- Owner-only exact baseline/event digest, validated append, retained before/after snapshots, atomic canonical journal replacement and readback; duplicate, stale and uncertain outcomes refused without automatic retry.
+- Currency-separated recorded settlements and 30-day renewal watchlist, no cross-currency sums or inferred revenue.
+- 31 focused tests passed and actual disposable root-private file append/replay rehearsal passed. Browser write/request workflow, authorized projection publication, independent audit/signature custody, provider reconciliation and automatic notices remain open. No live commercial records or licenses changed.

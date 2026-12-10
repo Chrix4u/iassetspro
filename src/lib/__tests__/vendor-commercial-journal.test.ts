@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {projectCommercialJournal,commercialCustomerView,type CommercialEvent} from '../vendor-commercial-journal';
+import {projectCommercialJournal,commercialCustomerView,commercialPortfolio,formatMinorUnits,type CommercialEvent} from '../vendor-commercial-journal';
 const at='2026-12-10T00:00:00.000Z',end='2027-01-10T00:00:00.000Z',now=new Date('2026-12-10T12:00:00.000Z');
 const ids=new Set(['a','b']),b={at,actor:'fixture-owner'};
 const price:CommercialEvent={...b,id:'p',kind:'price',packageId:'repairs',priceId:'price1',currency:'GHS',amount:10000,modules:['repairs','maintenance_requests','work_orders']};
@@ -15,4 +15,18 @@ describe('independent commercial journal',()=>{
  it('rejects excessive and unrelated refunds, overlapping subscriptions, mutable prices',()=>{for(const bad of [{...refund,amount:6001},{...refund,paymentReference:'other'},{...sub,id:'other',subscriptionId:'sub2'},{...price,id:'other',amount:20}])expect(()=>projectCommercialJournal([...base,pay,bad],ids,now)).toThrow();});
  it('scopes private customer financial records and preserves historical pricing',()=>{const p=commercialCustomerView([...base,pay,{...price,id:'p2',priceId:'price2',amount:20000}],ids,['a'],now);expect(p.invoices[0].amount).toBe(10000);expect(commercialCustomerView([...base,pay],ids,['b'],now).invoices).toEqual([]);});
  it('rejects unknown customers, fractional amounts, extra fields and future events',()=>{for(const bad of [{...sub,customerId:'unknown'},{...pay,amount:1.5},{...pay,extra:true},{...pay,at:end}])expect(()=>projectCommercialJournal([...base,bad],ids,now)).toThrow();});
+});
+
+describe('commercial reporting',()=>{
+ it('keeps currencies separate and calculates recorded receipts net of refunds',()=>{
+  const usd={...price,id:'p-usd',priceId:'usd',packageId:'pm',currency:'USD',amount:25000},s2={...sub,id:'s-usd',subscriptionId:'s-usd',priceId:'usd',customerId:'b'},i2={...invoice,id:'i-usd',invoiceId:'i-usd',subscriptionId:'s-usd',customerId:'b'};
+  const view=commercialCustomerView([...base,pay,refund,usd,s2,i2],ids,'all',now),r=commercialPortfolio(view,now);
+  expect(r.totals).toEqual([{currency:'GHS',invoiced:'10000',paid:'6000',refunded:'1000',netReceived:'5000',outstanding:'5000'},{currency:'USD',invoiced:'25000',paid:'0',refunded:'0',netReceived:'0',outstanding:'25000'}]);
+  expect(formatMinorUnits('900719925474099900')).toBe('9007199254740999.00');expect(formatMinorUnits('5')).toBe('0.05');
+ });
+ it('reports approaching expiration and suppresses only a contiguous renewal of the same package',()=>{
+  const soon={...sub,endsAt:'2026-12-20T00:00:00.000Z'},renew={...sub,id:'renew',subscriptionId:'renew',startsAt:soon.endsAt,endsAt:end};
+  expect(commercialPortfolio(commercialCustomerView([price,soon],ids,'all',now),now).renewals.map(s=>s.subscriptionId)).toEqual(['sub1']);
+  expect(commercialPortfolio(commercialCustomerView([price,soon,renew],ids,'all',now),now).renewals).toEqual([]);
+ });
 });

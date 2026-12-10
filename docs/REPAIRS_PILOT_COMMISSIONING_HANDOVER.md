@@ -41,3 +41,6 @@ For an integrated Repairs pilot including Assets, Inventory and Tools, use the e
 - [Role-based manual UAT](REPAIRS_MANUAL_UAT_CHECKLIST.md)
 
 This record certifies software evidence, not the existence of a named live pilot, a commissioned operator account, automated infrastructure allocation, or real-machine acceptance. Keep these gates open until independently verified.
+
+## Minimal Repairs readiness comparison
+The customer module overview in the private vendor console compares the observed catalog with Core, Module Management, Maintenance Requests, Work Orders and Repairs. It distinguishes missing/unavailable modules, owner license requirements, licensed modules awaiting customer activation, additional active modules and ambiguous observations. An extra active module is a deviation from the minimal baseline, not proof of a contract violation. This read-only panel is visible within the existing customer inspection scope and grants no license request or activation privilege. The result does not certify real user sessions, disabled route/API isolation, physical machine acceptance, or independent recovery. Use the witnessed steps above before signing the pilot.

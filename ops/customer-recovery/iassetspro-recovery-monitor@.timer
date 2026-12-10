@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily iAssetsPro recovery evidence inspection (%i)
+
+[Timer]
+OnCalendar=*-*-* 05:00:00 UTC
+RandomizedDelaySec=20min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

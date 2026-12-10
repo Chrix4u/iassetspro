@@ -1,0 +1,7 @@
+# Public certificate lifecycle observation
+
+The read-only monitor checks the three existing public iAssetsPro HTTPS hostnames using the system trust store, TLS 1.2+, exact SNI and hostname checks. Each handshake is bounded to eight seconds and uses no credentials, requests, private keys, DNS writes or certificate mutations. It reports the public leaf validity and SHA-256 fingerprint. Remaining validity of 30 days or less triggers renewal_due, seven days or less triggers critical, expired/not-yet-valid evidence is invalid, and failed trust/transport is unavailable. A failed TLS handshake is reported as unavailable rather than guessing its cause. Exit 0 is healthy; exit 2 requires attention; exit 1 is an invocation/monitor failure.
+
+Run `bun --no-env-file scripts/monitor-vendor-public-certificates.ts` from the reviewed checkout. The systemd service/timer templates in ops/customer-certificates require a separately staged, certified readable runtime at /opt/iassetspro-certificate-monitor/current and the trusted CA store. They do not install themselves or send notifications. Review unit compatibility and explicitly commission the timer before relying on it.
+
+Public edge TLS may be served by Cloudflare. These observations are not proof of trusted origin TLS, origin certificate expiry, private key matching or automated renewal. The existing independently reviewed origin certificate issuance/activation workflow remains separate. Do not replace an origin certificate or change DNS based solely on this monitor.

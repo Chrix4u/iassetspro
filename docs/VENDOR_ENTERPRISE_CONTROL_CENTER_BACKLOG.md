@@ -76,3 +76,7 @@ No customer license or commercial changes during feature acceptance. Unknown pro
 - Owner-only exact baseline/event digest, validated append, retained before/after snapshots, atomic canonical journal replacement and readback; duplicate, stale and uncertain outcomes refused without automatic retry.
 - Currency-separated recorded settlements and 30-day renewal watchlist, no cross-currency sums or inferred revenue.
 - 31 focused tests passed and actual disposable root-private file append/replay rehearsal passed. Browser write/request workflow, authorized projection publication, independent audit/signature custody, provider reconciliation and automatic notices remain open. No live commercial records or licenses changed.
+
+## Minimal Repairs readiness comparison
+- Added a read-only customer detail comparison against the five required standalone modules. Separates owner licensing, customer activation, unavailable catalog entries and ambiguity; reports optional active modules without assuming contract violation.
+- 30 focused tests passed, including existing vendor scope and presentation regressions. Actual customer module verification and witnessed pilot acceptance remain outstanding; no customer entitlement changes.

@@ -1,40 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { readFile, writeFile, mkdir } from 'fs/promises';
-import { join } from 'path';
 import { db } from '@/lib/db';
 import { authorizeSystemBackup } from '@/lib/system-backup-access';
-import { getSession } from '@/lib/auth';
+import { backupHistoryDirectory, createBackupHistory, type BackupEntry } from '@/lib/backup-history';
 
-const DATA_FILE = join(process.cwd(), 'data', 'backups.json');
-
-interface BackupEntry {
-  id: string;
-  date: string;
-  type: 'Automatic' | 'Manual';
-  size: string;
-  status: 'completed' | 'failed';
-  recordCount?: number;
-  createdBy?: string;
-  version?: string;
-}
-
-async function readBackups(): Promise<BackupEntry[]> {
-  try {
-    const raw = await readFile(DATA_FILE, 'utf-8');
-    return JSON.parse(raw);
-  } catch {
-    return [];
-  }
-}
-
-async function writeBackups(backups: BackupEntry[]): Promise<void> {
-  try {
-    await mkdir(join(process.cwd(), 'data'), { recursive: true });
-  } catch {
-    // directory already exists
-  }
-  await writeFile(DATA_FILE, JSON.stringify(backups, null, 2), 'utf-8');
-}
+const installationId=process.env.IASSETSPRO_INSTALLATION_ID;
+const history=createBackupHistory(backupHistoryDirectory(installationId,process.cwd()),Boolean(installationId));
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -47,19 +17,21 @@ export async function GET(req: NextRequest) {
   try {
     const access=await authorizeSystemBackup(req);
     if(!access.ok)return access.response;
-    const backups = await readBackups();
+    const backups = await history.read();
     return NextResponse.json({ success: true, data: backups },{headers:{'Cache-Control':'private, no-store'}});
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message || 'Failed to read backups' }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: 'Failed to read backup history' }, { status: 500 });
   }
 }
 
 // POST /api/backups — create a server-side backup and return downloadable JSON
 export async function POST(req: NextRequest) {
+  let actor:string|undefined;
   try {
     const access=await authorizeSystemBackup(req);
     if(!access.ok)return access.response;
     const session=access.session;
+    actor=session.userId;
 
     const backupStart = Date.now();
 
@@ -207,7 +179,6 @@ export async function POST(req: NextRequest) {
     const exportDuration = Date.now() - backupStart;
 
     // ── Record in history ─────────────────────────────────────────────────
-    const backups = await readBackups();
     const entry: BackupEntry = {
       id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
       date: new Date().toISOString(),
@@ -218,9 +189,7 @@ export async function POST(req: NextRequest) {
       createdBy: session.userId || undefined,
       version: '3.1.0',
     };
-    backups.unshift(entry);
-    if (backups.length > 50) backups.length = 50;
-    await writeBackups(backups);
+    await history.append(entry);
 
     // ── Return downloadable file ──────────────────────────────────────────
     const filename = `iassetspro-backup-${new Date().toISOString().slice(0, 10)}.json`;
@@ -236,27 +205,24 @@ export async function POST(req: NextRequest) {
         'X-Export-Duration-Ms': exportDuration.toString(),
       },
     });
-  } catch (err: any) {
+  } catch {
     // Record failed backup attempt
     try {
-      const session = getSession({ headers: req.headers } as Request);
-      if(!session)throw new Error('No authorized export actor');
-      const backups = await readBackups();
-      backups.unshift({
+      if(!actor)throw new Error('No authorized export actor');
+      await history.append({
         id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
         date: new Date().toISOString(),
         type: 'Manual',
         size: '0 KB',
         status: 'failed',
-        createdBy: session?.userId || undefined,
+        createdBy: actor,
         version: '3.1.0',
       });
-      if (backups.length > 50) backups.length = 50;
-      await writeBackups(backups);
+
     } catch { /* ignore history write failure */ }
 
     return NextResponse.json(
-      { success: false, error: err.message || 'Backup failed' },
+      { success: false, error: 'Backup export failed' },
       { status: 500 }
     );
   }

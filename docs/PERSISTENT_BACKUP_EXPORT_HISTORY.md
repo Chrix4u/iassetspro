@@ -1,0 +1,7 @@
+# Persistent backup export history
+
+The application backup page is a partial logical export, not a disaster-recovery backup. Its history is now stored independently of the immutable release for dedicated installations with IASSETSPRO_INSTALLATION_ID: /var/lib/iassetspro-customers/<id>/app/data/backups.json. A dedicated directory must already exist, be canonical, private, and owned by the app user. Missing or invalid history fails closed instead of treating corruption as an empty history. Writes are atomic and serialized within one app process; multiple independent writers require external coordination. Legacy installations without an ID retain their existing cwd/data history path.
+
+New host allocation and systemd templates provision the app/data directory and restrict Redis access. Existing installation packages bind exact template bytes: review a migration rather than regenerate credentials or overwrite an old staged package. For GTP, the already existing persistent app/data directory was observed empty and the running release's data directory is immutable; an obsolete BindPaths target references a retired release. After this fix is certified and deployed, independently compare any old history and remove that obsolete bind only after confirming all other legacy data consumers are migrated. No production directory, history or release was removed by this change.
+
+The change does not claim full backup or restoration, offsite custody, or multi-process export-history consistency.

@@ -76,3 +76,8 @@ No customer license or commercial changes during feature acceptance. Unknown pro
 - Owner-only exact baseline/event digest, validated append, retained before/after snapshots, atomic canonical journal replacement and readback; duplicate, stale and uncertain outcomes refused without automatic retry.
 - Currency-separated recorded settlements and 30-day renewal watchlist, no cross-currency sums or inferred revenue.
 - 31 focused tests passed and actual disposable root-private file append/replay rehearsal passed. Browser write/request workflow, authorized projection publication, independent audit/signature custody, provider reconciliation and automatic notices remain open. No live commercial records or licenses changed.
+
+## Dedicated release retention inventory
+- Read-only root inventory for the known vendor and GTP dedicated installations; checks the exact active symlink, running main process directory, explicit retained rollback revision, canonical release metadata and runtime entrypoint under the existing deployment lock.
+- Measures allocated storage and separates retired review candidates from unrecognized holds; stable inventory digest, no deletion authorization. Five disposable Python tests passed; live read-only inventories verified seven vendor and five GTP release directories with eight older review candidates totaling approximately 2.17 GiB.
+- The designated rollback is the previously healthy deployed revision, not proof of current recoverability. Dependency checks, independent durable artifact/recovery verification, host coordination and explicit deletion authorization remain mandatory before removing any release.

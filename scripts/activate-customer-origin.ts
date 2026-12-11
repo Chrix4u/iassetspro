@@ -72,7 +72,7 @@ async function main(){
   const validateLocal=async()=>{
    const read=async(path:string)=>{const r=await fetch('http://127.0.0.1:'+a.app.port+path,{redirect:'error',signal:AbortSignal.timeout(5000)});if(!r.ok)throw new Error('Loopback runtime unavailable');return await r.json();};
    const h=await read('/api/health'),s=await read('/api/setup/first-admin');
-   if(h.status!=='healthy'||h.installationId!==a.customerId||h.buildVersion!==a.release||h.checks?.database?.status!=='healthy'||h.checks?.cache?.status!=='healthy'||s.success!==true||s.data?.setupRequired!==false||s.data?.constantsReady!==true)throw new Error('Reviewed customer runtime unavailable');
+   if(h.status!=='healthy'||h.installationId!==a.customerId||h.buildVersion!==a.release||h.checks?.database?.status!=='healthy'||h.checks?.cache?.status!=='healthy'||h.checks?.redis?.status!=='healthy'||s.success!==true||s.data?.setupRequired!==false||s.data?.constantsReady!==true)throw new Error('Reviewed customer runtime unavailable');
   };
   let published=false;
   const ops:OriginActivationOperations={
@@ -100,7 +100,7 @@ async function main(){
      try{
       sameMaster();
       const h=await verifyOriginHttps('127.0.0.1',a.hostname);
-      if(h.installationId!==a.customerId||h.buildVersion!==a.release||h.status!=='healthy'||h.database!=='healthy'||h.cache!=='healthy'||!h.firstAdminClosed||!h.constantsReady)throw new Error('Wrong origin');
+      if(h.installationId!==a.customerId||h.buildVersion!==a.release||h.status!=='healthy'||h.database!=='healthy'||h.cache!=='healthy'||h.redis!=='healthy'||!h.firstAdminClosed||!h.constantsReady)throw new Error('Wrong origin');
       return;
      }catch{if(i===9)throw new Error('Origin HTTPS not verified');await delay(1000);}
     }

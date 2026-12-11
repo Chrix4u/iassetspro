@@ -48,6 +48,7 @@ export async function verifyOriginHttps(ip:string,hostname:string):Promise<Origi
   });
  }
  const health=await read('/api/health'),setup=await read('/api/setup/first-admin');
- const checks=isRecord(health.checks)?health.checks:{},db=isRecord(checks.database)?checks.database:{},cache=isRecord(checks.cache)?checks.cache:{},data=isRecord(setup.data)?setup.data:{};
- return {installationId:String(health.installationId??''),buildVersion:String(health.buildVersion??''),status:String(health.status??''),database:String(db.status??''),cache:String(cache.status??''),firstAdminClosed:setup.success===true&&data.setupRequired===false,constantsReady:setup.success===true&&data.constantsReady===true};
+ const checks=isRecord(health.checks)?health.checks:{},db=isRecord(checks.database)?checks.database:{},cache=isRecord(checks.cache)?checks.cache:{},redis=isRecord(checks.redis)?checks.redis:{},data=isRecord(setup.data)?setup.data:{};
+ const text=(v:unknown)=>typeof v==='string'?v:'';
+ return {installationId:text(health.installationId),buildVersion:text(health.buildVersion),status:text(health.status),database:text(db.status),cache:text(cache.status),redis:text(redis.status),firstAdminClosed:setup.success===true&&data.setupRequired===false,constantsReady:setup.success===true&&data.constantsReady===true};
 }

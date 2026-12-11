@@ -12,7 +12,7 @@ const secret=(v:unknown):v is string=>typeof v==='string'&&v.length>=8&&v.length
 const providers=['hubtel','paystack','flutterwave'];
 const sha=(b:Buffer|string)=>createHash('sha256').update(b).digest('hex');
 function parseExpectation(raw:unknown):Expectation{
- if(!rec(raw)||!exact(raw,['version','provider','environment','customerId','invoiceId','reference','currency','amountMinor','approvalReference'])||raw.version!==1||!providers.includes(String(raw.provider))||!['test','live'].includes(String(raw.environment))||![raw.customerId,raw.invoiceId,raw.reference,raw.approvalReference].every(id)||!['GHS','USD','EUR','GBP'].includes(String(raw.currency))||typeof raw.amountMinor!=='number'||!Number.isSafeInteger(raw.amountMinor)||raw.amountMinor<1||raw.amountMinor>1e12)throw new Error('Reviewed payment expectation required');
+ if(!rec(raw)||!exact(raw,['version','provider','environment','customerId','invoiceId','reference','currency','amountMinor','approvalReference'])||raw.version!==1||typeof raw.provider!=='string'||!providers.includes(raw.provider)||typeof raw.environment!=='string'||!['test','live'].includes(raw.environment)||![raw.customerId,raw.invoiceId,raw.reference,raw.approvalReference].every(id)||typeof raw.currency!=='string'||!['GHS','USD','EUR','GBP'].includes(raw.currency)||typeof raw.amountMinor!=='number'||!Number.isSafeInteger(raw.amountMinor)||raw.amountMinor<1||raw.amountMinor>1e12)throw new Error('Reviewed payment expectation required');
  return raw as Expectation;
 }
 function parseCredentials(raw:unknown,e:Expectation):Credentials{
@@ -28,7 +28,7 @@ function majorToMinor(v:unknown){
  const [a,b='']=s.split('.'),n=Number(a+b.padEnd(2,'0'));return Number.isSafeInteger(n)&&n<=1e12?n:null;
 }
 export function reviewProviderPayment(journal:Buffer,raw:unknown,customers:ReadonlySet<string>,now=new Date()){
- if(journal.length>16*1024*1024)throw new Error('Journal capacity exceeded');
+ if(!Number.isFinite(now.getTime())||journal.length>16*1024*1024)throw new Error('Journal capacity exceeded');
  const expectation=parseExpectation(raw),events:unknown=JSON.parse(journal.toString('utf8')),view=projectCommercialJournal(events,customers,now);
  const i=view.invoices.find(i=>i.id===expectation.invoiceId&&i.customerId===expectation.customerId);
  if(!i||i.currency!==expectation.currency||i.outstanding<expectation.amountMinor||(events as CommercialEvent[]).some(e=>'reference' in e&&e.reference===expectation.reference))throw new Error('Invoice or reference not eligible for reviewed payment lookup');

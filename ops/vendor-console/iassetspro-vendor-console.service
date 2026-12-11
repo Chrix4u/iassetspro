@@ -38,6 +38,7 @@ CapabilityBoundingSet=
 AmbientCapabilities=
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 ReadWritePaths=/var/lib/iassetspro-vendor-console/requests
+ReadWritePaths=-/var/lib/iassetspro-vendor-console/mfa
 ReadOnlyPaths=/var/lib/iassetspro-vendor-console
 MemoryMax=512M
 TasksMax=64

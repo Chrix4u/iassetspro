@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createServer, request, type IncomingMessage, type ServerResponse } from 'node:http';
-import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { createHash,createHmac,randomBytes } from 'node:crypto';
+import { mkdtempSync, rmSync,writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequestLedger } from '../vendor-request-ledger';
@@ -10,6 +10,8 @@ import { parseConsoleOperators } from '../vendor-console-operators';
 import type { AddressInfo } from 'node:net';
 import { createVendorConsoleHandler, type ConsoleDependencies } from '../vendor-console';
 import type { VendorCustomer } from '../vendor-customer-registry';
+import {prepareOwnerMfaEnrollment,createOwnerMfaStore} from '../vendor-owner-mfa-store';
+function fixtureOtp(secret:string,now:number){let bits=0,n=0;const bytes:number[]=[];for(const ch of secret){n=(n<<5)|'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(ch);bits+=5;if(bits>=8){bits-=8;bytes.push((n>>>bits)&255);}}const counter=Buffer.alloc(8);counter.writeBigUInt64BE(BigInt(Math.floor(now/30000)));const h=createHmac('sha1',Buffer.from(bytes)).update(counter).digest();return String((h.readUInt32BE(h[h.length-1]&15)&0x7fffffff)%1000000).padStart(6,'0');}
 const customer:VendorCustomer={id:'pilot',companyId:'company-1',database:'pilot_db',hostname:'pilot.example.test',environment:'staging',profile:'full'};
 const token='a'.repeat(64), auth='Basic '+Buffer.from('vendor:'+token).toString('base64');
 const snapshot={customer,companyName:'<script>unsafe</script>',observedAt:'2026-12-06T12:00:00Z',modules:[{code:'repairs',core:false,allowed:true,vendorAuthorized:true,licensed:true,operational:true,requiresReview:false,validFrom:null,validUntil:null}]};
@@ -87,6 +89,45 @@ describe('private vendor browser console HTTP boundary',()=>{
    expect((await call('/security',otherSession)).body).toContain('Account security');
    expect(audit).toHaveBeenCalledWith({operatorId:'vendor',action:'sessions-revoked',outcome:'allowed'});
   }finally{handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses});}
+ });
+ it('enforces first-time MFA enrollment, durable recovery and session revocation over HTTPS',async()=>{
+  const proxy={host:'iassetsproadmin.lightworldtech.com',token:'c'.repeat(64)};
+  const root=mkdtempSync(join(tmpdir(),'vendor-mfa-http-')),key=randomBytes(32),p=prepareOwnerMfaEnrollment('vendor',key);
+  writeFileSync(join(root,'vendor.json'),p.stateBytes,{mode:0o600});
+  const mfa=createOwnerMfaStore(root,process.getuid!(),key),enrolled={...records[0],mfaGeneration:p.generation};
+  handler=createVendorConsoleHandler({host,httpsProxy:proxy,operators,audit,list,inspect,ledger,statuses,mfa});
+  const headers={host:proxy.host,'x-iassetspro-console-proxy':proxy.token};
+  const form={...headers,'content-type':'application/x-www-form-urlencoded',origin:'https://'+proxy.host};
+  const body='username=vendor&password='+token,code=fixtureOtp(p.delivery.secret,Date.now());
+  const signed=(r:Awaited<ReturnType<typeof call>>)=>({...headers,cookie:r.headers['set-cookie']![0].split(';')[0]});
+  try{
+   // A pre-enrollment legacy session cannot survive enabling the generation.
+   const old=await call('/login',form,'POST',body);expect(old.status).toBe(303);
+   operators.mockReturnValue([enrolled,records[1]]);
+   expect((await call('/security',signed(old))).body).toContain('Welcome back');
+   expect((await call('/mfa-enrollment',headers)).body).toContain('Set up your authenticator');
+   expect((await call('/recover-account',headers)).body).toContain('Recover account access');
+   for(const path of ['/login','/recover-account']){const r=await call(path,form,'POST',body+'&factor='+(path==='/login'?code:p.delivery.recoveryCodes[0]));expect(r.status).toBe(401);expect(r.headers['set-cookie']).toBeUndefined();}
+   expect((await call('/mfa-enrollment',{...form,origin:'https://foreign.example'},'POST',body+'&factor='+code)).status).toBe(403);
+   expect((await call('/mfa-enrollment',form,'POST',body+'&factor='+code+'&factor='+code)).status).toBe(401);
+   const first=await call('/mfa-enrollment',form,'POST',body+'&factor='+code);expect(first.status).toBe(303);expect(first.headers.location).toBe('/security');
+   const session=signed(first);expect((await call('/security',session)).body).toContain('Authenticator active. 10 unused recovery codes');
+   const replay=await call('/login',form,'POST',body+'&factor='+code);expect(replay.status).toBe(401);expect(replay.headers['set-cookie']).toBeUndefined();
+   expect((await call('/login',form,'POST',body)).status).toBe(401);
+   const other=await call('/login',form,'POST','username=reviewer&password='+secondToken);expect(other.status).toBe(303);
+   const recovery=p.delivery.recoveryCodes[0];
+   expect((await call('/recover-account',form,'POST','username=vendor&password='+secondToken+'&factor='+recovery)).status).toBe(401);
+   const recovered=await call('/recover-account',form,'POST',body+'&factor='+recovery);expect(recovered.status).toBe(303);expect((await call('/security',signed(recovered))).body).toContain('9 unused recovery codes');
+   expect((await call('/security',session)).body).toContain('Welcome back');
+   expect((await call('/security',signed(other))).body).toContain('Account security');
+   expect((await call('/recover-account',form,'POST',body+'&factor='+recovery)).status).toBe(401);
+   expect(JSON.stringify(audit.mock.calls)).not.toContain(recovery);expect(JSON.stringify(audit.mock.calls)).not.toContain(p.delivery.secret);
+   handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses,mfa});
+   expect((await call('/',{authorization:auth})).status).toBe(401);
+   expect((await call('/',{authorization:secondAuth})).status).toBe(200);
+   handler=createVendorConsoleHandler({host,httpsProxy:proxy,operators,audit,list,inspect,ledger,statuses});
+   expect((await call('/login',form,'POST',body+'&factor='+code)).status).toBe(401);
+  }finally{handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses});rmSync(root,{recursive:true,force:true});}
  });
  it('shows a scoped measured portfolio with unavailable inspection evidence, not fake zeros',async()=>{const result=await call('/overview',{authorization:auth});expect(result.status).toBe(200);expect(result.body).toContain('License expiry watchlist');expect(result.body).toContain('pilot.example.test');expect(result.body).not.toContain('other.example.test');expect(result.body).not.toContain('pilot_db');expect(inspect).toHaveBeenCalledExactlyOnceWith(customer);inspect.mockRejectedValueOnce(new Error('private failure'));const unavailable=await call('/licensing',{authorization:auth});expect(unavailable.status).toBe(200);expect(unavailable.body).toContain('Unavailable');expect(unavailable.body).not.toContain('private failure');expect((await call('/overview?offset=5',{authorization:auth})).status).toBe(404);expect((await call('/security/revoke-sessions',{authorization:auth},'POST')).status).toBe(405);});
 

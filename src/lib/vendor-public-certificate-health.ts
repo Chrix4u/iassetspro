@@ -6,10 +6,14 @@ type Observation={hostname:string;validFrom:string;validUntil:string;fingerprint
 const day=86400000;
 const date=(value:string)=>Number.isFinite(Date.parse(value))&&new Date(value).toISOString()===value;
 export async function probePublicCertificate(host:Host):Promise<Observation>{
+ return probePublicCertificateAtAddress(host,host);
+}
+/** The caller controls the transport address; certificate identity always uses the approved hostname. */
+export async function probePublicCertificateAtAddress(host:Host,address:string):Promise<Observation>{
  if(!IASSETSPRO_PUBLIC_HOSTS.includes(host))throw new Error('Unexpected public endpoint');
  return new Promise((resolve,reject)=>{
   let finished=false;
-  const socket=connect({host,port:443,servername:host,rejectUnauthorized:true,checkServerIdentity:(_name,cert)=>checkServerIdentity(host,cert),minVersion:'TLSv1.2'});
+  const socket=connect({host:address,port:443,servername:host,rejectUnauthorized:true,checkServerIdentity:(_name,cert)=>checkServerIdentity(host,cert),minVersion:'TLSv1.2'});
   const finish=(error?:Error,result?:Observation)=>{if(finished)return;finished=true;clearTimeout(timer);socket.destroy();if(error)reject(error);else resolve(result!);};
   const timer=setTimeout(()=>finish(new Error('TLS observation deadline exceeded')),8000);
   socket.on('error',()=>finish(new Error('Trusted TLS connection unavailable')));

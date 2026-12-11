@@ -9,6 +9,7 @@ from verify_runtime_archive import allowed_member, CUSTOMER_NON_RUNTIME
 
 MAX_MEMBERS = 200000
 MAX_EXPANDED_BYTES = 64 * 1024**3
+REQUIRED_STORAGE_DIRS = {".": 0o711, "app": 0o711, "app/data": 0o700, "uploads": 0o700, "objects": 0o700, "cad": 0o700, "ai-credentials": 0o700, "redis": 0o700}
 
 def inspect_tar(path, kind, customer, release):
     if not re.fullmatch(r"[a-z][a-z0-9-]{0,29}", customer) or not re.fullmatch(r"[0-9a-f]{40}", release):
@@ -19,6 +20,7 @@ def inspect_tar(path, kind, customer, release):
     units = {"etc/systemd/system/iassetspro-customer-" + customer + suffix for suffix in (".service", "-redis.service")}
     required_config = {config + "/" + f for f in ("runtime.env", "redis.conf", "redis.acl", "ai-master/credential-key")} | units
     seen = {}
+    modes = {}
     total = 0
     mode = "r:gz" if kind == "runtime" else "r:"
     with tarfile.open(path, mode) as archive:
@@ -42,6 +44,7 @@ def inspect_tar(path, kind, customer, release):
                 if any(name == x or name.startswith(x + "/") for x in CUSTOMER_NON_RUNTIME):
                     raise ValueError("non-runtime payload")
             seen[name] = "file" if m.isfile() else "directory"
+            modes[name] = m.mode & 0o7777
             total += m.size
             if len(seen) > MAX_MEMBERS or total > MAX_EXPANDED_BYTES:
                 raise ValueError("recovery archive exceeds inspection capacity")
@@ -69,8 +72,9 @@ def inspect_tar(path, kind, customer, release):
     elif kind == "runtime":
         if any(seen.get(n) != "file" for n in ("RELEASE_SHA", "server.js", "prisma/schema.prisma")):
             raise ValueError("runtime entry missing")
-    elif seen.get(".") != "directory":
-        raise ValueError("missing storage root")
+    elif kind == "storage":
+        if any(seen.get(n) != "directory" or modes[n] != mode for n, mode in REQUIRED_STORAGE_DIRS.items()):
+            raise ValueError("missing or incorrectly protected required storage directory")
     return {"kind": kind, "members": len(seen), "expandedBytes": total}
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@ import pathlib
 import tarfile
 import tempfile
 import unittest
-from inspect_customer_recovery_archive import inspect_tar
+from inspect_customer_recovery_archive import inspect_tar, REQUIRED_STORAGE_DIRS
 
 class RecoveryArchiveTests(unittest.TestCase):
     release = "a"*40
@@ -24,6 +24,8 @@ class RecoveryArchiveTests(unittest.TestCase):
         return name, data, tarfile.REGTYPE, mode
     def directory(self, name):
         return name, b"", tarfile.DIRTYPE, 0o700
+    def storage_entries(self):
+        return [(name, b"", tarfile.DIRTYPE, mode) for name, mode in REQUIRED_STORAGE_DIRS.items()]
     def config_entries(self):
         return [self.directory(self.config)] + [self.file(self.config + "/" + n) for n in ("runtime.env","redis.conf","redis.acl","ai-master/credential-key")] + [self.file("etc/systemd/system/iassetspro-customer-fixture" + s) for s in (".service","-redis.service")]
     def runtime_entries(self):
@@ -31,19 +33,35 @@ class RecoveryArchiveTests(unittest.TestCase):
     def test_valid_three_archive_types(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=pathlib.Path(tmp)
-            for kind, rows in [("storage",[self.directory("."),self.file("./objects/one")]),("configuration",self.config_entries()),("runtime",self.runtime_entries())]:
+            for kind, rows in [("storage",self.storage_entries()+[self.file("./objects/one")]),("configuration",self.config_entries()),("runtime",self.runtime_entries())]:
                 report=inspect_tar(self.make(root,kind,rows),kind,self.customer,self.release)
                 self.assertEqual(report["members"],len(rows))
     def test_bad_storage_paths_and_types(self):
         with tempfile.TemporaryDirectory() as tmp:
             for row in [self.file("../foreign"),self.file("/etc/passwd"),self.file("objects/one",mode=0o666),("link",b"",tarfile.SYMTYPE,0o700),("hard",b"",tarfile.LNKTYPE,0o700),("fifo",b"",tarfile.FIFOTYPE,0o600)]:
                 with self.subTest(row=row),self.assertRaises(ValueError):
-                    inspect_tar(self.make(pathlib.Path(tmp),"storage",[self.directory("."),row]),"storage",self.customer,self.release)
+                    inspect_tar(self.make(pathlib.Path(tmp),"storage",self.storage_entries()+[row]),"storage",self.customer,self.release)
     def test_duplicate_and_file_parent(self):
         with tempfile.TemporaryDirectory() as tmp:
             for rows in [[self.file("a"),self.file("./a")],[self.file("a"),self.file("a/b")]]:
                 with self.assertRaises(ValueError):
-                    inspect_tar(self.make(pathlib.Path(tmp),"storage",[self.directory(".")]+rows),"storage",self.customer,self.release)
+                    inspect_tar(self.make(pathlib.Path(tmp),"storage",self.storage_entries()+rows),"storage",self.customer,self.release)
+    def test_required_storage_layout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            entries = self.storage_entries()
+            for name in REQUIRED_STORAGE_DIRS:
+                with self.subTest(missing=name), self.assertRaises(ValueError):
+                    inspect_tar(self.make(root,"storage",[row for row in entries if row[0] != name]),"storage",self.customer,self.release)
+            for name in ("app/data","redis","ai-credentials"):
+                rows = [(n,d,t,0o755 if n == name else m) for n,d,t,m in entries]
+                with self.subTest(exposed=name), self.assertRaises(ValueError):
+                    inspect_tar(self.make(root,"storage",rows),"storage",self.customer,self.release)
+            rows = [r for r in entries if r[0] != "app/data"]+[self.file("app/data")]
+            with self.assertRaises(ValueError):
+                inspect_tar(self.make(root,"storage",rows),"storage",self.customer,self.release)
+            rows = entries+[self.file("./app/data/backups.json",b"[]")]
+            self.assertEqual(inspect_tar(self.make(root,"storage",rows),"storage",self.customer,self.release)["members"],len(rows))
     def test_foreign_or_missing_configuration(self):
         with tempfile.TemporaryDirectory() as tmp:
             for rows in [self.config_entries()[:-1],self.config_entries()+[self.file("etc/iassetspro-customers/other/runtime.env")],self.config_entries()+[self.file("etc/systemd/system/other.service")]]:

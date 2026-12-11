@@ -133,3 +133,7 @@ For the existing vendor and GTP installations only, the operator can run `python
 ### Persistent storage archive completeness
 
 Structural recovery inspection now requires the current dedicated storage layout: the customer data root and app parent at mode 0711, and app/data, uploads, objects, cad, ai-credentials and redis as explicit directories at mode 0700. In particular, app/data holds persistent backup history outside immutable releases. Empty required directories must still be archived. Older archives or older installation layouts may fail this stricter inspection; retain those archives and perform a separately reviewed compatibility assessment rather than modifying original recovery evidence. This validates archive structure and modes, not restored service identities, database contents or a successful recovery.
+
+### Dedicated cache acceptance
+
+Runtime startup, origin activation, DNS publication and public HTTPS verification each require explicit healthy dedicated Redis evidence alongside database and in-process cache health. Missing or not_configured Redis does not qualify even if overall status is healthy. HTTPS evidence uses exact string fields and boolean setup assertions, without coercing malformed values. This applies to dedicated installations only.

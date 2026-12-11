@@ -9,7 +9,7 @@ const cfId=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{32}$/.test(v
 const dnsName=(v:unknown):v is string=>typeof v==='string'&&v.length<=253&&v.includes('.')&&v.split('.').every(s=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(s));
 export type PublicationPolicy={version:1;zoneId:string;zoneName:string;originIPv4:string;startupDigest:string;recoveryEvidenceDigest:string;approvalReference:string};
 export type PublicationRecord={id:string;name:string;type:string;content:string;proxied:boolean;ttl:number};
-export type OriginEvidence={installationId:string;buildVersion:string;status:string;database:string;cache:string;firstAdminClosed:boolean;constantsReady:boolean};
+export type OriginEvidence={installationId:string;buildVersion:string;status:string;database:string;cache:string;redis:string;firstAdminClosed:boolean;constantsReady:boolean};
 export type PublicationOperations={
  zone:()=>Promise<{id:string;name:string;status:string}>;
  sslMode:()=>Promise<string>;
@@ -38,7 +38,7 @@ export async function executePublication(plan:CustomerInstallationPlan,policy:Pu
  const existing=await ops.records();
  if(existing.length!==0)throw new Error('Hostname already has records; no overwrite or automatic adoption');
  const origin=await ops.origin();
- if(origin.installationId!==review.customerId||origin.buildVersion!==review.release||origin.status!=='healthy'||origin.database!=='healthy'||origin.cache!=='healthy'||!origin.firstAdminClosed||!origin.constantsReady)throw new Error('Trusted origin HTTPS, exact release and closed first-run setup required');
+ if(origin.installationId!==review.customerId||origin.buildVersion!==review.release||origin.status!=='healthy'||origin.database!=='healthy'||origin.cache!=='healthy'||origin.redis!=='healthy'||origin.firstAdminClosed!==true||origin.constantsReady!==true)throw new Error('Trusted origin HTTPS, exact release and closed first-run setup required');
  if(mode==='--preview')return {...review,status:'publication_review' as const};
  const match=(r:PublicationRecord)=>cfId(r.id)&&r.name===review.intended.name&&r.type==='A'&&r.content===review.intended.content&&r.proxied===true&&r.ttl===1;
  let created:PublicationRecord;
@@ -60,7 +60,7 @@ export async function verifyPublishedCustomer(plan:CustomerInstallationPlan,poli
  if(records.length!==1||!cfId(r.id)||r.type!=='A'||r.name!==review.intended.name||r.content!==review.intended.content||r.proxied!==true||r.ttl!==1)throw new Error('Exact proxied DNS record required');
  for(const check of [ops.origin,edge]){
   const h=await check();
-  if(h.installationId!==review.customerId||h.buildVersion!==review.release||h.status!=='healthy'||h.database!=='healthy'||h.cache!=='healthy'||!h.firstAdminClosed||!h.constantsReady)throw new Error('Origin or public HTTPS customer readiness differs');
+  if(h.installationId!==review.customerId||h.buildVersion!==review.release||h.status!=='healthy'||h.database!=='healthy'||h.cache!=='healthy'||h.redis!=='healthy'||h.firstAdminClosed!==true||h.constantsReady!==true)throw new Error('Origin or public HTTPS customer readiness differs');
  }
  return {...review,status:'public_https_verified' as const,recordId:r.id};
 }

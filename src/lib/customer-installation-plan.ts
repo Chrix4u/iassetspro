@@ -47,7 +47,7 @@ export function validateCustomerRuntimeEnvironment(plan:CustomerInstallationPlan
  const values=keys.map(k=>env[k]);
  for(const k of keys){const v=env[k];if(!v||! /^[a-f0-9]{64}$/i.test(v)||new Set(v.toLowerCase()).size<8)errors.push(k+' requires an independently generated 32-byte hex secret');}
  if(new Set(values.filter(Boolean).map(v=>v!.toLowerCase())).size!==keys.length)errors.push('Runtime secrets must be distinct');
- if(env.IASSETSPRO_INSTALLATION_ID!==undefined&&env.IASSETSPRO_INSTALLATION_ID!==a.customerId)errors.push('IASSETSPRO_INSTALLATION_ID does not match allocation');
+ if(env.IASSETSPRO_INSTALLATION_ID!==a.customerId)errors.push('IASSETSPRO_INSTALLATION_ID does not match allocation');
  if(env.NEXT_PUBLIC_API_URL&&env.NEXT_PUBLIC_API_URL!=='https://'+a.hostname)errors.push('NEXT_PUBLIC_API_URL must be same-origin');
  if(env.CDN_BASE_URL&&env.CDN_BASE_URL!=='/api/files')errors.push('CDN_BASE_URL must be local');
  for(const k of ['S3_ENDPOINT','S3_BUCKET','WS_NOTIFY_URL','MQTT_BROKER_URL','DEFAULT_ADMIN_PASSWORD','PGHOST','PGPORT','PGDATABASE','PGUSER','PGOPTIONS','NODE_OPTIONS'])if(env[k])errors.push(k+' requires separate integration approval');

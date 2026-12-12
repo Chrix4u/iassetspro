@@ -97,6 +97,7 @@ export interface Module {
   licensedByUser?: { id: string; fullName: string };
   activatedAt?: string;
   activationLocked?: boolean;
+  installationProfile?: 'full' | 'repairs-pilot';
 }
 
 // Maintenance Requests

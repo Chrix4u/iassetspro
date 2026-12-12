@@ -3,7 +3,7 @@ import type {VendorConsoleOperator} from './vendor-console-operators';
 const cookieName='__Host-iassetspro_owner';
 const absolute=8*60*60*1000,idle=30*60*1000;
 const digest=(s:string)=>createHash('sha256').update(s).digest('hex');
-const authorizationDigest=(o:VendorConsoleOperator)=>digest(JSON.stringify({customers:o.customers==='all'?'all':[...o.customers].sort(),requesterActors:Object.entries(o.requesterActors??{}).sort(([a],[b])=>a.localeCompare(b)),reviewCustomers:[...(o.reviewCustomers??[])].sort(),commercialCustomers:[...(o.commercialCustomers??[])].sort(),commercialRequestCustomers:[...(o.commercialRequestCustomers??[])].sort(),mfaGeneration:o.mfaGeneration??null}));
+const authorizationDigest=(o:VendorConsoleOperator)=>digest(JSON.stringify({customers:o.customers==='all'?'all':[...o.customers].sort(),requesterActors:Object.entries(o.requesterActors??{}).sort(([a],[b])=>a.localeCompare(b)),reviewCustomers:[...(o.reviewCustomers??[])].sort(),commercialCustomers:[...(o.commercialCustomers??[])].sort(),commercialRequestCustomers:[...(o.commercialRequestCustomers??[])].sort(),commercialCatalog:o.commercialCatalog===true,mfaGeneration:o.mfaGeneration??null}));
 export function createOwnerSessions(now=Date.now){
  const sessions=new Map<string,{operatorId:string;credentialHash:string;authorizationHash:string;expires:number;lastSeen:number}>();
  const prune=()=>{const t=now();for(const [key,s] of sessions)if(t>=s.expires||t-s.lastSeen>=idle)sessions.delete(key);};

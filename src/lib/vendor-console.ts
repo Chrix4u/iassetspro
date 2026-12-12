@@ -1,4 +1,4 @@
-import {mayPrepareCommercialRequest,prepareSettlementDraft} from './vendor-commercial-draft';
+import {mayPrepareCommercialRequest,prepareSettlementDraft,mayPrepareCatalog,billingDraftOptions,prepareBillingDraft,type BillingDraftKind} from './vendor-commercial-draft';
 import {commercialInvoiceDetail,commercialInvoicePage} from './vendor-commercial-aging';
 import {commercialInvoiceStatement,commercialSettlementStatement} from './vendor-commercial-statement';
 import {commercialCustomerView} from './vendor-commercial-journal';
@@ -6,7 +6,7 @@ import {createOwnerSessions} from './vendor-console-session';
 import {ownerLogin} from './vendor-console-login';
 import type {OwnerMfaStore,OwnerMfaMode} from './vendor-owner-mfa-store';
 import {timingSafeEqual,randomBytes} from 'node:crypto';
-import {page,listPage,detailPage,draftPage,requestsPage,mayReadRequests,ownerMenu,draftEnhancement,portfolioPage,securityPage,receiptReviewPage,commercialPage,invoiceDetailPage,commercialSettlementDraftPage,type PortfolioEntry} from './vendor-console-views';
+import {page,listPage,detailPage,draftPage,requestsPage,mayReadRequests,ownerMenu,draftEnhancement,portfolioPage,securityPage,receiptReviewPage,commercialPage,invoiceDetailPage,commercialSettlementDraftPage,commercialBillingDraftPage,type PortfolioEntry} from './vendor-console-views';
 import { authenticateConsoleOperator, canInspectCustomer, type VendorConsoleOperator } from './vendor-console-operators';
 import { createLicenseDraft } from './vendor-license-draft';
 import type { RequestStatus } from './vendor-request-status';
@@ -74,9 +74,23 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
   }catch{return send(503,page('Unavailable','<h1>Operator registry unavailable</h1>'));}
   const draftPath=/^\/customer\/([a-zA-Z0-9_-]{1,63})\/license-draft$/.exec(req.url??'');
   const settlementDraftPath=/^\/commercial\/customer\/([A-Za-z0-9_-]{1,63})\/invoice\/([A-Za-z0-9_-]{1,128})\/settlement-draft$/.exec(req.url??'');
-  if(req.method!=='GET'&&!(req.method==='POST'&&(draftPath||settlementDraftPath))){res.setHeader('Allow','GET');return send(405,page('Read only','<h1>Read-only console</h1>'));}
-  if((draftPath||settlementDraftPath)&&req.method==='POST'&&(req.headers.origin!==expectedOrigin||req.headers['content-type']!=='application/x-www-form-urlencoded'))return send(403,page('Forbidden','<h1>Same-origin form required</h1>'));
+  const billingPath=/^\/commercial\/customer\/([A-Za-z0-9_-]{1,63})\/(subscription|invoice)-draft$/.exec(req.url??'');
+  const priceDraft=req.url==='/commercial/catalog/price-draft';
+  if(req.method!=='GET'&&!(req.method==='POST'&&(draftPath||settlementDraftPath||billingPath||priceDraft))){res.setHeader('Allow','GET');return send(405,page('Read only','<h1>Read-only console</h1>'));}
+  if((draftPath||settlementDraftPath||billingPath||priceDraft)&&req.method==='POST'&&(req.headers.origin!==expectedOrigin||req.headers['content-type']!=='application/x-www-form-urlencoded'))return send(403,page('Forbidden','<h1>Same-origin form required</h1>'));
   try{
+   if(billingPath||priceDraft){
+    const customerId=priceDraft?null:billingPath![1],kind=(priceDraft?'price':billingPath![2]) as BillingDraftKind;
+    if(customerId===null?!mayPrepareCatalog(operator):!mayPrepareCommercialRequest(operator,customerId)){deps.audit({operatorId:operator.id,action:'commercial-draft',outcome:'denied'});return send(404,page('Not found','<h1>Billing request unavailable</h1>'));}
+    const journal=deps.commercialJournal?.();if(journal===undefined)throw new Error('Commercial evidence unavailable');
+    const customers=new Set(deps.list().map(c=>c.id)),now=new Date();if(customerId!==null&&!customers.has(customerId))return send(404,page('Not found','<h1>Customer unavailable</h1>'));
+    const options=billingDraftOptions(journal,customers,operator,customerId,now);
+    res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+    if(req.method==='GET')return send(200,commercialBillingDraftPage(kind,customerId,options));
+    let draft;try{draft=prepareBillingDraft(journal,customers,operator,kind,customerId,await readDraftForm(req),now);}catch{deps.audit({operatorId:operator.id,action:'commercial-draft',outcome:'denied'});return send(400,commercialBillingDraftPage(kind,customerId,options,true));}
+    deps.audit({operatorId:operator.id,action:'commercial-draft',outcome:'allowed',...(customerId?{customerId}:{})});
+    res.setHeader('Content-Type','application/json; charset=utf-8');res.setHeader('Content-Disposition','attachment; filename=iassetspro-unsigned-billing-request.json');res.statusCode=200;res.end(JSON.stringify(draft,null,2));return;
+   }
    if(settlementDraftPath){
     const [,customerId,invoiceId]=settlementDraftPath;
     if(!mayPrepareCommercialRequest(operator,customerId)){deps.audit({operatorId:operator.id,action:'commercial-draft',customerId,outcome:'denied'});return send(404,page('Not found','<h1>Settlement request unavailable</h1>'));}
@@ -94,7 +108,7 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
    if(commercialList||invoicePath||req.url==='/commercial/invoices.csv'||req.url==='/commercial/settlements.csv'){
     if(!operator.commercialCustomers?.length){deps.audit({operatorId:operator.id,action:'commercial',outcome:'denied'});return send(404,page('Not found','<h1>Commercial workspace unavailable</h1>'));}
     if(invoicePath&&(!operator.commercialCustomers.includes(invoicePath[1])||!canInspectCustomer(operator,invoicePath[1]))){deps.audit({operatorId:operator.id,action:'commercial',outcome:'denied'});return send(404,page('Not found','<h1>Invoice unavailable</h1>'));}
-    try{const journal=deps.commercialJournal?.();if(journal===undefined)throw new Error('Commercial records unavailable');const customers=deps.list();const now=new Date(),view=commercialCustomerView(journal,new Set(customers.map(c=>c.id)),operator.commercialCustomers.filter(id=>canInspectCustomer(operator!,id)),now);if(req.url==='/commercial/invoices.csv'||req.url==='/commercial/settlements.csv'){const settlement=req.url==='/commercial/settlements.csv';const statement=settlement?commercialSettlementStatement(view,now):commercialInvoiceStatement(view,now);deps.audit({operatorId:operator.id,action:'commercial',outcome:'allowed'});res.setHeader('Content-Type','text/csv; charset=utf-8');res.setHeader('Content-Disposition',settlement?'attachment; filename=iassetspro-recorded-settlements.csv':'attachment; filename=iassetspro-recorded-invoices.csv');res.statusCode=200;res.end(statement);return;}if(invoicePath){const detail=commercialInvoiceDetail(view,invoicePath[1],invoicePath[2],now);if(!detail){deps.audit({operatorId:operator.id,action:'commercial',outcome:'denied'});return send(404,page('Not found','<h1>Invoice unavailable</h1>'));}deps.audit({operatorId:operator.id,action:'commercial',outcome:'allowed'});return send(200,invoiceDetailPage(detail,mayPrepareCommercialRequest(operator,invoicePath[1])));}const offset=Number(commercialList?.[1]??0);try{commercialInvoicePage(view,offset);}catch{return send(404,page('Not found','<h1>Invoice page unavailable</h1>'));}deps.audit({operatorId:operator.id,action:'commercial',outcome:'allowed'});return send(200,commercialPage(view,offset,now));}
+    try{const journal=deps.commercialJournal?.();if(journal===undefined)throw new Error('Commercial records unavailable');const customers=deps.list();const now=new Date(),view=commercialCustomerView(journal,new Set(customers.map(c=>c.id)),operator.commercialCustomers.filter(id=>canInspectCustomer(operator!,id)),now);if(req.url==='/commercial/invoices.csv'||req.url==='/commercial/settlements.csv'){const settlement=req.url==='/commercial/settlements.csv';const statement=settlement?commercialSettlementStatement(view,now):commercialInvoiceStatement(view,now);deps.audit({operatorId:operator.id,action:'commercial',outcome:'allowed'});res.setHeader('Content-Type','text/csv; charset=utf-8');res.setHeader('Content-Disposition',settlement?'attachment; filename=iassetspro-recorded-settlements.csv':'attachment; filename=iassetspro-recorded-invoices.csv');res.statusCode=200;res.end(statement);return;}if(invoicePath){const detail=commercialInvoiceDetail(view,invoicePath[1],invoicePath[2],now);if(!detail){deps.audit({operatorId:operator.id,action:'commercial',outcome:'denied'});return send(404,page('Not found','<h1>Invoice unavailable</h1>'));}deps.audit({operatorId:operator.id,action:'commercial',outcome:'allowed'});return send(200,invoiceDetailPage(detail,mayPrepareCommercialRequest(operator,invoicePath[1])));}const offset=Number(commercialList?.[1]??0);try{commercialInvoicePage(view,offset);}catch{return send(404,page('Not found','<h1>Invoice page unavailable</h1>'));}deps.audit({operatorId:operator.id,action:'commercial',outcome:'allowed'});return send(200,commercialPage(view,offset,now,customers.filter(c=>mayPrepareCommercialRequest(operator!,c.id)).map(c=>c.id),mayPrepareCatalog(operator)));}
     catch{deps.audit({operatorId:operator.id,action:'commercial',outcome:'failed'});return send(503,commercialPage(null));}
    }
    if(req.url==='/security')return send(200,securityPage(operator,proxy?sessions.count(operator):null,operator.mfaGeneration?deps.mfa?.status(operator.id,operator.mfaGeneration):undefined));

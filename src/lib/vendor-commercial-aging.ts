@@ -25,7 +25,7 @@ export function commercialInvoiceDetail(view:View,customerId:string,invoiceId:st
  const subscription=view.subscriptions.find(s=>s.customerId===customerId&&s.subscriptionId===invoice.subscriptionId);
  const price=view.prices.find(p=>p.priceId===subscription?.priceId);
  if(!subscription||!price)throw new Error('Incomplete commercial evidence');
- return {invoice,subscription,price,bucket:invoice.outstanding===0?null:receivableBucket(invoice.dueAt,now)};
+ return {invoice,subscription,price,settlements:view.settlements.filter(s=>s.customerId===customerId&&s.invoiceId===invoiceId),bucket:invoice.outstanding===0?null:receivableBucket(invoice.dueAt,now)};
 }
 export function commercialInvoicePage(view:View,offset:number){
  if(!Number.isSafeInteger(offset)||offset<0||offset%25!==0||offset>0&&offset>=view.invoices.length)throw new Error('Invalid invoice page');

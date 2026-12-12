@@ -13,3 +13,7 @@ The existing private owner append preview now includes the exact transaction kin
 ## Recorded settlement history
 
 Invoice details now show up to the latest 100 validated journal movements with exact currency amounts and linked payment event IDs for refunds. The complete scoped settlement history CSV includes all authorized movements in journal order, observation time, and recorded time; it excludes raw provider references and event actors. It does not verify provider settlement or permit browser writes.
+
+## Unsigned browser settlement requests
+
+A separately enrolled commercialRequestCustomers scope (a subset of commercialCustomers) permits a named operator to prepare a receipt or refund proposal on an existing authorized invoice. The form validates the proposed exact currency movement against the current scoped journal, derives the actor and target server-side, and downloads an unsigned private JSON proposal with observed impact. It does not store, approve, apply or publish an event, authenticate provider evidence, or authorize money movement. Treat the downloaded event and transaction references as private. An independently authorized owner must verify actual evidence, stage the exact proposed event and policy in the existing root-private workflow, obtain a fresh canonical preview digest and separately approve before applying. Scope changes invalidate existing sessions. No production scope is granted by this feature.

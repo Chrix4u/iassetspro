@@ -26,6 +26,26 @@ test('Standalone Repairs: manual machine without Assets, Inventory, Tools or PM,
   const login=await request.post('/api/auth/login',{data:{username:adminUser.username,password:'TestPass123!'}});
   expect(login.status()).toBe(200);const admin=(await login.json()).data.token as string;
   const catalog=await apiCall(admin,'GET','/api/modules');expect(catalog.status).toBe(200);
+  // Rehearse the exact licensed-but-inactive Repairs state seen at the pilot.
+  const repairModule=catalog.data.data.find((m:{code:string})=>m.code==='repairs');
+  expect(repairModule).toMatchObject({isLicensed:true,isOperational:true});
+  const repairPath='/api/modules/'+repairModule.id;
+  expect((await apiCall(admin,'PATCH',repairPath,{isEnabled:false})).data.data).toMatchObject({isLicensed:true,isOperational:false});
+  expect((await apiCall(requester,'PATCH',repairPath,{isEnabled:true})).status).toBe(403);
+  expect((await apiCall(planner,'GET','/api/repairs/kpi')).status).toBe(403);
+  const activationContext=await browser.newContext();
+  try{
+   await activationContext.addInitScript(token=>localStorage.setItem('eam_token',token),admin);
+   const page=await activationContext.newPage();
+   await page.setViewportSize({width:390,height:844});
+   await page.goto('/#/settings-modules');
+   const activate=page.getByRole('switch',{name:'Activate '+repairModule.name,exact:true});
+   await expect(activate).toBeEnabled({timeout:30000});
+   await activate.click();
+   await expect(page.getByRole('switch',{name:'Deactivate '+repairModule.name,exact:true})).toBeChecked({timeout:30000});
+   await expect.poll(async()=>{const res=await apiCall(admin,'GET','/api/modules');return res.data.data.find((m:{code:string})=>m.code==='repairs')?.isOperational;}).toBe(true);
+   expect((await apiCall(requester,'GET','/api/modules')).data.data.some((m:{code:string})=>m.code==='repairs')).toBe(true);
+  }finally{await activationContext.close();}
   const assetModule=catalog.data.data.find((m:{code:string})=>m.code==='assets');
   expect(assetModule).toMatchObject({isLicensed:true,isOperational:false});
   expect((await apiCall(requester,'GET','/api/modules')).data.data.some((m:{code:string})=>m.code==='assets')).toBe(false);

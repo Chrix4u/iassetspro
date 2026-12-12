@@ -891,22 +891,28 @@ export function SettingsModulesPage() {
   const [modules, setModules] = useState<Module[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const activationInFlight = React.useRef(false);
   const { hasPermission, isAdmin } = useAuthStore();
   const refreshModules = useNavigationStore(s => s.refreshModules);
   const canManage = isAdmin() || hasPermission('modules.manage');
 
-  useEffect(() => {
-    let active = true;
-    api.get<Module[]>('/api/modules').then(res => {
-      if (!active) return;
-      if (res.success && res.data) setModules(res.data);
-    }).catch(() => {
-      // Silently handle error
-    }).finally(() => {
-      if (active) setLoading(false);
-    });
-    return () => { active = false; };
+  const loadModules = useCallback(async () => {
+    setLoading(true);
+    setLoadError('');
+    try {
+      const res = await api.get<Module[]>('/api/modules');
+      if (!res.success || !Array.isArray(res.data)) throw new Error(res.error || 'Module catalog unavailable');
+      setModules(res.data);
+    } catch {
+      setModules([]);
+      setLoadError('The module catalog could not be verified. Retry before changing any activation settings.');
+    } finally {
+      setLoading(false);
+    }
   }, []);
+  useEffect(() => { void loadModules(); }, [loadModules]);
 
   // Derived stats
   const stats = useMemo(() => {
@@ -932,20 +938,38 @@ export function SettingsModulesPage() {
   const activationModules = filteredModules.filter(m => m.isLicensed || m.isCore);
 
   const handleEnableToggle = async (mod: Module) => {
-    if (mod.isCore && mod.isEnabled) return;
-    if (!mod.isLicensed && !mod.isCore) {
-      toast.error('Module must be licensed by vendor before it can be enabled');
-      return;
-    }
-    const nextIsEnabled = !mod.isEnabled;
-    const res = await api.put(`/api/modules/${mod.id}`, { isEnabled: nextIsEnabled });
-    if (res.success) {
+    if (activationInFlight.current || !canManage || mod.isCore || mod.activationLocked || mod.installationProfile === 'repairs-pilot' || mod.isLicensed !== true) return;
+    activationInFlight.current = true;
+    setPendingId(mod.id);
+    const nextIsEnabled = mod.isEnabled !== true;
+    try {
+      const res = await api.put<Module>(`/api/modules/${mod.id}`, { isEnabled: nextIsEnabled });
+      if (!res.success) {
+        toast.error(res.error || 'Failed to update module');
+        return;
+      }
       const snapshot = await api.get<Module[]>('/api/modules');
-      if (snapshot.success && snapshot.data) setModules(snapshot.data);
-      toast.success(`${mod.name} ${nextIsEnabled ? 'activated' : 'deactivated'}`);
-      await refreshModules(); // sync sidebar immediately
-    } else {
-      toast.error(res.error || 'Failed to update module');
+      if (!snapshot.success || !Array.isArray(snapshot.data)) {
+        setLoadError('Activation was submitted, but the resulting module state could not be verified. Retry the catalog before making another change.');
+        setModules([]);
+        toast.warning('Activation result could not be verified');
+        return;
+      }
+      setModules(snapshot.data);
+      const observed = snapshot.data.find(row => row.id === mod.id);
+      if (observed?.isEnabled === nextIsEnabled && observed.isOperational === nextIsEnabled) {
+        toast.success(`${mod.name} ${nextIsEnabled ? 'activated' : 'deactivated'}`);
+      } else {
+        toast.warning('The requested operational state was not confirmed. Review the current module status.');
+      }
+    } catch {
+      setModules([]);
+      setLoadError('The activation result is uncertain. Reload the catalog before retrying.');
+      toast.error('Activation result could not be verified');
+    } finally {
+      await refreshModules();
+      setPendingId(null);
+      activationInFlight.current = false;
     }
   };
 
@@ -958,6 +982,17 @@ export function SettingsModulesPage() {
   };
 
   if (loading) return <LoadingSkeleton />;
+  if (loadError) return (
+    <div className="page-content">
+      <h1 className="text-2xl font-bold tracking-tight">Module Activation</h1>
+      <Alert variant="destructive">
+        <AlertCircle className="h-4 w-4" />
+        <AlertTitle>Module catalog unavailable</AlertTitle>
+        <AlertDescription>{loadError}</AlertDescription>
+      </Alert>
+      <Button onClick={() => void loadModules()} disabled={pendingId !== null}>Retry module catalog</Button>
+    </div>
+  );
 
   return (
     <div className="page-content">
@@ -1070,15 +1105,18 @@ export function SettingsModulesPage() {
                     </div>
                     {canManage && (
                       <Switch
-                        checked={isEnabled}
+                        checked={mod.isCore || mod.isEnabled === true}
                         onCheckedChange={() => handleEnableToggle(mod)}
-                        disabled={mod.isCore || mod.activationLocked}
+                        disabled={pendingId !== null || mod.isCore || mod.activationLocked || mod.installationProfile === 'repairs-pilot'}
                         className="shrink-0"
-                        aria-label={`${isEnabled ? 'Deactivate' : 'Activate'} ${mod.name}`}
+                        aria-label={`${mod.isEnabled ? 'Deactivate' : 'Activate'} ${mod.name}`}
                       />
                     )}
                   </div>
 
+                  {pendingId === mod.id && <p role="status" className="mt-2 text-xs text-muted-foreground">Verifying activation…</p>}
+                  {mod.activationLocked && !mod.isCore && <p className="mt-2 text-xs text-muted-foreground">Activation is locked. Contact Lightworld Technologies.</p>}
+                  {mod.installationProfile === 'repairs-pilot' && !mod.isCore && <p className="mt-2 text-xs text-muted-foreground">Fixed pilot configuration; activation is managed by the deployment owner.</p>}
                   {/* Module meta */}
                   <div className="flex items-center gap-2 mt-3">
                     <Badge variant="outline" className="text-[10px] font-mono">{mod.code}</Badge>

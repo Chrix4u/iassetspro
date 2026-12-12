@@ -156,4 +156,31 @@ describe('private vendor browser console HTTP boundary',()=>{
   }finally{handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses});}
  });
 
+ it('downloads only scoped unsigned settlement drafts and leaves the journal unchanged',async()=>{
+  const at='2026-01-01T00:00:00.000Z',base={at,actor:'fixture-owner'},journal=[{...base,id:'p',kind:'price',packageId:'repairs',priceId:'price1',currency:'GHS',amount:10000,modules:['repairs']},{...base,id:'s',kind:'subscription',customerId:'pilot',subscriptionId:'sub1',priceId:'price1',startsAt:at,endsAt:'2027-01-01T00:00:00.000Z'},{...base,id:'i',kind:'invoice',customerId:'pilot',subscriptionId:'sub1',invoiceId:'invoice1',dueAt:'2027-01-01T00:00:00.000Z'},{...base,id:'pay1',kind:'payment',customerId:'pilot',invoiceId:'invoice1',reference:'original-private-ref',currency:'GHS',amount:2000}];
+  const snapshot=JSON.stringify(journal),commercialJournal=vi.fn(()=>journal),path='/commercial/customer/pilot/invoice/invoice1/settlement-draft';
+  const form={authorization:auth,origin:'http://'+host,'content-type':'application/x-www-form-urlencoded'};
+  const body='kind=payment&eventId=pay2&reference=new-ref&paymentReference=&amount=12.34&requestReference=review-1';
+  handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses,commercialJournal});
+  try{
+   operators.mockReturnValue([{...records[0],commercialCustomers:['pilot']},records[1]]);
+   expect((await call(path,{authorization:auth})).status).toBe(404);
+   expect((await call(path,form,'POST',body)).status).toBe(404);expect(commercialJournal).not.toHaveBeenCalled();
+   const scoped={...records[0],commercialCustomers:['pilot'],commercialRequestCustomers:['pilot']};operators.mockReturnValue([scoped,records[1]]);
+   expect((await call(path.replace('/pilot/','/other/'),form,'POST',body)).status).toBe(404);
+   expect((await call(path,{...form,origin:'https://foreign.example'},'POST',body)).status).toBe(403);
+   expect(commercialJournal).not.toHaveBeenCalled();
+   const landing=await call(path,{authorization:auth});expect(landing.status).toBe(200);expect(landing.body).toContain('Unsigned request only');expect(landing.body).not.toContain('original-private-ref');
+   expect((await call(path.replace('/settlement-draft',''),{authorization:auth})).body).toContain('Prepare settlement request');
+   const result=await call(path,form,'POST',body);expect(result.status).toBe(200);expect(result.headers['content-disposition']).toContain('unsigned-settlement-request.json');
+   expect(JSON.parse(result.body)).toMatchObject({draftOnly:true,status:'unsigned',requestedBy:'vendor',event:{kind:'payment',actor:'vendor',customerId:'pilot',invoiceId:'invoice1',currency:'GHS',amount:1234},observedImpact:{before:{outstandingMinor:8000},after:{outstandingMinor:6766}},providerVerificationPerformed:false});
+   expect(result.body).not.toContain('original-private-ref');expect(result.body).not.toContain('reviewDigest');
+   const refund=body.replace('kind=payment','kind=refund').replace('paymentReference=','paymentReference=original-private-ref');
+   expect(JSON.parse((await call(path,form,'POST',refund)).body)).toMatchObject({event:{kind:'refund',amount:1234},observedImpact:{after:{outstandingMinor:9234}}});
+   for(const invalid of [body+'&amount=1',body+'&actor=forged',body.replace('12.34','1.001'),body.replace('12.34','80.01'),body.replace('new-ref','original-private-ref'),refund.replace('12.34','20.01')])expect((await call(path,form,'POST',invalid)).status).toBe(400);
+   expect(JSON.stringify(journal)).toBe(snapshot);
+   expect(()=>parseConsoleOperators({version:1,operators:[{...scoped,commercialRequestCustomers:['other']}]})).toThrow();
+  }finally{handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses});}
+ });
+
 });

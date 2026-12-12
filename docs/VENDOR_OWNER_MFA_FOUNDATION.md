@@ -1,0 +1,5 @@
+# Super Admin MFA foundation
+
+The owner TOTP primitive uses standard RFC 6238 HMAC-SHA1 with a random 160-bit canonical Base32 secret, six decimal digits, 30-second steps and a one-step clock tolerance. Published RFC test vectors verify interoperability. A verification succeeds only if the caller's atomic counter claim succeeds; previously accepted or older counters are refused. Do not treat a matching code alone as authentication.
+
+This source component is deliberately not connected to the live login route. It must not be used until an enrollment flow verifies possession, a separate private encrypted credential store and durable atomic replay state are commissioned, all authentication paths enforce the second factor, rate limits and audit events are reviewed, and recovery/rotation/session revocation are tested. Never log or commit authenticator secrets or codes. Clock rollback must not reset replay counters. A counter-store error must deny login. The test claim is an in-memory fixture, not durable production replay storage. No owner account, login policy or recovery mechanism has been modified by this change.

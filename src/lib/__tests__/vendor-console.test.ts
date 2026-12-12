@@ -183,4 +183,35 @@ describe('private vendor browser console HTTP boundary',()=>{
   }finally{handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses});}
  });
 
+ it('prepares catalog, subscription and invoice proposals under explicit scopes without recording them',async()=>{
+  const at='2026-01-01T00:00:00.000Z',base={at,actor:'fixture-owner'},journal=[{...base,id:'p',kind:'price',packageId:'repairs',priceId:'price1',currency:'GHS',amount:10000,modules:['repairs']},{...base,id:'s',kind:'subscription',customerId:'pilot',subscriptionId:'sub1',priceId:'price1',startsAt:at,endsAt:'2027-01-01T00:00:00.000Z'},{...base,id:'private-p',kind:'price',packageId:'other-plan',priceId:'other-price',currency:'USD',amount:9900,modules:['assets']}];
+  const before=JSON.stringify(journal),commercialJournal=vi.fn(()=>journal);
+  const price='/commercial/catalog/price-draft',sub='/commercial/customer/pilot/subscription-draft',invoice='/commercial/customer/pilot/invoice-draft';
+  const form={authorization:auth,origin:'http://'+host,'content-type':'application/x-www-form-urlencoded'},ownerForm={...form,authorization:secondAuth};
+  const common='eventId=event2&requestReference=review2&',priceBody=common+'packageId=repairs&priceId=price2&currency=GHS&amount=150.25&modules=repairs,work_orders';
+  const subscriptionBody=common+'subscriptionId=sub2&priceId=price1&startsAt=2027-01-01&endsAt=2028-01-01',invoiceBody=common+'subscriptionId=sub1&invoiceId=i1&dueAt=2099-12-31';
+  const scoped={...records[0],commercialCustomers:['pilot'],commercialRequestCustomers:['pilot']},owner={...records[1],commercialCustomers:['pilot'],commercialRequestCustomers:['pilot'],commercialCatalog:true as const};
+  handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses,commercialJournal});
+  try{
+   operators.mockReturnValue([scoped,owner]);
+   expect((await call(price,{authorization:auth})).status).toBe(404);expect((await call(price,form,'POST',priceBody)).status).toBe(404);
+   expect((await call(sub.replace('/pilot/','/other/'),form,'POST',subscriptionBody)).status).toBe(404);expect(commercialJournal).not.toHaveBeenCalled();
+   const catalog=await call(price,{authorization:secondAuth});expect(catalog.status).toBe(200);expect(catalog.body).toContain('New package price version');
+   const subForm=await call(sub,{authorization:auth});expect(subForm.status).toBe(200);expect(subForm.body).toContain('price1');expect(subForm.body).not.toContain('other-price');
+   expect((await call(sub,{authorization:secondAuth})).body).toContain('other-price');
+   expect((await call('/commercial',{authorization:auth})).body).toContain('/commercial/customer/pilot/subscription-draft');
+   expect((await call('/commercial',{authorization:auth})).body).not.toContain('/commercial/catalog/price-draft');
+   expect((await call('/commercial',{authorization:secondAuth})).body).toContain('/commercial/catalog/price-draft');
+   expect((await call(price,{...ownerForm,origin:'https://foreign.example'},'POST',priceBody)).status).toBe(403);
+   const proposed=await call(price,ownerForm,'POST',priceBody);expect(proposed.status).toBe(200);expect(JSON.parse(proposed.body)).toMatchObject({draftOnly:true,status:'unsigned',event:{kind:'price',actor:'reviewer',priceId:'price2',amount:15025,modules:['repairs','work_orders']}});
+   const renewal=await call(sub,form,'POST',subscriptionBody);expect(renewal.status).toBe(200);expect(JSON.parse(renewal.body)).toMatchObject({event:{kind:'subscription',customerId:'pilot',startsAt:'2027-01-01T00:00:00.000Z',endsAt:'2028-01-01T00:00:00.000Z'},observedImpact:{subscription:{price:{amountMinor:10000}}}});
+   const bill=await call(invoice,form,'POST',invoiceBody);expect(bill.status).toBe(200);expect(JSON.parse(bill.body)).toMatchObject({event:{kind:'invoice',customerId:'pilot',invoiceId:'i1'},observedImpact:{after:{invoicedMinor:10000,outstandingMinor:10000}}});
+   for(const invalid of [subscriptionBody.replace('price1','other-price'),subscriptionBody.replace('2027-01-01','2026-12-01'),subscriptionBody.replace('2027-01-01','2027-02-30'),subscriptionBody+'&customerId=other'])expect((await call(sub,form,'POST',invalid)).status).toBe(400);
+   expect((await call(price,ownerForm,'POST',priceBody.replace('price2','price1'))).status).toBe(400);
+   expect((await call(invoice,form,'POST',invoiceBody.replace('sub1','foreign'))).status).toBe(400);
+   expect(()=>parseConsoleOperators({version:1,operators:[{...scoped,commercialCatalog:true}]})).toThrow();
+   expect(JSON.stringify(journal)).toBe(before);
+  }finally{handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses});}
+ });
+
 });

@@ -29,10 +29,12 @@ function parse(raw:unknown):CommercialEvent{
 type Price=Extract<CommercialEvent,{kind:'price'}>;
 type Subscription=Extract<CommercialEvent,{kind:'subscription'}>;
 type Invoice={id:string;customerId:string;subscriptionId:string;currency:Currency;amount:number;paid:number;refunded:number;dueAt:string};
-type Payment={invoiceId:string;amount:number;refunded:number};
+type Payment={invoiceId:string;eventId:string;amount:number;refunded:number};
+export type RecordedSettlement={eventId:string;at:string;kind:'payment'|'refund';customerId:string;invoiceId:string;currency:Currency;amount:number;linkedPaymentEventId:string|null};
 export function projectCommercialJournal(raw:unknown,customerIds:ReadonlySet<string>,asOf=new Date()){
  if(!Array.isArray(raw)||raw.length>10000||!Number.isFinite(asOf.getTime()))throw new Error('Invalid commercial journal');
  const events=new Set<string>(),refs=new Set<string>(),prices=new Map<string,Price>(),subs=new Map<string,Subscription>(),invoices=new Map<string,Invoice>(),payments=new Map<string,Payment>();
+ const settlements:RecordedSettlement[]=[];
  let last='';
  for(const item of raw){
   const e=parse(item);
@@ -57,20 +59,22 @@ export function projectCommercialJournal(raw:unknown,customerIds:ReadonlySet<str
   if(!i||i.customerId!==e.customerId||i.currency!==e.currency||refs.has(e.reference))throw new Error('Settlement target, currency or reference mismatch');
   if(e.kind==='payment'){
    if(e.amount>i.amount-i.paid+i.refunded)throw new Error('Payment exceeds outstanding amount');
-   i.paid+=e.amount;payments.set(e.reference,{invoiceId:i.id,amount:e.amount,refunded:0});
+   i.paid+=e.amount;payments.set(e.reference,{invoiceId:i.id,eventId:e.id,amount:e.amount,refunded:0});
+   settlements.push({eventId:e.id,at:e.at,kind:'payment',customerId:e.customerId,invoiceId:i.id,currency:e.currency,amount:e.amount,linkedPaymentEventId:null});
   }else{
    const p=payments.get(e.paymentReference);
    if(!p||p.invoiceId!==i.id||e.amount>p.amount-p.refunded)throw new Error('Refund exceeds linked payment');
    p.refunded+=e.amount;i.refunded+=e.amount;
+   settlements.push({eventId:e.id,at:e.at,kind:'refund',customerId:e.customerId,invoiceId:i.id,currency:e.currency,amount:e.amount,linkedPaymentEventId:p.eventId});
   }
   if(!Number.isSafeInteger(i.paid)||!Number.isSafeInteger(i.refunded))throw new Error('Settlement exceeds safe integer');
   refs.add(e.reference);
  }
- return {prices:[...prices.values()],subscriptions:[...subs.values()].map(s=>({...s,status:asOf.toISOString()<s.startsAt?'scheduled':asOf.toISOString()>=s.endsAt?'expired':'active'})),invoices:[...invoices.values()].map(i=>({...i,outstanding:i.amount-i.paid+i.refunded,status:i.paid-i.refunded===i.amount?'paid':Date.parse(i.dueAt)<asOf.getTime()?'overdue':i.paid-i.refunded>0?'partial':'open'}))};
+ return {settlements,prices:[...prices.values()],subscriptions:[...subs.values()].map(s=>({...s,status:asOf.toISOString()<s.startsAt?'scheduled':asOf.toISOString()>=s.endsAt?'expired':'active'})),invoices:[...invoices.values()].map(i=>({...i,outstanding:i.amount-i.paid+i.refunded,status:i.paid-i.refunded===i.amount?'paid':Date.parse(i.dueAt)<asOf.getTime()?'overdue':i.paid-i.refunded>0?'partial':'open'}))};
 }
 export function commercialCustomerView(journal:unknown,customerIds:ReadonlySet<string>,allowed:'all'|readonly string[],now=new Date()){
  const p=projectCommercialJournal(journal,customerIds,now),visible=(id:string)=>allowed==='all'||allowed.includes(id);
- return {subscriptions:p.subscriptions.filter(s=>visible(s.customerId)),invoices:p.invoices.filter(i=>visible(i.customerId)),prices:p.prices.filter(pv=>allowed==='all'||p.subscriptions.some(s=>visible(s.customerId)&&s.priceId===pv.priceId)).map(({priceId,packageId,amount,currency,modules})=>({priceId,packageId,amount,currency,modules}))};
+ return {settlements:p.settlements.filter(s=>visible(s.customerId)),subscriptions:p.subscriptions.filter(s=>visible(s.customerId)),invoices:p.invoices.filter(i=>visible(i.customerId)),prices:p.prices.filter(pv=>allowed==='all'||p.subscriptions.some(s=>visible(s.customerId)&&s.priceId===pv.priceId)).map(({priceId,packageId,amount,currency,modules})=>({priceId,packageId,amount,currency,modules}))};
 }
 
 

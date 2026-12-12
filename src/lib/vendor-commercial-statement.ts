@@ -13,3 +13,11 @@ export function commercialInvoiceStatement(view:ReturnType<typeof commercialCust
  const rows=view.invoices.slice().sort((a,b)=>a.customerId.localeCompare(b.customerId)||a.id.localeCompare(b.id)).map(i=>[observed,i.customerId,i.id,i.subscriptionId,i.currency,formatMinorUnits(String(i.amount)),formatMinorUnits(String(i.paid)),formatMinorUnits(String(i.refunded)),formatMinorUnits(String(i.paid-i.refunded)),formatMinorUnits(String(i.outstanding)),i.dueAt,i.status,'operator_recorded_not_provider_verified']);
  return [header,...rows].map(row=>row.map(cell).join(',')).join('\r\n')+'\r\n';
 }
+
+/** Recorded movements only; no actors, raw provider references or inferred payment status. */
+export function commercialSettlementStatement(view:ReturnType<typeof commercialCustomerView>,now=new Date()){
+ if(!Number.isFinite(now.getTime()))throw new Error('Valid observation required');
+ const header=['observed_at_utc','recorded_at_utc','customer_id','invoice_id','event_id','kind','linked_payment_event_id','currency','amount','settlement_evidence'];
+ const rows=view.settlements.map(s=>[now.toISOString(),s.at,s.customerId,s.invoiceId,s.eventId,s.kind,s.linkedPaymentEventId??'',s.currency,formatMinorUnits(String(s.amount)),'operator_recorded_not_provider_verified']);
+ return [header,...rows].map(row=>row.map(cell).join(',')).join('\r\n')+'\r\n';
+}

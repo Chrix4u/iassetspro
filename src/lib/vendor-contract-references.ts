@@ -2,8 +2,8 @@
 import {randomUUID} from 'node:crypto';
 import type {VendorCustomer} from './vendor-customer-registry';
 import type {RequestReceipt} from './vendor-request-ledger';
-export type ContractReference={customerId:string;code:string;label:string};
-export type ContractOption={code:string;label:string;source:'registered contract'|'saved request'};
+export type ContractReference={customerId:string;code:string;label:string;source?:'registered contract'|'recorded entitlement'};
+export type ContractOption={code:string;label:string;source:'registered contract'|'recorded entitlement'|'saved request'};
 const code=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
 export function parseContractReferences(raw:unknown,customers:readonly VendorCustomer[]):ContractReference[]{
  if(!raw||typeof raw!=='object'||Array.isArray(raw))throw new Error('Invalid contract registry');
@@ -13,13 +13,13 @@ export function parseContractReferences(raw:unknown,customers:readonly VendorCus
  return r.contracts.map((v:unknown)=>{
   if(!v||typeof v!=='object'||Array.isArray(v))throw new Error('Invalid contract record');
   const row=v as Record<string,unknown>;
-  if(Object.keys(row).length!==3||!code(row.customerId)||!known.has(row.customerId)||!code(row.code)||typeof row.label!=='string'||row.label.length<1||row.label.length>160||/[\x00-\x1f\x7f]/.test(row.label)||seen.has(row.code.toUpperCase()))throw new Error('Invalid or duplicate contract code');
-  seen.add(row.code.toUpperCase());return {customerId:row.customerId,code:row.code,label:row.label};
+  if(!Object.keys(row).every(k=>['customerId','code','label','source'].includes(k))||(row.source!==undefined&&row.source!=='registered contract'&&row.source!=='recorded entitlement')||!code(row.customerId)||!known.has(row.customerId)||!code(row.code)||typeof row.label!=='string'||row.label.length<1||row.label.length>160||/[\x00-\x1f\x7f]/.test(row.label)||seen.has(row.code.toUpperCase()))throw new Error('Invalid or duplicate contract code');
+  seen.add(row.code.toUpperCase());return {customerId:row.customerId,code:row.code,label:row.label,...(row.source?{source:row.source}:{})};
  });
 }
 export function contractOptions(customer:VendorCustomer,registry:readonly ContractReference[],receipts:readonly RequestReceipt[]):ContractOption[]{
  const options=new Map<string,ContractOption>();
- for(const c of registry)if(c.customerId===customer.id)options.set(c.code.toUpperCase(),{code:c.code,label:c.label,source:'registered contract'});
+ for(const c of registry)if(c.customerId===customer.id)options.set(c.code.toUpperCase(),{code:c.code,label:c.label,source:c.source??'registered contract'});
  const foreign=new Set(registry.filter(c=>c.customerId!==customer.id).map(c=>c.code.toUpperCase()));
  for(const r of receipts){
   const d=r.draft,c=d.manifest.reference,k=c.toUpperCase();

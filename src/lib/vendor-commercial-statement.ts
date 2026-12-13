@@ -1,4 +1,4 @@
-import {formatMinorUnits,type commercialCustomerView} from './vendor-commercial-journal';
+import {commercialPortfolio,formatMinorUnits,type commercialCustomerView} from './vendor-commercial-journal';
 /** CSV from the already validated and authorized projection, not the raw journal. */
 function cell(value:string|number){
  const s=String(value);
@@ -19,5 +19,16 @@ export function commercialSettlementStatement(view:ReturnType<typeof commercialC
  if(!Number.isFinite(now.getTime()))throw new Error('Valid observation required');
  const header=['observed_at_utc','recorded_at_utc','customer_id','invoice_id','event_id','kind','linked_payment_event_id','currency','amount','settlement_evidence'];
  const rows=view.settlements.map(s=>[now.toISOString(),s.at,s.customerId,s.invoiceId,s.eventId,s.kind,s.linkedPaymentEventId??'',s.currency,formatMinorUnits(String(s.amount)),'operator_recorded_not_provider_verified']);
+ return [header,...rows].map(row=>row.map(cell).join(',')).join('\r\n')+'\r\n';
+}
+
+/** Complete, scoped renewal follow-up candidates. This report does not contact customers. */
+export function commercialRenewalStatement(view:ReturnType<typeof commercialCustomerView>,now=new Date()){
+ const candidates=commercialPortfolio(view,now).renewals;
+ const header=['observed_at_utc','customer_id','subscription_id','package_id','price_version','current_term_ends_utc','days_remaining','followup_status'];
+ const rows=candidates.map(s=>{
+  const price=view.prices.find(p=>p.priceId===s.priceId);if(!price)throw new Error('Missing renewal price evidence');
+  return [now.toISOString(),s.customerId,s.subscriptionId,price.packageId,s.priceId,s.endsAt,Math.ceil((Date.parse(s.endsAt)-now.getTime())/86400000),'review_required_not_sent'];
+ });
  return [header,...rows].map(row=>row.map(cell).join(',')).join('\r\n')+'\r\n';
 }

@@ -18,6 +18,10 @@ const saved=(c:VendorCustomer,ref:string):RequestReceipt=>({version:1,id:'a'.rep
 describe('customer-scoped contract references',()=>{
  it('validates explicit catalog, unique case-insensitive codes and known customer ownership',()=>{
   expect(registered).toHaveLength(2);
+  const historic=parseContractReferences({version:1,contracts:[{customerId:'alpha',code:'ALPHA-PILOT',label:'Historical recorded licensing reference',source:'recorded entitlement'}]},[a,b]);
+  expect(contractOptions(a,historic,[])[0].source).toBe('recorded entitlement');
+  expect(()=>parseContractReferences({version:1,contracts:[{customerId:'alpha',code:'TEST',label:'Bad source',source:'unverified'}]},[a,b])).toThrow();
+
   expect(()=>parseContractReferences({...raw,contracts:[...raw.contracts,{customerId:'beta',code:'alpha-2027',label:'Duplicate'}]},[a,b])).toThrow();
   expect(()=>parseContractReferences({version:1,contracts:[{customerId:'missing',code:'TEST',label:'Unknown'}]},[a,b])).toThrow();
   expect(()=>validateContractReference('BETA-2027',a,registered)).toThrow();

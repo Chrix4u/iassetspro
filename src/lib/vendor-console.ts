@@ -1,13 +1,15 @@
 import {mayPrepareCommercialRequest,prepareSettlementDraft,mayPrepareCatalog,billingDraftOptions,prepareBillingDraft,type BillingDraftKind} from './vendor-commercial-draft';
 import {commercialInvoiceDetail,commercialInvoicePage} from './vendor-commercial-aging';
-import {commercialInvoiceStatement,commercialSettlementStatement} from './vendor-commercial-statement';
+import {commercialInvoiceStatement,commercialSettlementStatement,commercialRenewalStatement} from './vendor-commercial-statement';
 import {commercialCustomerView} from './vendor-commercial-journal';
 import {createOwnerSessions} from './vendor-console-session';
+import type {ApprovalHandoffStore} from './vendor-approval-handoff';
+import type {ApprovalAuthority} from './vendor-license-approval';
 import {contractOptions,validateContractReference,type ContractReference} from './vendor-contract-references';
 import {ownerLogin} from './vendor-console-login';
 import type {OwnerMfaStore,OwnerMfaMode} from './vendor-owner-mfa-store';
 import {timingSafeEqual,randomBytes} from 'node:crypto';
-import {page,listPage,contractIndexPage,detailPage,draftPage,requestsPage,mayReadRequests,ownerMenu,draftEnhancement,customerSearchEnhancement,portfolioPage,securityPage,receiptReviewPage,commercialPage,invoiceDetailPage,commercialSettlementDraftPage,commercialBillingDraftPage,type PortfolioEntry,type ContractIndexEntry} from './vendor-console-views';
+import {page,listPage,contractIndexPage,detailPage,draftPage,requestsPage,mayReadRequests,ownerMenu,draftEnhancement,customerSearchEnhancement,portfolioPage,securityPage,receiptReviewPage,commercialPage,invoiceDetailPage,commercialSettlementDraftPage,commercialBillingDraftPage,type PortfolioEntry,type ContractIndexEntry,approvalHandoffPage} from './vendor-console-views';
 import { authenticateConsoleOperator, canInspectCustomer, type VendorConsoleOperator } from './vendor-console-operators';
 import { createLicenseDraft } from './vendor-license-draft';
 import type { RequestStatus } from './vendor-request-status';
@@ -17,9 +19,9 @@ import type { VendorCustomer } from './vendor-customer-registry';
 import type { inspectVendorCustomer } from './vendor-customer-inspection';
 
 type Snapshot = Awaited<ReturnType<typeof inspectVendorCustomer>>;
-export type ConsoleDependencies = { host: string; httpsProxy?: {host:string; token:string}; operators: () => VendorConsoleOperator[]; mfa?:OwnerMfaStore; audit: (event: {operatorId:string;action:'list'|'inspect'|'draft'|'requests'|'overview'|'sessions-revoked'|'login'|'logout'|'review'|'commercial'|'commercial-draft'|'mfa-enroll'|'mfa-recovery';customerId?:string;outcome:'allowed'|'denied'|'failed'}) => void; commercialJournal?:()=>unknown; contracts?:()=>ContractReference[]; ledger: RequestLedger; statuses: (customer:VendorCustomer,receipts:RequestReceipt[])=>Promise<Map<string,RequestStatus>>; list: () => VendorCustomer[]; inspect: (customer: VendorCustomer) => Promise<Snapshot> };
+export type ConsoleDependencies = { host: string; httpsProxy?: {host:string; token:string}; operators: () => VendorConsoleOperator[]; mfa?:OwnerMfaStore; audit: (event: {operatorId:string;action:'list'|'inspect'|'draft'|'requests'|'overview'|'sessions-revoked'|'login'|'logout'|'review'|'commercial'|'commercial-draft'|'mfa-enroll'|'mfa-recovery'|'approval-handoff';customerId?:string;outcome:'allowed'|'denied'|'failed'}) => void; commercialJournal?:()=>unknown; contracts?:()=>ContractReference[]; approvalHandoff?:{store:ApprovalHandoffStore;authorities:()=>ApprovalAuthority[];target:(customer:VendorCustomer)=>{host:string;port:number;database:string}}; ledger: RequestLedger; statuses: (customer:VendorCustomer,receipts:RequestReceipt[])=>Promise<Map<string,RequestStatus>>; list: () => VendorCustomer[]; inspect: (customer: VendorCustomer) => Promise<Snapshot> };
 function sendReceipt(res:ServerResponse,receipt:RequestReceipt){res.setHeader('Content-Type','application/json; charset=utf-8');res.setHeader('Content-Disposition','attachment; filename=license-request-'+receipt.id+'.json');res.statusCode=200;res.end(JSON.stringify(receipt,null,2));}
-async function readDraftForm(req:IncomingMessage){let size=0;const parts:Buffer[]=[];for await(const chunk of req){const b=Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk);size+=b.length;if(size>16384)throw new Error('Request too large');parts.push(b);}return new URLSearchParams(Buffer.concat(parts).toString('utf8'));}
+async function readDraftForm(req:IncomingMessage,limit=16384){let size=0;const parts:Buffer[]=[];for await(const chunk of req){const b=Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk);size+=b.length;if(size>limit)throw new Error('Request too large');parts.push(b);}return new URLSearchParams(Buffer.concat(parts).toString('utf8'));}
 export function createVendorConsoleHandler(deps:ConsoleDependencies){
  if(!/^127\.0\.0\.1:[0-9]+$/.test(deps.host))throw new Error('Loopback host required');
  const proxy=deps.httpsProxy;
@@ -73,13 +75,33 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
     if(req.url==='/security/revoke-sessions'&&req.method==='POST'){if(req.headers.origin!==expectedOrigin)return send(403,page('Forbidden','<h1>Same-origin form required</h1>'));res.setHeader('Set-Cookie',sessions.revokeAll(operator));deps.audit({operatorId:operator.id,action:'sessions-revoked',outcome:'allowed'});return redirect('/login');}
    }else{operator=authenticateConsoleOperator(req.headers.authorization,operators);if(!operator||operator.mfaGeneration){res.setHeader('WWW-Authenticate','Basic realm="iAssetsPro private vendor console", charset="UTF-8"');return send(401,page('Authentication required','<h1>Operator authentication required</h1>'));}}
   }catch{return send(503,page('Unavailable','<h1>Operator registry unavailable</h1>'));}
+  const handoffPath=/^\/customer\/([A-Za-z0-9_-]{1,63})\/requests\/([a-f0-9]{64})\/approval-handoff$/.exec(req.url??'');
   const draftPath=/^\/customer\/([a-zA-Z0-9_-]{1,63})\/license-draft(?:\?renew=([a-z][a-z0-9_]{0,63})|\?reference=([A-Za-z0-9_-]{1,128}))?$/.exec(req.url??'');
   const settlementDraftPath=/^\/commercial\/customer\/([A-Za-z0-9_-]{1,63})\/invoice\/([A-Za-z0-9_-]{1,128})\/settlement-draft$/.exec(req.url??'');
   const billingPath=/^\/commercial\/customer\/([A-Za-z0-9_-]{1,63})\/(subscription|invoice)-draft$/.exec(req.url??'');
   const priceDraft=req.url==='/commercial/catalog/price-draft';
-  if(req.method!=='GET'&&!(req.method==='POST'&&(draftPath||settlementDraftPath||billingPath||priceDraft))){res.setHeader('Allow','GET');return send(405,page('Read only','<h1>Read-only console</h1>'));}
-  if((draftPath||settlementDraftPath||billingPath||priceDraft)&&req.method==='POST'&&(req.headers.origin!==expectedOrigin||req.headers['content-type']!=='application/x-www-form-urlencoded'))return send(403,page('Forbidden','<h1>Same-origin form required</h1>'));
+  if(req.method!=='GET'&&!(req.method==='POST'&&(draftPath||settlementDraftPath||billingPath||priceDraft||handoffPath))){res.setHeader('Allow','GET');return send(405,page('Read only','<h1>Read-only console</h1>'));}
+  if((draftPath||settlementDraftPath||billingPath||priceDraft||handoffPath)&&req.method==='POST'&&(req.headers.origin!==expectedOrigin||req.headers['content-type']!=='application/x-www-form-urlencoded'))return send(403,page('Forbidden','<h1>Same-origin form required</h1>'));
   try{
+   if(handoffPath){
+    const c=proxy&&deps.approvalHandoff&&canInspectCustomer(operator,handoffPath[1])&&mayReadRequests(operator,handoffPath[1])?deps.list().find(c=>c.id===handoffPath[1]):undefined;
+    const receipt=c?deps.ledger.get(handoffPath[2],c,operator):null;
+    if(!c||!receipt||!deps.approvalHandoff){deps.audit({operatorId:operator.id,action:'approval-handoff',outcome:'denied'});return send(404,page('Not found','<h1>Approval handoff unavailable</h1>'));}
+    const h=deps.approvalHandoff;
+    if(busy)return send(503,page('Busy','<h1>Another inspection is in progress</h1>'));busy=true;
+    try{
+     const status=(await deps.statuses(c,[receipt])).get(receipt.id)??'unavailable';
+     const show=(code:number,error='')=>send(code,approvalHandoffPage(c,operator,receipt,status,h.store.list(receipt),error));
+     if(req.method==='GET'){deps.audit({operatorId:operator.id,action:'approval-handoff',customerId:c.id,outcome:'allowed'});return show(200);}
+     if(status!=='not-confirmed')return show(409,'Execution is already recorded or evidence is unavailable. Reconcile before submitting.');
+     try{
+      const form=await readDraftForm(req,393216);
+      if([...form.keys()].length!==1||form.getAll('envelope').length!==1||!form.get('envelope')||Buffer.byteLength(form.get('envelope')!)>131072)throw new Error('Invalid signed envelope form');
+      h.store.submit(receipt,JSON.parse(form.get('envelope')!),h.authorities(),c,h.target(c),operator.id);
+     }catch{deps.audit({operatorId:operator.id,action:'approval-handoff',customerId:c.id,outcome:'denied'});return show(400,'The signed approval could not be verified for this receipt and target. Check both signatures, dates and reviewed plan.');}
+     deps.audit({operatorId:operator.id,action:'approval-handoff',customerId:c.id,outcome:'allowed'});return redirect(req.url!);
+    }finally{busy=false;}
+   }
    if(billingPath||priceDraft){
     const customerId=priceDraft?null:billingPath![1],kind=(priceDraft?'price':billingPath![2]) as BillingDraftKind;
     if(customerId===null?!mayPrepareCatalog(operator):!mayPrepareCommercialRequest(operator,customerId)){deps.audit({operatorId:operator.id,action:'commercial-draft',outcome:'denied'});return send(404,page('Not found','<h1>Billing request unavailable</h1>'));}
@@ -106,10 +128,10 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
    }
    const commercialList=/^\/commercial(?:\?offset=(0|[1-9][0-9]{0,4}))?$/.exec(req.url??'');
    const invoicePath=/^\/commercial\/customer\/([A-Za-z0-9_-]{1,63})\/invoice\/([A-Za-z0-9_-]{1,128})$/.exec(req.url??'');
-   if(commercialList||invoicePath||req.url==='/commercial/invoices.csv'||req.url==='/commercial/settlements.csv'){
+   if(commercialList||invoicePath||req.url==='/commercial/invoices.csv'||req.url==='/commercial/settlements.csv'||req.url==='/commercial/renewals.csv'){
     if(!operator.commercialCustomers?.length){deps.audit({operatorId:operator.id,action:'commercial',outcome:'denied'});return send(404,page('Not found','<h1>Commercial workspace unavailable</h1>'));}
     if(invoicePath&&(!operator.commercialCustomers.includes(invoicePath[1])||!canInspectCustomer(operator,invoicePath[1]))){deps.audit({operatorId:operator.id,action:'commercial',outcome:'denied'});return send(404,page('Not found','<h1>Invoice unavailable</h1>'));}
-    try{const journal=deps.commercialJournal?.();if(journal===undefined)throw new Error('Commercial records unavailable');const customers=deps.list();const now=new Date(),view=commercialCustomerView(journal,new Set(customers.map(c=>c.id)),operator.commercialCustomers.filter(id=>canInspectCustomer(operator!,id)),now);if(req.url==='/commercial/invoices.csv'||req.url==='/commercial/settlements.csv'){const settlement=req.url==='/commercial/settlements.csv';const statement=settlement?commercialSettlementStatement(view,now):commercialInvoiceStatement(view,now);deps.audit({operatorId:operator.id,action:'commercial',outcome:'allowed'});res.setHeader('Content-Type','text/csv; charset=utf-8');res.setHeader('Content-Disposition',settlement?'attachment; filename=iassetspro-recorded-settlements.csv':'attachment; filename=iassetspro-recorded-invoices.csv');res.statusCode=200;res.end(statement);return;}if(invoicePath){const detail=commercialInvoiceDetail(view,invoicePath[1],invoicePath[2],now);if(!detail){deps.audit({operatorId:operator.id,action:'commercial',outcome:'denied'});return send(404,page('Not found','<h1>Invoice unavailable</h1>'));}deps.audit({operatorId:operator.id,action:'commercial',outcome:'allowed'});return send(200,invoiceDetailPage(detail,mayPrepareCommercialRequest(operator,invoicePath[1])));}const offset=Number(commercialList?.[1]??0);try{commercialInvoicePage(view,offset);}catch{return send(404,page('Not found','<h1>Invoice page unavailable</h1>'));}deps.audit({operatorId:operator.id,action:'commercial',outcome:'allowed'});return send(200,commercialPage(view,offset,now,customers.filter(c=>mayPrepareCommercialRequest(operator!,c.id)).map(c=>c.id),mayPrepareCatalog(operator)));}
+    try{const journal=deps.commercialJournal?.();if(journal===undefined)throw new Error('Commercial records unavailable');const customers=deps.list();const now=new Date(),view=commercialCustomerView(journal,new Set(customers.map(c=>c.id)),operator.commercialCustomers.filter(id=>canInspectCustomer(operator!,id)),now);if(req.url==='/commercial/invoices.csv'||req.url==='/commercial/settlements.csv'||req.url==='/commercial/renewals.csv'){const settlement=req.url==='/commercial/settlements.csv',renewal=req.url==='/commercial/renewals.csv';const statement=renewal?commercialRenewalStatement(view,now):settlement?commercialSettlementStatement(view,now):commercialInvoiceStatement(view,now);deps.audit({operatorId:operator.id,action:'commercial',outcome:'allowed'});res.setHeader('Content-Type','text/csv; charset=utf-8');res.setHeader('Content-Disposition',renewal?'attachment; filename=iassetspro-renewal-followup.csv':settlement?'attachment; filename=iassetspro-recorded-settlements.csv':'attachment; filename=iassetspro-recorded-invoices.csv');res.statusCode=200;res.end(statement);return;}if(invoicePath){const detail=commercialInvoiceDetail(view,invoicePath[1],invoicePath[2],now);if(!detail){deps.audit({operatorId:operator.id,action:'commercial',outcome:'denied'});return send(404,page('Not found','<h1>Invoice unavailable</h1>'));}deps.audit({operatorId:operator.id,action:'commercial',outcome:'allowed'});return send(200,invoiceDetailPage(detail,mayPrepareCommercialRequest(operator,invoicePath[1])));}const offset=Number(commercialList?.[1]??0);try{commercialInvoicePage(view,offset);}catch{return send(404,page('Not found','<h1>Invoice page unavailable</h1>'));}deps.audit({operatorId:operator.id,action:'commercial',outcome:'allowed'});return send(200,commercialPage(view,offset,now,customers.filter(c=>mayPrepareCommercialRequest(operator!,c.id)).map(c=>c.id),mayPrepareCatalog(operator)));}
     catch{deps.audit({operatorId:operator.id,action:'commercial',outcome:'failed'});return send(503,commercialPage(null));}
    }
    if(req.url==='/security')return send(200,securityPage(operator,proxy?sessions.count(operator):null,operator.mfaGeneration?deps.mfa?.status(operator.id,operator.mfaGeneration):undefined));
@@ -149,7 +171,7 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
     const receipt=c?deps.ledger.get(review[2],c,operator):null;
     if(!c||!receipt){deps.audit({operatorId:operator.id,action:'review',customerId:review[1],outcome:'denied'});return send(404,page('Not found','<h1>Request unavailable</h1>'));}
     if(busy)return send(503,page('Busy','<h1>Another inspection is in progress</h1>'));busy=true;
-    try{const started=Date.now(),snapshot=await deps.inspect(c);let status:RequestStatus='unavailable';try{if(Date.now()-started<2000)status=(await deps.statuses(c,[receipt])).get(receipt.id)??'unavailable';}catch{deps.audit({operatorId:operator.id,action:'review',customerId:c.id,outcome:'failed'});}deps.audit({operatorId:operator.id,action:'review',customerId:c.id,outcome:'allowed'});return send(200,receiptReviewPage(snapshot,operator,receipt,status));}finally{busy=false;}
+    try{const started=Date.now(),snapshot=await deps.inspect(c);let status:RequestStatus='unavailable';try{if(Date.now()-started<2000)status=(await deps.statuses(c,[receipt])).get(receipt.id)??'unavailable';}catch{deps.audit({operatorId:operator.id,action:'review',customerId:c.id,outcome:'failed'});}deps.audit({operatorId:operator.id,action:'review',customerId:c.id,outcome:'allowed'});return send(200,receiptReviewPage(snapshot,operator,receipt,status,!!(proxy&&deps.approvalHandoff)));}finally{busy=false;}
    }
    const requests=/^\/customer\/([a-zA-Z0-9_-]{1,63})\/requests(?:\/([a-f0-9]{64}))?$/.exec(req.url??'');
    if(requests){const customer=canInspectCustomer(operator,requests[1])&&mayReadRequests(operator,requests[1])?deps.list().find(c=>c.id===requests[1]):undefined;

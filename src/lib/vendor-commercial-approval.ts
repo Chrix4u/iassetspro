@@ -23,8 +23,10 @@ export function parseCommercialAuthorities(raw:unknown){
  if(!authorities.some(a=>a.role==='requester')||!authorities.some(a=>a.role==='approver'))throw new Error('Independent commercial authorities required');
  return {ledgerId:raw.ledgerId,authorities};
 }
-export function commercialApprovalContext(registry:Buffer,authorityRegistry:Buffer){
- return createHash('sha256').update('iassetspro-commercial-context-v1\n').update(createHash('sha256').update(registry).digest()).update(createHash('sha256').update(authorityRegistry).digest()).digest('hex');
+export function commercialApprovalContext(registry:Buffer,authorityRegistry:Buffer,evidence?:Buffer){
+ const h=createHash('sha256').update(evidence===undefined?'iassetspro-commercial-context-v1\n':'iassetspro-commercial-payment-context-v1\n').update(createHash('sha256').update(registry).digest()).update(createHash('sha256').update(authorityRegistry).digest());
+ if(evidence!==undefined)h.update(createHash('sha256').update(evidence).digest());
+ return h.digest('hex');
 }
 export function commercialEventScope(event:CommercialEvent){return event.kind==='price'?'catalog':'customer:'+event.customerId;}
 export function parseCommercialApprovalPayload(raw:unknown){

@@ -18,7 +18,8 @@ describe('technician shell cache refresh', () => {
     expect(bootstrap).toContain("navigator.serviceWorker.register(workerUrl, { scope: '/' })");
     expect(bootstrap).toContain('await registration.update()');
     expect(bootstrap).toContain("navigator.serviceWorker.addEventListener('controllerchange', handleControllerChange)");
-    expect(bootstrap).toContain('setUpdateAvailable(true)');
+    expect(bootstrap).toContain('serverBuildVersion !== CLIENT_BUILD_VERSION');
+    expect(bootstrap).not.toContain('setUpdateAvailable(true)');
     expect(bootstrap).toContain('data-testid="app-update-banner"');
     expect(bootstrap).toContain('onClick={() => window.location.reload()}');
     expect(bootstrap).toContain("navigator.serviceWorker.getRegistration('/')");

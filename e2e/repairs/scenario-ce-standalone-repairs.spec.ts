@@ -6,7 +6,7 @@ import {parseVendorManifest} from '../../src/lib/vendor-entitlement-plan';
 import {authenticateAs} from './helpers/auth';
 import {getToken,apiCall,apiCallWithPlant,lookupPlantId,lookupUserByKey,approveMR,convertMR,getWO,startWO,logTime,completeWO,verifyWO,closeWO} from './helpers/api';
 
-test('Standalone Repairs: manual machine without Assets, Inventory, Tools or PM, through verified closure',async({browser,request})=>{
+test('Standalone Repairs: manual machine without Assets, Inventory, Tools or PM, through verified closure',async({browser,request},testInfo)=>{
  test.skip(process.env.REPAIRS_STANDALONE_FIXTURE!=='1','Dedicated standalone acceptance fixture');
  if(process.env.CI!=='true'||!process.env.DATABASE_URL||new URL(process.env.DATABASE_URL).hostname!=='127.0.0.1'||new URL(process.env.DATABASE_URL).pathname!=='/repairs_standalone_uat'||process.env.PLAYWRIGHT_BASE_URL!=='http://127.0.0.1:3000')throw new Error('Dedicated isolated acceptance fixture required');
  test.setTimeout(210000);
@@ -72,6 +72,28 @@ test('Standalone Repairs: manual machine without Assets, Inventory, Tools or PM,
   expect((await apiCall(planner,'GET','/api/assets')).status).toBe(403);
   expect((await apiCall(requester,'GET','/api/modules')).data.data.some((m:{code:string})=>m.code==='assets')).toBe(false);
   const plantId=await lookupPlantId(planner,'PLANT-A'),otherPlantId=await lookupPlantId(admin,'PLANT-B');
+  // Capture the real standalone registration form only in this disposable CI fixture.
+  const guideContext=await browser.newContext();
+  try{
+   await guideContext.addInitScript(token=>localStorage.setItem('eam_token',token),admin);
+   const guidePage=await guideContext.newPage();
+   for(const width of [1440,390]){
+    await guidePage.setViewportSize({width,height:900});
+    await guidePage.goto('/#/create-mr');
+    await guidePage.getByRole('button',{name:'Select registered machine',exact:true}).click({timeout:30000});
+    await guidePage.getByRole('button',{name:'Register machine',exact:true}).click();
+    await expect(guidePage.getByText('Basic machine registration',{exact:true})).toBeVisible();
+    await guidePage.getByLabel('Machine name *',{exact:true}).fill('Example Printing Press');
+    await guidePage.getByLabel('Machine code *',{exact:true}).fill('EXAMPLE-PR-001');
+    await guidePage.getByLabel('Plant *',{exact:true}).selectOption(plantId);
+    await guidePage.getByLabel('Location (optional)',{exact:true}).fill('Example production line');
+    const form=guidePage.getByRole('dialog',{name:'Create Maintenance Request'});
+    await guidePage.getByLabel('Machine name *',{exact:true}).scrollIntoViewIfNeeded();
+    await form.screenshot({path:testInfo.outputPath('actual-standalone-machine-register-'+(width===390?'mobile':'desktop')+'.png'),animations:'disabled'});
+    await guidePage.getByRole('button',{name:'Cancel registration',exact:true}).click();
+   }
+   // Do not save either illustrative registration.
+  }finally{await guideContext.close();}
   const input={name:'Pilot registered machine '+stamp,assetTag:'pilot-'+stamp,plantId,location:'Line 1'};
   expect((await apiCall(requester,'POST','/api/repairs/machines',input)).status).toBe(403);
   expect((await apiCall(admin,'POST','/api/repairs/machines',{...input,parentId:'forbidden'})).status).toBe(400);
@@ -96,9 +118,16 @@ test('Standalone Repairs: manual machine without Assets, Inventory, Tools or PM,
    await page.setViewportSize({width,height:900});await page.goto('/#/create-mr');
    await expect(page.getByPlaceholder('Enter the machine or asset name (not a part)')).toBeVisible({timeout:30000});
    await expect(page.getByRole('button',{name:'Registered Asset',exact:true})).toHaveCount(0);
+   const form=page.getByRole('dialog',{name:'Create Maintenance Request'});
+   await page.getByPlaceholder('Brief description of the issue').fill('Example motor overheating');
+   await page.getByPlaceholder('Enter the machine or asset name (not a part)').fill('Example Printing Press');
+   await form.screenshot({path:testInfo.outputPath('actual-standalone-manual-request-'+(width===390?'mobile':'desktop')+'.png'),animations:'disabled'});
+
    await page.getByRole('button',{name:'Select registered machine',exact:true}).click();
    await expect(page.getByText('Registered machine',{exact:true})).toBeVisible();
    await expect(page.getByRole('button',{name:'Register machine',exact:true})).toHaveCount(0);
+   await form.screenshot({path:testInfo.outputPath('actual-standalone-registered-request-'+(width===390?'mobile':'desktop')+'.png'),animations:'disabled'});
+
    await page.getByRole('button',{name:'Enter machine manually',exact:true}).click();
   }
   const plantId=await lookupPlantId(planner,'PLANT-A'),supervisorId=await lookupUserByKey(planner,'supervisor'),technicianId=await lookupUserByKey(planner,'tech_single');

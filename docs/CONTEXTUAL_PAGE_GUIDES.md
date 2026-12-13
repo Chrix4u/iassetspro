@@ -19,3 +19,6 @@ The hierarchy settings guide uses the verified live control names Create Hierarc
 
 ### Reviewed screenshot publication
 Four screenshots from successful isolated CI run 49139637870 are now included under public/help/screenshots. They were visually reviewed for customer data and show blank/example forms only. The guide selects desktop/mobile illustrations by viewport, offers a full-size view, and explains the key controls. The maintenance request screenshot applies only to the full Assets workflow, not standalone Repairs. These images are from the actual application, while the existing workflow diagrams remain clearly labeled illustrations. Additional screenshot coverage is outstanding.
+
+### Standalone Repairs actual-screen evidence
+The dedicated standalone Repairs acceptance scenario captures the real machine registration and manual/registered request screens at desktop and mobile widths. It runs only against the isolated seeded CI database, uses fictional values, never submits the illustrative forms and retains the original end-to-end repair lifecycle assertions. Six images are collected in the existing standalone-repairs-results artifact for visual review before publication.

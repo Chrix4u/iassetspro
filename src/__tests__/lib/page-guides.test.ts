@@ -50,3 +50,17 @@ describe('reviewed form screenshot library',()=>{
   expect(view).toContain('isolated training installation');
  });
 });
+
+describe('standalone Repairs screenshot library',()=>{
+ it('includes six verified role-specific standalone training images',()=>{
+  for(const mode of ['machine-register','manual-request','registered-request'])for(const size of ['desktop','mobile']){
+   const path='public/help/screenshots/actual-standalone-'+mode+'-'+size+'.png';
+   expect(existsSync(path)).toBe(true);
+   expect(readFileSync(path).subarray(0,8).toString('hex')).toBe('89504e470d0a1a0a');
+  }
+  const view=readFileSync('src/components/shared/PageGuide.tsx','utf8');
+  expect(view).toContain("modules?.has('repairs')===true&&!modules.has('assets')");
+  expect(view).toContain("x.id!=='machine-register'||admin");
+  expect(view).toContain('Saving the machine is separate from submitting the repair request.');
+ });
+});

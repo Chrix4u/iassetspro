@@ -77,6 +77,29 @@ function ReviewedFormScreenshot({page,fullAssets}:{page:string;fullAssets:boolea
  </section>;
 }
 
+const standaloneScreens=[
+ {id:'manual-request',title:'Manual machine request',height:704,steps:['Enter machine manually when your workflow permits it.','Enter the actual machine name and fault title, describe the observations, and complete the remaining required fields.','Scroll through the form to check priority, machine-down state and other applicable information before submitting.']},
+ {id:'registered-request',title:'Registered machine request',height:708,steps:['Select registered machine.','Wait for the machine selector to finish loading, then search by name or code and select the correct machine.','Describe the fault and complete the applicable fields before submitting.']},
+ {id:'machine-register',title:'Basic machine registration (administrator)',height:810,steps:['Select registered machine, then Register machine.','Enter a unique machine code, name and plant. Location is optional.','Scroll inside the registration panel to Save machine. Saving the machine is separate from submitting the repair request.']}
+] as const;
+function StandaloneRepairScreens({page,enabled,admin}:{page:string;enabled:boolean;admin:boolean}){
+ const [selected,setSelected]=useState<string>('manual-request');
+ if(!enabled||!['maintenance-requests','create-mr'].includes(page))return null;
+ const available=standaloneScreens.filter(x=>x.id!=='machine-register'||admin);
+ const screen=available.find(x=>x.id===selected)??available[0];
+ const file='/help/screenshots/actual-standalone-'+screen.id;
+ return <section className="min-w-0 space-y-3 rounded-lg border p-3" data-testid="standalone-repair-screenshots">
+  <h3 className="font-semibold">Actual screens: standalone Repairs</h3>
+  <p className="text-xs text-muted-foreground">Verified screenshots from the isolated training installation using fictional records. Select the workflow you need.</p>
+  <div className="flex flex-wrap gap-2">{available.map(x=><Button key={x.id} type="button" variant={screen.id===x.id?'default':'outline'} size="sm" aria-pressed={screen.id===x.id} className="h-auto min-h-9 whitespace-normal text-left" onClick={()=>setSelected(x.id)}>{x.title}</Button>)}</div>
+  <figure className="overflow-hidden rounded-md border bg-muted/20">
+   <div className="hidden sm:block"><Image src={file+'-desktop.png'} alt={screen.title+' desktop'} width={512} height={screen.height} unoptimized className="h-auto w-full"/></div>
+   <div className="sm:hidden"><Image src={file+'-mobile.png'} alt={screen.title+' mobile'} width={390} height={828} unoptimized className="h-auto w-full"/></div>
+   <figcaption className="space-y-2 p-3 text-xs"><p className="font-semibold">What to do</p><ol className="list-decimal space-y-1 pl-4">{screen.steps.map(instruction=><li key={instruction}>{instruction}</li>)}</ol><p className="text-muted-foreground">The screenshots show the visible portion of a scrollable form. Some controls may be below the visible area.</p><a className="inline-block pt-2 font-medium text-primary underline" href={file+'-desktop.png'} target="_blank" rel="noopener noreferrer">Open full-size screenshot</a></figcaption>
+  </figure>
+ </section>;
+}
+
 export function PageGuide({page,title}:{page:string;title:string}){
  const guide=PAGE_GUIDES[page];
  const [open,setOpen]=useState(false);
@@ -102,7 +125,7 @@ export function PageGuide({page,title}:{page:string;title:string}){
     <section className="rounded-xl border bg-gradient-to-br from-primary/10 via-card to-card p-4"><p className="text-xs font-semibold uppercase tracking-wide text-primary">What this page does</p><p className="mt-2 text-sm leading-relaxed">{guide.purpose}</p></section>
     <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
      <section className="min-w-0 space-y-3"><h3 className="font-semibold">How to use this page</h3><ol className="space-y-2">{guide.steps.map((instruction,index)=><li key={index}><button type="button" aria-current={step===index?'step':undefined} className={'flex w-full min-w-0 items-start gap-3 rounded-lg border p-3 text-left transition-colors '+(step===index?'border-primary bg-primary/10':'hover:bg-muted/50')} onClick={()=>setStep(index)}><span className={'flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold '+(step===index?'bg-primary text-primary-foreground':'bg-muted text-muted-foreground')}>{index+1}</span><span className="min-w-0 break-words text-sm leading-relaxed">{instruction}</span></button></li>)}</ol></section>
-     <section className="min-w-0 space-y-3"><h3 className="font-semibold">Visual walkthrough</h3><ExampleScreen guide={guide} finished={step===guide.steps.length-1} step={step}/><WorkflowIllustration page={page} step={step}/><ReviewedFormScreenshot page={page} fullAssets={modules?.has('assets')===true}/><div className="flex items-center justify-center gap-2 text-xs text-muted-foreground"><ArrowDown className="h-4 w-4"/>Review the expected outcome</div><div className="rounded-lg border bg-emerald-500/5 p-3 text-sm"><p className="flex items-center gap-2 font-medium"><CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400"/>What success looks like</p><p className="mt-1 leading-relaxed">{guide.result}</p></div></section>
+     <section className="min-w-0 space-y-3"><h3 className="font-semibold">Visual walkthrough</h3><ExampleScreen guide={guide} finished={step===guide.steps.length-1} step={step}/><WorkflowIllustration page={page} step={step}/><ReviewedFormScreenshot page={page} fullAssets={modules?.has('assets')===true}/><StandaloneRepairScreens page={page} enabled={modules?.has('repairs')===true&&!modules.has('assets')} admin={isAdmin()}/><div className="flex items-center justify-center gap-2 text-xs text-muted-foreground"><ArrowDown className="h-4 w-4"/>Review the expected outcome</div><div className="rounded-lg border bg-emerald-500/5 p-3 text-sm"><p className="flex items-center gap-2 font-medium"><CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400"/>What success looks like</p><p className="mt-1 leading-relaxed">{guide.result}</p></div></section>
     </div>
     <section className="rounded-lg border p-3"><h3 className="flex items-center gap-2 text-sm font-semibold"><Lightbulb className="h-4 w-4 text-amber-500"/>Practical example</h3><p className="mt-2 break-words text-sm leading-relaxed">{guide.example}</p></section>
     <section className="rounded-lg border bg-muted/30 p-3"><h3 className="flex items-center gap-2 text-sm font-semibold"><ShieldCheck className="h-4 w-4"/>Before you proceed</h3><p className="mt-2 text-sm leading-relaxed">{guide.caution}</p></section>

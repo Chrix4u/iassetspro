@@ -22,3 +22,6 @@ Four screenshots from successful isolated CI run 49139637870 are now included un
 
 ### Standalone Repairs actual-screen evidence
 The dedicated standalone Repairs acceptance scenario captures the real machine registration and manual/registered request screens at desktop and mobile widths. It runs only against the isolated seeded CI database, uses fictional values, never submits the illustrative forms and retains the original end-to-end repair lifecycle assertions. Six images are collected in the existing standalone-repairs-results artifact for visual review before publication.
+
+### Reviewed standalone Repairs screenshot publication
+All six screenshots from successful CI run 49145625037 were visually inspected and included in the library. The guide shows selectable manual and registered machine request examples; the registration example is visible to administrators. These are the actual scrollable standalone forms, not full Assets forms, and show only fictional data. Some fields are below the visible area and the registered selector was captured while loading; captions explain scrolling and waiting for options. No real customer record was used or submitted.

@@ -110,7 +110,6 @@ test('Standalone Repairs: manual machine without Assets, Inventory, Tools or PM,
   expect(other.status).toBe(201);
   const scoped=await apiCallWithPlant(requester,'GET','/api/repairs/machines?id='+other.data.data.id,plantId);
   expect(scoped.status).toBe(200);expect(scoped.data.data).toEqual([]);
- }finally{await db.$disconnect();}
  const context=await browser.newContext();
  try{
   await authenticateAs(context,'requester');const page=await context.newPage();
@@ -186,4 +185,5 @@ test('Standalone Repairs: manual machine without Assets, Inventory, Tools or PM,
 
 
  }finally{await context.close();}
+ }finally{await db.$disconnect();}
 });

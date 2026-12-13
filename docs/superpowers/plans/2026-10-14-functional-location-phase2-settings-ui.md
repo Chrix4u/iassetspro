@@ -109,3 +109,7 @@
 - [ ] Run strict Repairs TypeScript release gate and full-repository touched-file ratchet.
 - [ ] Open a draft PR against `main` and require exact-head full CI: Vitest, lint, production build/container, PostgreSQL/Redis/BullMQ Repairs UAT, platform E2E, Required CI Gate.
 - [ ] Merge only after exact-head full CI is green and verify post-merge CI/deploy before proceeding to Asset picker/detail UI.
+
+## Existing hierarchy and location editing (2026-12-13)
+
+Settings → Hierarchy & Locations now exposes **Edit Hierarchy** and row-level **Edit** actions with prefilled responsive forms, inline validation and save feedback. The hierarchy name, description and existing level labels/descriptions are edited in place with stable IDs. Structural level order, code-generation rules and asset assignment policy remain protected. Location name/description corrections preserve hierarchy, parent, plant and identity; code corrections follow the existing coding mode and are refused when child locations, assignment history or maintenance snapshots are present. Moves continue to use the separate guarded Move operation. Updates require existing manage permissions, plant write scope for location edits, revision checks and transactional audit logging. No customer data or license was modified in acceptance.

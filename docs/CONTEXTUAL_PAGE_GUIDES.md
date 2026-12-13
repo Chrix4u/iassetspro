@@ -1,0 +1,15 @@
+# Contextual page guides
+
+Every registered customer application route has its own guide catalog entry. Open Page Guide from the application header (book icon on smaller screens). The dialog contains purpose, sequential instructions, an illustrative screen, expected result, fictional example, important precautions and searchable authorized related workspaces. It is read-only and does not submit, create or update any records. Closing it returns to the underlying workspace.
+
+The illustrations are responsive, screen-shaped training views rendered from fictional example values, not photographs or exact screenshots. The existing verified PM guidance and PM assistant remain intact. Detailed Repairs instructions explain the standalone machine register and fault-to-work-order lifecycle; the hierarchy guide explains system creation, editing and functional locations. The module guide preserves the distinction between customer activation and vendor licensing.
+
+Guide search and related navigation use the same page permissions, module activation state and settings administrator boundary as the main app shell. The instructional content itself is not an authorization control; actual APIs retain their existing enforcement.
+
+## Maintenance and acceptance
+
+- The catalog coverage test requires every registered page loader to have a guide and checks nonempty steps, example values, outcome and valid related routes. When adding a new route, add its guide in the same change.
+- Review the wording and example fields against the actual screen whenever its workflow changes. Some noncritical pages currently have overview-level instructional content; exact button-by-button verification remains a separate acceptance activity.
+- The isolated platform browser test opens the hierarchy and repair request guides, checks navigation and mobile fit, and captures guide screenshots into the Playwright result artifact. Screenshots are taken only from the isolated seeded test environment. Never capture customer records or credentials into reusable help assets.
+- The current guide illustrations are embedded in the UI. Captured CI screenshots are verification evidence; they are not automatically published as help images. A curated screenshot library and per-step screenshots of actual forms remain follow-up work.
+- The separate HTTPS vendor console now has an authenticated, expandable Page Guide for its main customer, contract, licensing, commercial and security views. Instructions do not claim uncommissioned security or licensing execution features are live. Login and error pages are excluded.

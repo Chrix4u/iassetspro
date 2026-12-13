@@ -57,7 +57,7 @@ export async function GET(request: NextRequest) {
       include: {
         hierarchyLevel: true,
         plant: { select: { id: true, name: true, code: true } },
-        _count: { select: { children: true } },
+        _count: { select: { children: true, assetAssignments: true } },
       },
       orderBy: [{ depth: 'asc' }, { locationCode: 'asc' }],
     });

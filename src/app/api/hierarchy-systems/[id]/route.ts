@@ -1,0 +1,13 @@
+import {NextRequest,NextResponse} from 'next/server';
+import {getSession,hasPermission,isAdmin} from '@/lib/auth';
+import {editHierarchy,editError} from '@/lib/functional-location/edit-service';
+export async function PATCH(request:NextRequest,{params}:{params:Promise<{id:string}>}){
+ const session=getSession(request);
+ if(!session)return NextResponse.json({success:false,error:'Not authenticated'},{status:401});
+ if(!isAdmin(session)&&!hasPermission(session,'assets.hierarchy.manage'))return NextResponse.json({success:false,error:'Insufficient permissions'},{status:403});
+ try{
+  const {id}=await params;
+  const data=await editHierarchy(id,await request.json(),session.userId);
+  return NextResponse.json({success:true,data});
+ }catch(error){const e=editError(error);return NextResponse.json({success:false,error:e.message},{status:e.status});}
+}

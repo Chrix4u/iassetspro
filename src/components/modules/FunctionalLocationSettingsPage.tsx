@@ -12,6 +12,7 @@ import {
   MapPin,
   Move,
   Plus,
+  Pencil,
   Search,
   Trash2,
 } from 'lucide-react';
@@ -41,6 +42,7 @@ interface HierarchyLevel {
 
 interface HierarchySystem {
   id: string;
+  updatedAt: string;
   name: string;
   code: string;
   purpose: string;
@@ -51,11 +53,12 @@ interface HierarchySystem {
   codeSeparator: '-' | '_' | '.' | '/' | ':';
   allowCodeOverride: boolean;
   levels: HierarchyLevel[];
-  _count?: { functionalLocations: number };
+  _count?: { functionalLocations: number; assetAssignments?: number };
 }
 
 interface FunctionalLocation {
   id: string;
+  updatedAt: string;
   hierarchySystemId: string;
   hierarchyLevelId: string;
   parentId: string | null;
@@ -68,7 +71,7 @@ interface FunctionalLocation {
   depth: number;
   hierarchyLevel: HierarchyLevel;
   plant?: { id: string; name: string; code: string } | null;
-  _count?: { children: number };
+  _count?: { children: number; assetAssignments?: number };
 }
 
 interface PlantOption {
@@ -144,6 +147,13 @@ export function FunctionalLocationSettingsPage() {
   const [moveTarget, setMoveTarget] = useState<FunctionalLocation | null>(null);
   const [newParentId, setNewParentId] = useState('__root__');
   const [moving, setMoving] = useState(false);
+  const [editSystem,setEditSystem]=useState<HierarchySystem|null>(null);
+  const [editNode,setEditNode]=useState<FunctionalLocation|null>(null);
+  const [savingEdit,setSavingEdit]=useState(false);
+  const [editError,setEditError]=useState('');
+  const [editSystemForm,setEditSystemForm]=useState({...initialSystemForm,levels:[] as (DraftLevel & {id:string|null;key:string})[]});
+  const [editNodeForm,setEditNodeForm]=useState({name:'',description:'',locationCode:'',codeSegment:''});
+
 
   const selectedSystem = useMemo(
     () => systems.find((system) => system.id === selectedSystemId) ?? null,
@@ -379,6 +389,44 @@ export function FunctionalLocationSettingsPage() {
     setMoving(false);
   };
 
+  const beginSystemEdit=(system:HierarchySystem)=>{
+    setEditError('');setEditSystem(system);
+    setEditSystemForm({name:system.name,code:system.code,purpose:system.purpose,description:system.description??'',codeMode:system.codeMode,codeSeparator:system.codeSeparator,allowCodeOverride:system.allowCodeOverride,isPrimary:system.isPrimary,isActive:system.isActive,levels:[...system.levels].sort((a,b)=>a.order-b.order).map(l=>({...l,key:l.id,description:l.description??'',codePrefix:l.codePrefix??''}))});
+  };
+  const beginNodeEdit=(node:FunctionalLocation)=>{
+    setEditError('');setEditNode(node);setEditNodeForm({name:node.name,description:node.description??'',locationCode:node.locationCode,codeSegment:node.codeSegment??''});
+  };
+  const saveSystemEdit=async()=>{
+    if(!editSystem||savingEdit)return;
+    setSavingEdit(true);setEditError('');
+    try{
+      const res=await api.patch('/api/hierarchy-systems/'+encodeURIComponent(editSystem.id),{...editSystemForm,levels:editSystemForm.levels.map(({key: _key,id,order,label,description,isRequired,allowAssetAssignment,codePrefix,isActive})=>({id,order,label,description,isRequired,allowAssetAssignment,codePrefix,isActive})),updatedAt:editSystem.updatedAt});
+      if(!res.success){setEditError(res.error||'Failed to update hierarchy');return;}
+      toast.success('Hierarchy updated');setEditSystem(null);await loadSystems();await loadLocations(editSystem.id);
+    }catch{setEditError('Could not save. Please retry after reloading.');}finally{setSavingEdit(false);}
+  };
+  const saveNodeEdit=async()=>{
+    if(!editNode||savingEdit||!selectedSystem)return;
+    setSavingEdit(true);setEditError('');
+    try{
+      const payload:Record<string,unknown>={name:editNodeForm.name,description:editNodeForm.description,updatedAt:editNode.updatedAt};
+      if(editNodeForm.locationCode!==editNode.locationCode)payload.locationCode=editNodeForm.locationCode;
+      if(editNodeForm.codeSegment!==(editNode.codeSegment??''))payload.codeSegment=editNodeForm.codeSegment;
+      const res=await api.patch('/api/functional-locations/'+encodeURIComponent(editNode.id),payload);
+      if(!res.success){setEditError(res.error||'Failed to update location');return;}
+      toast.success('Functional location updated');setEditNode(null);await loadLocations(editNode.hierarchySystemId);
+    }catch{setEditError('Could not save. Please retry after reloading.');}finally{setSavingEdit(false);}
+  };
+  const structureLocked=editSystem?._count?.functionalLocations!==0||!!editSystem?._count?.assetAssignments;
+  const updateEditLevel=(key:string,patch:Partial<DraftLevel>)=>setEditSystemForm(f=>({...f,levels:f.levels.map(l=>l.key===key?{...l,...patch}:l)}));
+  const reorderEditLevel=(index:number,direction:number)=>setEditSystemForm(f=>{
+    const levels=[...f.levels],target=index+direction;
+    if(target<0||target>=levels.length)return f;
+    [levels[index],levels[target]]=[levels[target],levels[index]];
+    return {...f,levels:levels.map((l,i)=>({...l,order:i+1}))};
+  });
+  const codesLocked=!!(editNode?._count?.children||editNode?._count?.assetAssignments);
+
   if (loading) return <LoadingSkeleton />;
 
   return (
@@ -440,7 +488,7 @@ export function FunctionalLocationSettingsPage() {
                       {selectedSystem.isPrimary && <Badge className="bg-emerald-100 text-emerald-700 hover:bg-emerald-100">Primary</Badge>}
                       <Badge variant={selectedSystem.isActive ? 'secondary' : 'outline'}>{selectedSystem.isActive ? 'Active' : 'Inactive'}</Badge>
                     </div>
-                    <p className="mt-2 text-sm font-medium">{selectedSystem.name}</p>
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">{selectedSystem.name}</p>{canManageHierarchy&&<Button size="sm" variant="outline" onClick={()=>beginSystemEdit(selectedSystem)}><Pencil className="mr-1.5 h-3.5 w-3.5"/>Edit Hierarchy</Button>}</div>
                     <p className="mt-1 text-xs text-muted-foreground">
                       {selectedSystem.codeMode} codes · separator “{selectedSystem.codeSeparator}” · {selectedSystem._count?.functionalLocations || 0} locations
                     </p>
@@ -465,7 +513,7 @@ export function FunctionalLocationSettingsPage() {
                       ))}
                     </div>
                     <p className="mt-2 text-[11px] text-muted-foreground">
-                      Existing level definitions are protected in this release; create a new hierarchy for structural redesigns until guarded configuration edits are enabled.
+                      Edit system details and level definitions. Structural changes are available when no locations or assignment history exist.
                     </p>
                   </div>
                 </div>
@@ -492,8 +540,8 @@ export function FunctionalLocationSettingsPage() {
               </div>
 
               <div className="overflow-x-auto rounded-lg border">
-                <div className="min-w-[38rem]">
-                  <div className="grid grid-cols-[minmax(17rem,1.4fr)_minmax(9rem,.7fr)_minmax(8rem,.65fr)_auto] gap-2 border-b bg-muted/30 px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                <div className="min-w-0">
+                  <div className="hidden sm:grid sm:grid-cols-[minmax(0,1.4fr)_minmax(0,.7fr)_minmax(0,.65fr)_auto] gap-2 border-b bg-muted/30 px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                     <span>Location</span><span>Level</span><span>Scope</span><span className="text-right">Actions</span>
                   </div>
                   {locationsLoading ? (
@@ -501,25 +549,26 @@ export function FunctionalLocationSettingsPage() {
                   ) : treeRows.length === 0 ? (
                     <div className="p-6 text-center text-sm text-muted-foreground">{searchText ? 'No matching functional locations.' : 'No functional locations yet.'}</div>
                   ) : treeRows.map(({ location, depth }) => (
-                    <div key={location.id} className="grid grid-cols-[minmax(17rem,1.4fr)_minmax(9rem,.7fr)_minmax(8rem,.65fr)_auto] items-center gap-2 border-b px-3 py-2.5 last:border-b-0">
-                      <div className="flex min-w-0 items-center gap-2" style={{ paddingLeft: `${Math.min(depth, 8) * 1.1}rem` }}>
+                    <div key={location.id} className="grid grid-cols-1 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,.7fr)_minmax(0,.65fr)_auto] items-center gap-2 border-b px-3 py-2.5 last:border-b-0">
+                      <div className="flex min-w-0 items-center gap-2 overflow-hidden" style={{ paddingLeft: `${Math.min(depth, 4) * 0.75}rem` }}>
                         {depth > 0 ? <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" /> : <MapPin className="h-4 w-4 shrink-0 text-emerald-600" />}
                         <div className="min-w-0">
-                          <div className="flex min-w-0 items-center gap-2">
-                            <Badge variant="outline" className="shrink-0 font-mono text-[10px]">{location.locationCode}</Badge>
-                            <span className="truncate text-sm font-medium">{location.name}</span>
+                          <div className="flex min-w-0 flex-wrap items-center gap-2">
+                            <Badge variant="outline" className="max-w-full break-all whitespace-normal font-mono text-[10px]">{location.locationCode}</Badge>
+                            <span className="break-words text-sm font-medium">{location.name}</span>
                           </div>
                           <p className="mt-0.5 text-[11px] text-muted-foreground">{location._count?.children || 0} child location(s)</p>
                         </div>
                       </div>
                       <span className="truncate text-xs">{location.hierarchyLevel.label}</span>
                       <span className="truncate text-xs text-muted-foreground">{location.plant ? `${location.plant.code} · ${location.plant.name}` : 'Global'}</span>
-                      <div className="flex justify-end gap-1">
+                      <div className="flex flex-wrap justify-start sm:justify-end gap-1">
                         {canManageLocations && nextLevelForParent(location) && (
                           <Button size="sm" variant="ghost" className="h-8 px-2 text-xs" onClick={() => openLocationDialog(location)}>
                             <Plus className="mr-1 h-3.5 w-3.5" />Child
                           </Button>
                         )}
+                        {canManageLocations&&<Button size="sm" variant="outline" className="h-8 px-2 text-xs" aria-label={'Edit '+location.name} onClick={()=>beginNodeEdit(location)}><Pencil className="mr-1 h-3.5 w-3.5"/>Edit</Button>}
                         {canManageLocations && (
                           <Button size="sm" variant="ghost" className="h-8 px-2 text-xs" onClick={() => { setMoveTarget(location); setNewParentId('__root__'); }}>
                             <Move className="mr-1 h-3.5 w-3.5" />Move
@@ -612,6 +661,48 @@ export function FunctionalLocationSettingsPage() {
           <div className="space-y-1.5"><Label>Plant scope</Label><Select value={locationForm.plantId} onValueChange={(plantId) => setLocationForm((form) => ({ ...form, plantId }))} disabled={Boolean(locationParent?.plantId)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="global">Global / inherited</SelectItem>{plants.map((plant) => <SelectItem key={plant.id} value={plant.id}>{plant.code} · {plant.name}</SelectItem>)}</SelectContent></Select></div>
           <div className="space-y-1.5 sm:col-span-2"><Label>Description</Label><Textarea value={locationForm.description} onChange={(event) => setLocationForm((form) => ({ ...form, description: event.target.value }))} /></div>
           <p className="text-xs text-muted-foreground sm:col-span-2">Final Location Code, level order, uniqueness, plant scope and parent validity are enforced by the server.</p>
+        </div>
+      </ResponsiveDialog>
+
+      <ResponsiveDialog open={!!editSystem} onOpenChange={open=>{if(!open&&!savingEdit)setEditSystem(null);}} title="Edit Hierarchy" description="Edit system settings and level definitions without replacing existing records." size="wide" footer={<div className="flex justify-end gap-2"><Button variant="outline" disabled={savingEdit} onClick={()=>setEditSystem(null)}>Cancel</Button><Button disabled={savingEdit||!editSystemForm.name.trim()||!editSystemForm.code.trim()||!editSystemForm.levels.some(l=>l.isActive)||editSystemForm.levels.some(l=>!l.label.trim())} onClick={saveSystemEdit}>{savingEdit?'Saving…':'Save changes'}</Button></div>}>
+        <div className="space-y-4">
+          {editError&&<p role="alert" className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-800">{editError}</p>}
+          <div className="space-y-1"><Label htmlFor="edit-hierarchy-name">Hierarchy name</Label><Input id="edit-hierarchy-name" value={editSystemForm.name} maxLength={160} onChange={e=>setEditSystemForm(f=>({...f,name:e.target.value}))}/></div>
+          <div className="space-y-1"><Label htmlFor="edit-hierarchy-description">Description</Label><Textarea id="edit-hierarchy-description" value={editSystemForm.description} maxLength={4000} onChange={e=>setEditSystemForm(f=>({...f,description:e.target.value}))}/></div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1"><Label htmlFor="edit-system-code">System Code</Label><Input id="edit-system-code" value={editSystemForm.code} maxLength={128} disabled={structureLocked} onChange={e=>setEditSystemForm(f=>({...f,code:e.target.value}))}/></div>
+            <div className="space-y-1"><Label htmlFor="edit-purpose">Purpose</Label><Select value={editSystemForm.purpose} disabled={structureLocked} onValueChange={purpose=>setEditSystemForm(f=>({...f,purpose}))}><SelectTrigger id="edit-purpose"><SelectValue/></SelectTrigger><SelectContent>{['functional_location','electrical','process','utilities','facilities','custom'].map(p=><SelectItem key={p} value={p}>{p.replace('_',' ')}</SelectItem>)}</SelectContent></Select></div>
+            <div className="space-y-1"><Label htmlFor="edit-code-mode">Location Code Mode</Label><Select value={editSystemForm.codeMode} disabled={structureLocked} onValueChange={(codeMode:HierarchySystem['codeMode'])=>setEditSystemForm(f=>({...f,codeMode}))}><SelectTrigger id="edit-code-mode"><SelectValue/></SelectTrigger><SelectContent>{['manual','generated','mixed'].map(p=><SelectItem key={p} value={p}>{p}</SelectItem>)}</SelectContent></Select></div>
+            <div className="space-y-1"><Label htmlFor="edit-separator">Code Separator</Label><Select value={editSystemForm.codeSeparator} disabled={structureLocked} onValueChange={(codeSeparator:HierarchySystem['codeSeparator'])=>setEditSystemForm(f=>({...f,codeSeparator}))}><SelectTrigger id="edit-separator"><SelectValue/></SelectTrigger><SelectContent>{['-','_','.','/',':'].map(p=><SelectItem key={p} value={p}>{p}</SelectItem>)}</SelectContent></Select></div>
+          </div>
+          <div className="flex flex-wrap gap-4 text-sm">
+            <label className="flex items-center gap-2"><Switch checked={editSystemForm.allowCodeOverride} disabled={structureLocked} onCheckedChange={allowCodeOverride=>setEditSystemForm(f=>({...f,allowCodeOverride}))}/>Allow code override</label>
+            <label className="flex items-center gap-2"><Switch checked={editSystemForm.isPrimary} disabled={!!editSystem?.isPrimary||!editSystemForm.isActive} onCheckedChange={isPrimary=>setEditSystemForm(f=>({...f,isPrimary}))}/>Primary system</label>
+            <label className="flex items-center gap-2"><Switch checked={editSystemForm.isActive} disabled={structureLocked||editSystemForm.isPrimary} onCheckedChange={isActive=>setEditSystemForm(f=>({...f,isActive}))}/>Active system</label>
+          </div>
+          {structureLocked&&<p className="rounded-md border bg-muted/40 p-3 text-sm">This hierarchy contains locations or its usage is unknown. Names, descriptions and primary selection remain editable; structural and coding rules are protected.</p>}
+          <div className="flex items-center justify-between gap-2"><p className="font-medium">Hierarchy levels</p><Button type="button" variant="outline" disabled={structureLocked||editSystemForm.levels.length>=100} onClick={()=>setEditSystemForm(f=>({...f,levels:[...f.levels,{...newDraftLevel(Math.max(0,...f.levels.map(l=>l.order))+1),id:null,key:crypto.randomUUID()}]}))}><Plus className="mr-1 h-4 w-4"/>Add Level</Button></div>
+          {editSystemForm.levels.map((l,i)=><div key={l.key} className="grid gap-2 rounded-lg border p-3">
+            <div className="flex items-center justify-between gap-2"><Label htmlFor={'edit-level-'+i}>Level {i+1} label</Label><div className="flex gap-1"><Button type="button" variant="ghost" size="icon" aria-label={'Move level '+(i+1)+' up'} disabled={structureLocked||i===0} onClick={()=>reorderEditLevel(i,-1)}><ArrowUp className="h-4 w-4"/></Button><Button type="button" variant="ghost" size="icon" aria-label={'Move level '+(i+1)+' down'} disabled={structureLocked||i===editSystemForm.levels.length-1} onClick={()=>reorderEditLevel(i,1)}><ArrowDown className="h-4 w-4"/></Button>{l.id===null&&<Button type="button" variant="ghost" size="icon" aria-label={'Remove new level '+(i+1)} onClick={()=>setEditSystemForm(f=>({...f,levels:f.levels.filter(x=>x.key!==l.key).map((x,j)=>({...x,order:j+1}))}))}><Trash2 className="h-4 w-4"/></Button>}</div></div>
+            <Input id={'edit-level-'+i} value={l.label} maxLength={160} onChange={e=>updateEditLevel(l.key,{label:e.target.value})}/>
+            <Label htmlFor={'edit-prefix-'+i}>Code prefix</Label><Input id={'edit-prefix-'+i} value={l.codePrefix} maxLength={64} disabled={structureLocked} onChange={e=>updateEditLevel(l.key,{codePrefix:e.target.value})}/>
+            <div className="flex flex-wrap gap-4 text-sm">
+              <label className="flex items-center gap-2"><Switch checked={l.isRequired} disabled={structureLocked} onCheckedChange={isRequired=>updateEditLevel(l.key,{isRequired})}/>Required</label>
+              <label className="flex items-center gap-2"><Switch checked={l.allowAssetAssignment} disabled={structureLocked} onCheckedChange={allowAssetAssignment=>updateEditLevel(l.key,{allowAssetAssignment})}/>Assets allowed</label>
+              <label className="flex items-center gap-2"><Switch checked={l.isActive} disabled={structureLocked} onCheckedChange={isActive=>updateEditLevel(l.key,{isActive})}/>Active level</label>
+            </div>
+            <Label htmlFor={'edit-level-desc-'+i}>Level description</Label><Textarea id={'edit-level-desc-'+i} value={l.description} maxLength={4000} onChange={e=>updateEditLevel(l.key,{description:e.target.value})}/>
+          </div>)}
+        </div>
+      </ResponsiveDialog>
+      <ResponsiveDialog open={!!editNode} onOpenChange={open=>{if(!open&&!savingEdit)setEditNode(null);}} title="Edit Functional Location" description={editNode?.locationCode} footer={<div className="flex justify-end gap-2"><Button variant="outline" disabled={savingEdit} onClick={()=>setEditNode(null)}>Cancel</Button><Button disabled={savingEdit||!editNodeForm.name.trim()} onClick={saveNodeEdit}>{savingEdit?'Saving…':'Save changes'}</Button></div>}>
+        <div className="space-y-4">
+          {editError&&<p role="alert" className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-800">{editError}</p>}
+          <div className="space-y-1"><Label htmlFor="edit-location-name">Location name</Label><Input id="edit-location-name" value={editNodeForm.name} maxLength={160} onChange={e=>setEditNodeForm(f=>({...f,name:e.target.value}))}/></div>
+          <div className="space-y-1"><Label htmlFor="edit-location-code">Location Code</Label><Input id="edit-location-code" value={editNodeForm.locationCode} maxLength={256} disabled={codesLocked||selectedSystem?.codeMode==='generated'||(selectedSystem?.codeMode==='mixed'&&!selectedSystem.allowCodeOverride)} onChange={e=>setEditNodeForm(f=>({...f,locationCode:e.target.value}))}/></div>
+          {selectedSystem?.codeMode!=='manual'&&<div className="space-y-1"><Label htmlFor="edit-code-segment">Code segment</Label><Input id="edit-code-segment" value={editNodeForm.codeSegment} maxLength={128} disabled={codesLocked} onChange={e=>setEditNodeForm(f=>({...f,codeSegment:e.target.value}))}/></div>}
+          <div className="space-y-1"><Label htmlFor="edit-location-description">Description</Label><Textarea id="edit-location-description" value={editNodeForm.description} maxLength={4000} onChange={e=>setEditNodeForm(f=>({...f,description:e.target.value}))}/></div>
+          <p className="text-xs text-muted-foreground">{codesLocked?'Location codes are protected because this location has children or asset assignment history.':'Generated codes are recalculated by the server when the segment changes.'} Use Move to change the parent. Plant and hierarchy identity remain unchanged.</p>
         </div>
       </ResponsiveDialog>
 

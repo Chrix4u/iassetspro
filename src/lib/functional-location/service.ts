@@ -89,6 +89,7 @@ export async function setPrimaryHierarchySystem(
   const auditActorId = requireAuditActor(actorId);
 
   return db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('functional-location-configuration'))`;
     const target = await tx.hierarchySystem.findUnique({ where: { id: systemId } });
     assertActiveSystem(target);
 
@@ -133,6 +134,7 @@ export async function createFunctionalLocation(
 
   try {
     return await db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('functional-location-configuration'))`;
       const system = await tx.hierarchySystem.findUnique({
         where: { id: input.hierarchySystemId },
         include: {
@@ -272,6 +274,7 @@ export async function moveFunctionalLocation(
   const actorId = requireAuditActor(input.actorId);
 
   return db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('functional-location-configuration'))`;
     const current = await tx.functionalLocation.findUnique({
       where: { id: input.id },
       include: { hierarchyLevel: true, hierarchySystem: true },

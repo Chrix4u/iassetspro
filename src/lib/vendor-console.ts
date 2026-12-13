@@ -4,6 +4,8 @@ import {commercialInvoiceDetail,commercialInvoicePage} from './vendor-commercial
 import {commercialInvoiceStatement,commercialSettlementStatement,commercialRenewalStatement} from './vendor-commercial-statement';
 import {commercialCustomerView} from './vendor-commercial-journal';
 import {createOwnerSessions} from './vendor-console-session';
+import {verifyOwnerPassword,type OwnerPasswordStore} from './vendor-owner-password-store';
+import {ownerPasswordForm} from './vendor-owner-security-forms';
 import type {ApprovalHandoffStore} from './vendor-approval-handoff';
 import type {ApprovalAuthority} from './vendor-license-approval';
 import {contractOptions,validateContractReference,type ContractReference} from './vendor-contract-references';
@@ -20,7 +22,7 @@ import type { VendorCustomer } from './vendor-customer-registry';
 import type { inspectVendorCustomer } from './vendor-customer-inspection';
 
 type Snapshot = Awaited<ReturnType<typeof inspectVendorCustomer>>;
-export type ConsoleDependencies = { host: string; httpsProxy?: {host:string; token:string}; operators: () => VendorConsoleOperator[]; mfa?:OwnerMfaStore; audit: (event: {operatorId:string;action:'list'|'inspect'|'draft'|'requests'|'overview'|'sessions-revoked'|'login'|'logout'|'review'|'commercial'|'commercial-draft'|'mfa-enroll'|'mfa-recovery'|'approval-handoff';customerId?:string;outcome:'allowed'|'denied'|'failed'}) => void; commercialJournal?:()=>unknown; contracts?:()=>ContractReference[]; approvalHandoff?:{store:ApprovalHandoffStore;authorities:()=>ApprovalAuthority[];target:(customer:VendorCustomer)=>{host:string;port:number;database:string}}; ledger: RequestLedger; statuses: (customer:VendorCustomer,receipts:RequestReceipt[])=>Promise<Map<string,RequestStatus>>; list: () => VendorCustomer[]; inspect: (customer: VendorCustomer) => Promise<Snapshot> };
+export type ConsoleDependencies = { host: string; httpsProxy?: {host:string; token:string}; operators: () => VendorConsoleOperator[]; mfa?:OwnerMfaStore; passwords?:OwnerPasswordStore; audit: (event: {operatorId:string;action:'list'|'inspect'|'draft'|'requests'|'overview'|'sessions-revoked'|'login'|'logout'|'review'|'commercial'|'commercial-draft'|'mfa-enroll'|'mfa-recovery'|'approval-handoff'|'password-change';customerId?:string;outcome:'allowed'|'denied'|'failed'}) => void; commercialJournal?:()=>unknown; contracts?:()=>ContractReference[]; approvalHandoff?:{store:ApprovalHandoffStore;authorities:()=>ApprovalAuthority[];target:(customer:VendorCustomer)=>{host:string;port:number;database:string}}; ledger: RequestLedger; statuses: (customer:VendorCustomer,receipts:RequestReceipt[])=>Promise<Map<string,RequestStatus>>; list: () => VendorCustomer[]; inspect: (customer: VendorCustomer) => Promise<Snapshot> };
 function sendReceipt(res:ServerResponse,receipt:RequestReceipt){res.setHeader('Content-Type','application/json; charset=utf-8');res.setHeader('Content-Disposition','attachment; filename=license-request-'+receipt.id+'.json');res.statusCode=200;res.end(JSON.stringify(receipt,null,2));}
 async function readDraftForm(req:IncomingMessage,limit=16384){let size=0;const parts:Buffer[]=[];for await(const chunk of req){const b=Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk);size+=b.length;if(size>limit)throw new Error('Request too large');parts.push(b);}return new URLSearchParams(Buffer.concat(parts).toString('utf8'));}
 export function createVendorConsoleHandler(deps:ConsoleDependencies){
@@ -54,8 +56,9 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
      if(failedLogins>=20){res.setHeader('Retry-After','60');return login(429,'Too many sign-in attempts. Please try again shortly.');}
      let form:URLSearchParams;try{form=await readDraftForm(req);}catch{return login(400,'Please check your sign-in details.');}
      const username=form.get('username'),password=form.get('password'),factor=form.get('factor')??'';
-     const valid=[...form.keys()].every(k=>['username','password','factor'].includes(k))&&form.getAll('factor').length<=1&&form.getAll('username').length===1&&form.getAll('password').length===1&&username&&password&&/^[A-Za-z0-9_-]{1,63}$/.test(username)&&/^[a-f0-9]{64}$/.test(password);
-     const authenticated=valid?authenticateConsoleOperator('Basic '+Buffer.from(username+':'+password).toString('base64'),operators):null;
+     const valid=[...form.keys()].every(k=>['username','password','factor'].includes(k))&&form.getAll('factor').length<=1&&form.getAll('username').length===1&&form.getAll('password').length===1&&username&&password&&/^[A-Za-z0-9_-]{1,63}$/.test(username)&&password.length<=128&&Buffer.byteLength(password,'utf8')<=256;
+     const matched=valid?operators.find(o=>o.id===username):undefined;
+     const authenticated=matched&&verifyOwnerPassword(matched,password!)?matched:null;
      if(!authenticated){failedLogins++;deps.audit({operatorId:'unauthenticated',action:'login',outcome:'denied'});return login(401,'Username or password is incorrect.');}
      const mfaAction=mode==='enroll'?'mfa-enroll':mode==='recover'?'mfa-recovery':'login';
      if(authenticated.mfaGeneration){
@@ -73,6 +76,18 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
     if(operator.mfaGeneration&&deps.mfa?.status(operator.id,operator.mfaGeneration).status!=='active'){res.setHeader('Set-Cookie',sessions.revoke(req.headers.cookie));return login(401,'Your session requires authenticator verification.');}
     if(req.method==='GET'&&(req.url==='/login'||mode!=='login'))return redirect(mode==='login'?'/overview':'/security');
     webOperator=operator;
+    if(req.url==='/security/change-password'&&req.method==='POST'){
+     if(req.headers.origin!==expectedOrigin||req.headers['content-type']!=='application/x-www-form-urlencoded')return send(403,page('Forbidden','<h1>Same-origin form required</h1>'));
+     if(!operator.passwordManagement||!deps.passwords)return send(403,page('Unavailable','<h1>Password management not commissioned</h1>'));
+     const current=operator;
+     const security=(status:number,message:string)=>send(status,securityPage(current,sessions.count(current),current.mfaGeneration?deps.mfa?.status(current.id,current.mfaGeneration):undefined,true,message));
+     if(Date.now()-loginWindow>=60000){loginWindow=Date.now();failedLogins=0;}
+     if(failedLogins>=20){res.setHeader('Retry-After','60');return security(429,'Too many attempts. Please try again shortly.');}
+     let form;try{form=ownerPasswordForm(await readDraftForm(req));}catch{failedLogins++;return security(400,'Use matching passwords of 16–128 characters with at least eight distinct characters.');}
+     const ok=deps.passwords.rotate(current,form.newPassword,()=>verifyOwnerPassword(current,form.currentPassword)&&(current.mfaGeneration?!!deps.mfa?.verify(current.id,current.mfaGeneration,'login',form.factor):form.factor===''));
+     if(!ok){failedLogins++;deps.audit({operatorId:current.id,action:'password-change',outcome:'denied'});return security(401,'Password change could not be verified. Use a different new password and fresh credentials.');}
+     res.setHeader('Set-Cookie',sessions.revokeAll(current));deps.audit({operatorId:current.id,action:'password-change',outcome:'allowed'});return redirect('/login');
+    }
     if(req.url==='/security/revoke-sessions'&&req.method==='POST'){if(req.headers.origin!==expectedOrigin)return send(403,page('Forbidden','<h1>Same-origin form required</h1>'));res.setHeader('Set-Cookie',sessions.revokeAll(operator));deps.audit({operatorId:operator.id,action:'sessions-revoked',outcome:'allowed'});return redirect('/login');}
    }else{operator=authenticateConsoleOperator(req.headers.authorization,operators);if(!operator||operator.mfaGeneration){res.setHeader('WWW-Authenticate','Basic realm="iAssetsPro private vendor console", charset="UTF-8"');return send(401,page('Authentication required','<h1>Operator authentication required</h1>'));}}
   }catch{return send(503,page('Unavailable','<h1>Operator registry unavailable</h1>'));}
@@ -135,7 +150,7 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
     try{const journal=deps.commercialJournal?.();if(journal===undefined)throw new Error('Commercial records unavailable');const customers=deps.list();const now=new Date(),view=commercialCustomerView(journal,new Set(customers.map(c=>c.id)),operator.commercialCustomers.filter(id=>canInspectCustomer(operator!,id)),now);if(req.url==='/commercial/invoices.csv'||req.url==='/commercial/settlements.csv'||req.url==='/commercial/renewals.csv'){const settlement=req.url==='/commercial/settlements.csv',renewal=req.url==='/commercial/renewals.csv';const statement=renewal?commercialRenewalStatement(view,now):settlement?commercialSettlementStatement(view,now):commercialInvoiceStatement(view,now);deps.audit({operatorId:operator.id,action:'commercial',outcome:'allowed'});res.setHeader('Content-Type','text/csv; charset=utf-8');res.setHeader('Content-Disposition',renewal?'attachment; filename=iassetspro-renewal-followup.csv':settlement?'attachment; filename=iassetspro-recorded-settlements.csv':'attachment; filename=iassetspro-recorded-invoices.csv');res.statusCode=200;res.end(statement);return;}if(invoicePath){const detail=commercialInvoiceDetail(view,invoicePath[1],invoicePath[2],now);if(!detail){deps.audit({operatorId:operator.id,action:'commercial',outcome:'denied'});return send(404,page('Not found','<h1>Invoice unavailable</h1>'));}deps.audit({operatorId:operator.id,action:'commercial',outcome:'allowed'});return send(200,invoiceDetailPage(detail,mayPrepareCommercialRequest(operator,invoicePath[1])));}const offset=Number(commercialList?.[1]??0);try{commercialInvoicePage(view,offset);}catch{return send(404,page('Not found','<h1>Invoice page unavailable</h1>'));}deps.audit({operatorId:operator.id,action:'commercial',outcome:'allowed'});return send(200,commercialPage(view,offset,now,customers.filter(c=>mayPrepareCommercialRequest(operator!,c.id)).map(c=>c.id),mayPrepareCatalog(operator)));}
     catch{deps.audit({operatorId:operator.id,action:'commercial',outcome:'failed'});return send(503,commercialPage(null));}
    }
-   if(req.url==='/security')return send(200,securityPage(operator,proxy?sessions.count(operator):null,operator.mfaGeneration?deps.mfa?.status(operator.id,operator.mfaGeneration):undefined));
+   if(req.url==='/security')return send(200,securityPage(operator,proxy?sessions.count(operator):null,operator.mfaGeneration?deps.mfa?.status(operator.id,operator.mfaGeneration):undefined,!!(proxy&&deps.passwords&&operator.passwordManagement)));
    const portfolio=/^\/(overview|licensing)(?:\?offset=(0|[1-9][0-9]{0,3}))?$/.exec(req.url??'');
    if(portfolio){
     const scoped=deps.list().filter(c=>canInspectCustomer(operator,c.id)),offset=Number(portfolio[2]??0);

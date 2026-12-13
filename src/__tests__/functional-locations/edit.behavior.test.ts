@@ -1,7 +1,7 @@
 import {beforeEach,describe,it,expect,vi} from 'vitest';
 import {parseHierarchyEdit,parseLocationEdit,resolveEditedLocationCode} from '@/lib/functional-location/edit-policy';
 const {tx,transaction}=vi.hoisted(()=>{
- const tx={$executeRaw:vi.fn(),hierarchySystem:{findUnique:vi.fn(),update:vi.fn(),findMany:vi.fn(),updateMany:vi.fn()},hierarchyLevel:{update:vi.fn(),create:vi.fn()},functionalLocation:{findUnique:vi.fn(),update:vi.fn()},userPlant:{findFirst:vi.fn()},maintenanceRequest:{count:vi.fn()},workOrder:{count:vi.fn()},auditLog:{create:vi.fn()}};
+ const tx={$executeRaw:vi.fn(),hierarchySystem:{findFirst:vi.fn(),findUnique:vi.fn(),update:vi.fn(),findMany:vi.fn(),updateMany:vi.fn()},hierarchyLevel:{update:vi.fn(),create:vi.fn(),findMany:vi.fn()},functionalLocation:{findUnique:vi.fn(),update:vi.fn(),findMany:vi.fn()},userPlant:{findFirst:vi.fn()},maintenanceRequest:{count:vi.fn()},workOrder:{count:vi.fn()},auditLog:{create:vi.fn()}};
  return {tx,transaction:vi.fn(async(fn:(t:typeof tx)=>Promise<unknown>)=>fn(tx))};
 });
 vi.mock('@/lib/db',()=>({db:{$transaction:transaction}}));
@@ -38,6 +38,28 @@ describe('guarded hierarchy and location editing',()=>{
   tx.maintenanceRequest.count.mockResolvedValueOnce(1);await expect(editLocation('node',{...form,codeSegment:'02'},'actor',scope,false)).rejects.toMatchObject({status:409});
   expect(tx.functionalLocation.update).not.toHaveBeenCalled();expect(tx.auditLog.create).not.toHaveBeenCalled();
  });
+ it('previews a parent recode, rejects stale or foreign-plant effects, and applies exact reviewed changes',async()=>{
+  const root={id:'root',parentId:null,hierarchyLevelId:'root-level',plantId:'plant-a',locationCode:'SITE',codeSegment:'SITE',updatedAt};
+  const child={...node,id:'node',parentId:'root',hierarchyLevelId:'child-level',hierarchySystemId:'s'};
+  const leaf={id:'leaf',parentId:'node',hierarchyLevelId:'child-level',plantId:'plant-a',locationCode:'SITE-A01-A03',codeSegment:'03',updatedAt};
+  tx.functionalLocation.findUnique.mockResolvedValue(child);
+  tx.functionalLocation.findMany.mockResolvedValue([root,child,leaf]);
+  tx.hierarchyLevel.findMany.mockResolvedValue([{id:'root-level',codePrefix:null},{id:'child-level',codePrefix:'A'}]);
+  const data={...form,codeSegment:'02'};
+  await expect(editLocation('node',data,'actor',scope,false)).rejects.toMatchObject({status:409});
+  const preview=await editLocation('node',{...data,codeReview:'preview'},'actor',scope,false) as {digest:string;affectedLocations:number};
+  expect(preview.affectedLocations).toBe(2);
+  expect(tx.functionalLocation.update).not.toHaveBeenCalled();
+  await expect(editLocation('node',{...data,codeReview:'a'.repeat(64)},'actor',scope,false)).rejects.toMatchObject({status:409});
+  tx.functionalLocation.findMany.mockResolvedValue([root,child,{...leaf,plantId:'plant-b'}]);
+  await expect(editLocation('node',{...data,codeReview:'preview'},'actor',scope,false)).rejects.toMatchObject({status:403});
+  tx.functionalLocation.findMany.mockResolvedValue([root,child,leaf]);
+  await editLocation('node',{...data,codeReview:preview.digest},'actor',scope,false);
+  expect(tx.functionalLocation.update).toHaveBeenCalledWith({where:{id:'leaf'},data:{locationCode:'SITE-A02-A03',codeSegment:'03'}});
+  expect(tx.auditLog.create).toHaveBeenCalledTimes(3);
+  expect(tx.maintenanceRequest.count).not.toHaveBeenCalled();
+  expect(tx.workOrder.count).not.toHaveBeenCalled();
+ });
  it('updates hierarchy labels with existing IDs, rejects substitution and audits together',async()=>{
   const old={...system,id:'s',code:'ORIGINAL',purpose:'custom',isPrimary:false,isActive:true,updatedAt,name:'Old',description:null,_count:{functionalLocations:0,assetAssignments:0},levels:[{id:'l1',order:1,label:'Area',description:null,isRequired:true,allowAssetAssignment:false,codePrefix:null,isActive:true}]};
   tx.hierarchySystem.findUnique.mockResolvedValue(old);tx.hierarchySystem.update.mockResolvedValue({id:'s'});tx.hierarchyLevel.update.mockResolvedValue({id:'l1'});tx.hierarchyLevel.create.mockResolvedValue({id:'l2'});
@@ -48,7 +70,11 @@ describe('guarded hierarchy and location editing',()=>{
   tx.hierarchySystem.findUnique.mockResolvedValue({...old,_count:{functionalLocations:1,assetAssignments:0}});
   await expect(editHierarchy('s',{...form,code:'NEW',levels:[{id:'l1',label:'Site'}]},'actor')).rejects.toMatchObject({status:409});
   tx.hierarchySystem.findUnique.mockResolvedValue(old);
-  await editHierarchy('s',{...form,code:'NEW',codeMode:'manual',levels:[{id:'l1',label:'Site',order:2},{id:null,label:'Company',order:1,isRequired:true}]},'actor');
+  const change={...form,code:'NEW',codeMode:'manual',levels:[{id:'l1',label:'Site',order:2},{id:null,label:'Company',order:1,isRequired:true}]};
+  tx.hierarchySystem.findFirst.mockResolvedValue(null);
+  const preview=await editHierarchy('s',{...change,codeReview:'preview'},'actor',true);
+  expect(preview).toHaveProperty('digest');
+  await editHierarchy('s',{...change,codeReview:(preview as {digest:string}).digest},'actor',true);
   expect(tx.hierarchyLevel.create).toHaveBeenCalledWith({data:expect.objectContaining({hierarchySystemId:'s',label:'Company',order:1})});
   expect(tx.hierarchySystem.update).toHaveBeenLastCalledWith({where:{id:'s',updatedAt},data:expect.objectContaining({code:'NEW',codeMode:'manual'})});
  });

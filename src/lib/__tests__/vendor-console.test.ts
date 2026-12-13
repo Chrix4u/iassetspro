@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createServer, request, type IncomingMessage, type ServerResponse } from 'node:http';
-import { createHash,createHmac,randomBytes } from 'node:crypto';
+import { createHash,createHmac,randomBytes,generateKeyPairSync,sign } from 'node:crypto';
 import { mkdtempSync, rmSync,writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,6 +10,8 @@ import { parseConsoleOperators } from '../vendor-console-operators';
 import type { AddressInfo } from 'node:net';
 import { createVendorConsoleHandler, type ConsoleDependencies } from '../vendor-console';
 import type { VendorCustomer } from '../vendor-customer-registry';
+import {createApprovalHandoffStore} from '../vendor-approval-handoff';
+import {approvalSigningBytes,parseApprovalAuthorities} from '../vendor-license-approval';
 import {prepareOwnerMfaEnrollment,createOwnerMfaStore} from '../vendor-owner-mfa-store';
 function fixtureOtp(secret:string,now:number){let bits=0,n=0;const bytes:number[]=[];for(const ch of secret){n=(n<<5)|'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(ch);bits+=5;if(bits>=8){bits-=8;bytes.push((n>>>bits)&255);}}const counter=Buffer.alloc(8);counter.writeBigUInt64BE(BigInt(Math.floor(now/30000)));const h=createHmac('sha1',Buffer.from(bytes)).update(counter).digest();return String((h.readUInt32BE(h[h.length-1]&15)&0x7fffffff)%1000000).padStart(6,'0');}
 const customer:VendorCustomer={id:'pilot',companyId:'company-1',database:'pilot_db',hostname:'pilot.example.test',environment:'staging',profile:'full'};
@@ -150,6 +152,35 @@ describe('private vendor browser console HTTP boundary',()=>{
    expect((await call('/',{authorization:secondAuth})).status).toBe(200);
    handler=createVendorConsoleHandler({host,httpsProxy:proxy,operators,audit,list,inspect,ledger,statuses});
    expect((await call('/login',form,'POST',body+'&factor='+code)).status).toBe(401);
+  }finally{handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses});rmSync(root,{recursive:true,force:true});}
+ });
+ it('accepts only a scoped signed handoff over the authenticated HTTPS form without applying a license',async()=>{
+  const proxy={host:'iassetsproadmin.lightworldtech.com',token:'c'.repeat(64)},headers={host:proxy.host,'x-iassetspro-console-proxy':proxy.token},form={...headers,origin:'https://'+proxy.host,'content-type':'application/x-www-form-urlencoded'};
+  const root=mkdtempSync(join(tmpdir(),'approval-http-fixture-'));
+  try{
+   const store=createApprovalHandoffStore(root,process.getuid!()),key1=generateKeyPairSync('ed25519'),key2=generateKeyPairSync('ed25519'),target={host:'127.0.0.1',port:5432,database:customer.database};
+   const authorities=()=>parseApprovalAuthorities({version:1,authorities:[{id:'vendor',role:'requester',publicKey:key1.publicKey.export({format:'der',type:'spki'}).toString('base64'),customers:{pilot:'fixture-actor'}},{id:'independent-reviewer',role:'approver',publicKey:key2.publicKey.export({format:'der',type:'spki'}).toString('base64'),customers:{pilot:'reviewer-actor'}}]});
+   handler=createVendorConsoleHandler({host,httpsProxy:proxy,operators,audit,list,inspect,ledger,statuses,approvalHandoff:{store,authorities,target:()=>target}});
+   const login=await call('/login',form,'POST','username=vendor&password='+token);expect(login.status).toBe(303);
+   const session={...form,cookie:login.headers['set-cookie']![0].split(';')[0]};
+   const saved=await call('/customer/pilot/license-draft',session,'POST','module=repairs&action=revoke&reference=approval-handoff-fixture');expect(saved.status).toBe(200);
+   const receipt=JSON.parse(saved.body),path='/customer/pilot/requests/'+receipt.id+'/approval-handoff';
+   const payload={version:2,customerId:customer.id,environment:customer.environment,hostname:customer.hostname,databaseHost:target.host,databasePort:target.port,manifest:receipt.draft.manifest,requestId:receipt.id,planDigest:'a'.repeat(64),issuedAt:receipt.createdAt,expiresAt:new Date(Date.now()+60000).toISOString()};
+   const bytes=approvalSigningBytes(payload),envelope={payload,signatures:[{operatorId:'vendor',signature:sign(null,bytes,key1.privateKey).toString('base64')},{operatorId:'independent-reviewer',signature:sign(null,bytes,key2.privateKey).toString('base64')}]};
+   const body=(e:unknown)=>new URLSearchParams({envelope:JSON.stringify(e)}).toString();
+   statuses.mockResolvedValue(new Map([[receipt.id,'not-confirmed']]));
+   expect((await call(path,session)).body).toContain('Separate execution required');
+   expect((await call(path,form,'POST',body(envelope))).status).toBe(401);
+   expect((await call(path,{...session,origin:'https://foreign.invalid'},'POST',body(envelope))).status).toBe(403);
+   expect((await call(path.replace('/pilot/','/other/'),session,'POST',body(envelope))).status).toBe(404);
+   expect((await call(path,session,'POST',body({...envelope,signatures:[envelope.signatures[0]]}))).status).toBe(400);
+   expect(store.list(receipt)).toEqual([]);
+   const submitted=await call(path,session,'POST',body(envelope));expect(submitted.status).toBe(303);
+   expect(store.list(receipt)).toHaveLength(1);
+   expect((await call(path,session,'POST',body(envelope))).status).toBe(303);expect(store.list(receipt)).toHaveLength(1);
+   expect((await call(path,session)).body).toContain('Handoff recorded — execution not confirmed');
+   statuses.mockResolvedValue(new Map([[receipt.id,'completed']]));expect((await call(path,session,'POST',body(envelope))).status).toBe(409);
+   expect(JSON.stringify(audit.mock.calls)).not.toContain(envelope.signatures[0].signature);
   }finally{handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses});rmSync(root,{recursive:true,force:true});}
  });
  it('shows a scoped measured portfolio with unavailable inspection evidence, not fake zeros',async()=>{const result=await call('/overview',{authorization:auth});expect(result.status).toBe(200);expect(result.body).toContain('License expiry watchlist');expect(result.body).toContain('pilot.example.test');expect(result.body).not.toContain('other.example.test');expect(result.body).not.toContain('pilot_db');expect(inspect).toHaveBeenCalledExactlyOnceWith(customer);inspect.mockRejectedValueOnce(new Error('private failure'));const unavailable=await call('/licensing',{authorization:auth});expect(unavailable.status).toBe(200);expect(unavailable.body).toContain('Unavailable');expect(unavailable.body).not.toContain('private failure');expect((await call('/overview?offset=5',{authorization:auth})).status).toBe(404);expect((await call('/security/revoke-sessions',{authorization:auth},'POST')).status).toBe(405);});

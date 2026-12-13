@@ -43,6 +43,7 @@ export function createRequestLedger(root:string,uid:number){
    return read(key);
   },
   list(customer:VendorCustomer,operator:VendorConsoleOperator){return names().map(n=>read(n.slice(0,-5))).filter(r=>canReadRequest(r,customer,operator)).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)||a.id.localeCompare(b.id));},
+  listForCustomers(customers:readonly VendorCustomer[],operator:VendorConsoleOperator){const map=new Map(customers.map(c=>[c.id,c]));return names().map(n=>read(n.slice(0,-5))).filter(r=>{const c=map.get(r.draft.customerId);return !!c&&canReadRequest(r,c,operator);}).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)||a.id.localeCompare(b.id));},
   get(key:string,customer:VendorCustomer,operator:VendorConsoleOperator){if(!hash(key))return null;let r:RequestReceipt;try{r=read(key);}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return null;throw e;}return canReadRequest(r,customer,operator)?r:null;},
  };
 }

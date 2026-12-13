@@ -7,6 +7,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import {createOwnerMfaStore,readPrivateMfaFile} from '../src/lib/vendor-owner-mfa-store';
 import { createRequestLedger } from '../src/lib/vendor-request-ledger';
 import { createVendorConsoleHandler } from '../src/lib/vendor-console';
+import {parseContractReferences} from '../src/lib/vendor-contract-references';
 import { parseConsoleOperators } from '../src/lib/vendor-console-operators';
 import { parseVendorRegistry } from '../src/lib/vendor-customer-registry';
 import {parseInspectionEndpoints,verifyInspectionConnection,type InspectionEndpoint} from '../src/lib/vendor-inspection-target';
@@ -19,11 +20,12 @@ async function main(){
  const checkRoot=()=>{const stat=lstatSync(root);if(!stat.isDirectory()||stat.uid!==uid||(stat.mode&0o077)!==0||realpathSync(root)!==root)throw new Error('Private canonical operator directory required');};
  const file=(name:string,max:number)=>{checkRoot();const fd=openSync(join(root,name),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);try{const stat=fstatSync(fd);if(!stat.isFile()||stat.uid!==uid||(stat.mode&0o077)!==0||stat.size>max)throw new Error('Private operator file required');return readFileSync(fd,'utf8');}finally{closeSync(fd);}};
  const list=()=>parseVendorRegistry(JSON.parse(file('registry.json',262144)));
+ const contracts=()=>{try{return parseContractReferences(JSON.parse(file('contracts.json',1024*1024)),list());}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return [];throw e;}};
  const operators=()=>parseConsoleOperators(JSON.parse(file('operators.json',262144)));
  const endpoints=()=>parseInspectionEndpoints(JSON.parse(file('inspection-endpoints.json',262144)),list());
  const proxyPath=join(root,'https-proxy.json');let httpsProxy:{host:string;token:string}|undefined;
  try{lstatSync(proxyPath);const raw=JSON.parse(file('https-proxy.json',4096));if(!raw||Object.keys(raw).length!==2||raw.host!=='iassetsproadmin.lightworldtech.com'||typeof raw.token!=='string'||! /^[a-f0-9]{64}$/.test(raw.token))throw new Error('Invalid HTTPS proxy configuration');httpsProxy=raw;}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
- const configured=list(),configuredOperators=operators();const initial=endpoints();for(const customer of configured)verifyInspectionConnection(file(customer.id+'.dsn',8192).trim(),initial.get(customer.id)!);const ledger=createRequestLedger(join(root,'requests'),uid);const host='127.0.0.1:'+port;
+ const configured=list(),configuredOperators=operators();contracts();const initial=endpoints();for(const customer of configured)verifyInspectionConnection(file(customer.id+'.dsn',8192).trim(),initial.get(customer.id)!);const ledger=createRequestLedger(join(root,'requests'),uid);const host='127.0.0.1:'+port;
  const requiredMfa=configuredOperators.filter(o=>o.mfaGeneration);
  if(requiredMfa.length&&!httpsProxy)throw new Error('Enrolled owner requires HTTPS console');
  const mfa=requiredMfa.length?createOwnerMfaStore(join(root,'mfa'),uid,readPrivateMfaFile(join(root,'mfa-master.key'),uid,32)):undefined;
@@ -34,7 +36,7 @@ async function main(){
    const db=new PrismaClient({adapter:new PrismaPg({connectionString:url,connectionTimeoutMillis:5000,max:1})});try{return await fn(db,endpoint);}finally{await db.$disconnect();}
  };
  if(mode==='--check'){if(!configured.length)throw new Error('No installation configured');for(const customer of configured)await withCustomer(customer,(db,endpoint)=>inspectVendorCustomer(db,customer,endpoint));console.log(JSON.stringify({checked:configured.length,status:'configuration-verified',listener:false}));return;}
- const server=createServer({maxHeaderSize:8192,requestTimeout:15000,headersTimeout:10000},createVendorConsoleHandler({host,httpsProxy,operators,mfa,list,ledger,commercialJournal:()=>JSON.parse(file('commercial-journal.json',16*1024*1024)),audit:event=>console.log(JSON.stringify({type:'vendor_console_access',at:new Date().toISOString(),...event})),inspect:customer=>withCustomer(customer,(db,endpoint)=>inspectVendorCustomer(db,customer,endpoint)),statuses:(customer,receipts)=>withCustomer(customer,(db,endpoint)=>inspectRequestStatuses(db,customer,receipts,endpoint))}));server.maxConnections=20;server.keepAliveTimeout=2000;server.listen(port,'127.0.0.1',()=>console.log('Private read-only vendor console listening on '+host));
+ const server=createServer({maxHeaderSize:8192,requestTimeout:15000,headersTimeout:10000},createVendorConsoleHandler({host,httpsProxy,operators,mfa,list,ledger,contracts,commercialJournal:()=>JSON.parse(file('commercial-journal.json',16*1024*1024)),audit:event=>console.log(JSON.stringify({type:'vendor_console_access',at:new Date().toISOString(),...event})),inspect:customer=>withCustomer(customer,(db,endpoint)=>inspectVendorCustomer(db,customer,endpoint)),statuses:(customer,receipts)=>withCustomer(customer,(db,endpoint)=>inspectRequestStatuses(db,customer,receipts,endpoint))}));server.maxConnections=20;server.keepAliveTimeout=2000;server.listen(port,'127.0.0.1',()=>console.log('Private read-only vendor console listening on '+host));
  server.on('error',()=>{console.error('Private vendor console could not bind');process.exitCode=1;});
 }
 main().catch(()=>{console.error('Vendor console refused: verify dedicated operator account, private registry, connection permissions and port.');process.exitCode=1;});

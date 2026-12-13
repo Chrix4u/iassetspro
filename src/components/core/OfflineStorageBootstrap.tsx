@@ -60,7 +60,11 @@ export function OfflineStorageBootstrap() {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const [cachedEndpoints, setCachedEndpoints] = useState<Record<string, string>>({});
   const [serverBuildVersion, setServerBuildVersion] = useState<string | null>(null);
-  const [updateAvailable, setUpdateAvailable] = useState(false);
+  // A service-worker lifecycle event is not proof of a release change.
+  // Derive the warning from the latest verified server build only.
+  const updateAvailable = isComparableBuildVersion(CLIENT_BUILD_VERSION)
+    && isComparableBuildVersion(serverBuildVersion)
+    && serverBuildVersion !== CLIENT_BUILD_VERSION;
 
   useEffect(() => {
     void OfflineQueueStorage.getBackend()
@@ -73,20 +77,11 @@ export function OfflineStorageBootstrap() {
         });
       });
 
-    const hadServiceWorkerController =
-      'serviceWorker' in navigator && Boolean(navigator.serviceWorker.controller);
-
-    const handleControllerChange = () => {
-      // Do not auto-reload a plant-floor workflow: the technician may have
-      // unsaved notes, quantities or evidence. Mark the shell stale and let the
-      // user refresh at a safe point.
-      if (!hadServiceWorkerController) return;
-      setUpdateAvailable(true);
-    };
-
     let disposed = false;
+    let latestCheck = 0;
     const checkBuildVersion = async () => {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      const check = ++latestCheck;
       try {
         const response = await fetch('/api/health', {
           method: 'GET',
@@ -96,13 +91,21 @@ export function OfflineStorageBootstrap() {
         if (!response.ok) return;
         const payload = await response.json() as { buildVersion?: unknown };
         const deployed = payload?.buildVersion;
-        if (!isComparableBuildVersion(deployed) || disposed) return;
+        if (!isComparableBuildVersion(deployed) || disposed || check !== latestCheck) return;
+        // Matching builds also replace previous mismatch evidence (e.g. after
+        // a rollback). Out-of-order checks cannot resurrect an older warning.
         setServerBuildVersion(deployed);
-        if (deployed !== CLIENT_BUILD_VERSION) setUpdateAvailable(true);
       } catch {
         // Advisory only; resource/auth workflows continue independently.
       }
     };
+    const handleControllerChange = () => {
+      // Activation and claim also occur after a successful refresh or worker
+      // reinstall. Recheck the deployment instead of asserting it changed.
+      // Never auto-reload: a technician may have unsaved work.
+      void checkBuildVersion();
+    };
+    const handleOnline = () => void checkBuildVersion();
 
     void checkBuildVersion();
     const buildVersionTimer = window.setInterval(
@@ -113,6 +116,7 @@ export function OfflineStorageBootstrap() {
       if (document.visibilityState === 'visible') void checkBuildVersion();
     };
     document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('online', handleOnline);
 
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.addEventListener('controllerchange', handleControllerChange);
@@ -167,6 +171,7 @@ export function OfflineStorageBootstrap() {
       window.clearInterval(buildVersionTimer);
       window.clearInterval(serviceWorkerUpdateTimer);
       document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('online', handleOnline);
       window.removeEventListener(OFFLINE_CACHE_STATE_EVENT, handleCacheState);
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.removeEventListener('controllerchange', handleControllerChange);
@@ -195,8 +200,8 @@ export function OfflineStorageBootstrap() {
           className="fixed left-1/2 top-4 z-[110] flex w-[min(94vw,46rem)] -translate-x-1/2 items-center justify-between gap-3 rounded-xl border border-sky-300 bg-sky-50 px-4 py-3 text-sm text-sky-950 shadow-lg dark:border-sky-800 dark:bg-sky-950 dark:text-sky-100"
         >
           <div className="min-w-0">
-            <strong>A newer iAssetsPro version is available.</strong>{' '}
-            Refresh to load the latest workflow and authorization fixes.
+            <strong>A different iAssetsPro version is available.</strong>{' '}
+            Refresh to load the currently deployed version.
             {serverBuildVersion ? (
               <span className="ml-1 text-xs opacity-70">
                 ({CLIENT_BUILD_VERSION.slice(0, 8)} → {serverBuildVersion.slice(0, 8)})

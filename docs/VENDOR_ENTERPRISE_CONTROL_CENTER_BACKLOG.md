@@ -101,3 +101,8 @@ The commercial workspace now exports the complete authorized invoice projection 
 - Searchable registered client directory and cross-client scoped contract-reference index; reviewed contract projection and visible saved references populate the per-client selector. Generated request codes are clearly distinguished from signed contracts.
 - Explicit expiry extension draft preserves original UTC start, rejects shortening and does not implicitly activate expired modules. Existing reviewed execution boundary remains unchanged.
 - No new production contracts, license grants, commercial transactions or credentials are created by this candidate. Reviewed actual contract catalog publication, direct browser approval/execution, complete onboarding and password-management commissioning remain outstanding.
+
+## Browser signed approval handoff candidate
+- Optional scoped HTTPS handoff page accepts only independently signed version-two receipt-bound approvals. Exact target, signatures, expiry and receipt are verified before durable idempotent submission. No private keys or write connection in web service.
+- Existing independent execution tool supports root-reviewed handoff evidence; actual transactional preview, explicit approval fingerprint, backup/drain verification and exact completion reconciliation remain mandatory.
+- Production public-key registry, operational authorization, verified recovery evidence, execution worker commissioning and browser acceptance remain required; no live license was changed.

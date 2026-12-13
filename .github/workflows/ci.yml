@@ -96,6 +96,9 @@ jobs:
       - name: Run Repairs/RWOP TypeScript hard gate
         run: bunx tsc -p tsconfig.repairs.json --noEmit
 
+      - name: Run Vendor Super Admin TypeScript hard gate
+        run: bunx tsc -p tsconfig.vendor-console.json --noEmit
+
       - name: Ratchet full-repository TypeScript debt
         env:
           TYPECHECK_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || '' }}

@@ -1,7 +1,7 @@
 'use client';
 
 import {useState} from 'react';
-import {BookOpen,CheckCircle2,ChevronLeft,ChevronRight,FileText,ArrowDown,Lightbulb,ShieldCheck,Search} from 'lucide-react';
+import {BookOpen,CheckCircle2,ChevronLeft,ChevronRight,FileText,ArrowDown,Lightbulb,ShieldCheck,Search,GitBranch,Wrench,ClipboardCheck,Factory} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {ResponsiveDialog} from '@/components/shared/ResponsiveDialog';
 import {PAGE_GUIDES,type PageGuide as Guide} from '@/lib/page-guides';
@@ -11,7 +11,7 @@ import {pageHasPermission,pageModuleIsEnabled,pageModuleStateResolved} from '@/l
 import type {PageName} from '@/types';
 
 /** Screen-shaped examples are intentionally non-interactive and use no live records. */
-function ExampleScreen({guide,finished}:{guide:Guide;finished:boolean}){
+function ExampleScreen({guide,finished,step}:{guide:Guide;finished:boolean;step:number}){
  return <figure className="min-w-0 overflow-hidden rounded-xl border bg-card shadow-sm" aria-label={finished?'Illustrated expected result':'Illustrated example screen'}>
   <div className="flex items-center gap-2 border-b bg-muted/60 px-3 py-2">
    <span className="flex gap-1" aria-hidden="true"><span className="h-2 w-2 rounded-full bg-red-400"/><span className="h-2 w-2 rounded-full bg-amber-400"/><span className="h-2 w-2 rounded-full bg-emerald-400"/></span>
@@ -29,6 +29,7 @@ function ExampleScreen({guide,finished}:{guide:Guide;finished:boolean}){
      <div className="flex min-w-0 items-center gap-2"><FileText className="h-4 w-4 shrink-0 text-primary"/><span className="break-words text-sm font-semibold">{guide.title}</span></div>
      <span className="rounded-md border px-2 py-1 text-[10px] font-medium text-muted-foreground">Example only</span>
     </div>
+    <div className="rounded-lg border border-primary/40 bg-primary/5 p-3"><p className="text-[11px] font-semibold uppercase tracking-wide text-primary">Step {step+1} · what to do</p><p className="mt-1 text-xs leading-relaxed">{guide.steps[step]}</p></div>
     {finished?<div className="space-y-2 rounded-lg border border-emerald-500/40 bg-emerald-500/5 p-3"><CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400"/><p className="text-xs font-semibold">Expected result</p><p className="break-words text-xs">{guide.result}</p><div className="grid gap-2 border-t pt-2">{guide.fields.slice(0,2).map(f=><div key={f.label} className="grid min-w-0 gap-1 text-xs"><span className="text-muted-foreground">{f.label}</span><span className="break-words font-medium">{f.value}</span></div>)}</div></div>:<div className="grid gap-3 rounded-lg border p-3 sm:grid-cols-2">
      {guide.fields.map(f=><div key={f.label} className="min-w-0 space-y-1"><span className="block text-[11px] font-medium">{f.label}</span><span className="block min-h-9 break-words rounded-md border border-primary/30 bg-primary/5 px-2 py-2 text-xs">{f.value}</span></div>)}
      <p className="text-[11px] text-muted-foreground sm:col-span-2">Example values and relevant information, not a live form.</p>
@@ -37,6 +38,25 @@ function ExampleScreen({guide,finished}:{guide:Guide;finished:boolean}){
   </div>
   <figcaption className="border-t bg-muted/20 px-3 py-2 text-[11px] text-muted-foreground">Illustrated training view • fictional records • not an exact screenshot</figcaption>
  </figure>;
+}
+
+function WorkflowIllustration({page,step}:{page:string;step:number}){
+ const isHierarchy=page==='settings-hierarchy'||page==='assets-hierarchy';
+ const repairs=['maintenance-requests','create-mr','maintenance-work-orders','wo-detail','repairs-completion'].includes(page);
+ if(!isHierarchy&&!repairs)return null;
+ const stages=isHierarchy?[
+  {label:'Hierarchy system',value:'Plant structure',icon:GitBranch},
+  {label:'Level 1',value:'Plant',icon:Factory},
+  {label:'Level 2',value:'Department',icon:GitBranch},
+  {label:'Level 3',value:'Functional location',icon:GitBranch},
+ ]:[
+  {label:'Report fault',value:'Machine-level request',icon:Factory},
+  {label:'Supervisor review',value:'Authorized decision',icon:ClipboardCheck},
+  {label:'Plan and execute',value:'Work order and evidence',icon:Wrench},
+  {label:'Verify and close',value:'Recorded completion',icon:CheckCircle2},
+ ];
+ const active=isHierarchy?Math.min(3,Math.max(0,step-1)):page==='maintenance-work-orders'||page==='wo-detail'?Math.min(3,2+(step>2?1:0)):page==='repairs-completion'?3:step>=4?1:0;
+ return <figure className="space-y-2 rounded-lg border p-3"><figcaption className="text-xs font-semibold">{isHierarchy?'Example location structure':'Example repair lifecycle'}</figcaption><div className="space-y-1">{stages.map(({label,value,icon:Icon},i)=><div key={label}>{i>0&&<div className="flex justify-center text-muted-foreground"><ArrowDown className="h-3.5 w-3.5"/></div>}<div className={'flex items-center gap-2 rounded-md border p-2 '+(i===active?'border-primary bg-primary/10':'bg-muted/30')}><Icon className="h-4 w-4 shrink-0 text-primary"/><div className="min-w-0"><p className="text-xs font-medium">{label}</p><p className="text-[11px] text-muted-foreground">{value}</p></div></div></div>)}</div><p className="text-[11px] text-muted-foreground">Illustration only — actual state and actions depend on the selected record.</p></figure>;
 }
 
 export function PageGuide({page,title}:{page:string;title:string}){
@@ -64,7 +84,7 @@ export function PageGuide({page,title}:{page:string;title:string}){
     <section className="rounded-xl border bg-gradient-to-br from-primary/10 via-card to-card p-4"><p className="text-xs font-semibold uppercase tracking-wide text-primary">What this page does</p><p className="mt-2 text-sm leading-relaxed">{guide.purpose}</p></section>
     <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
      <section className="min-w-0 space-y-3"><h3 className="font-semibold">How to use this page</h3><ol className="space-y-2">{guide.steps.map((instruction,index)=><li key={index}><button type="button" aria-current={step===index?'step':undefined} className={'flex w-full min-w-0 items-start gap-3 rounded-lg border p-3 text-left transition-colors '+(step===index?'border-primary bg-primary/10':'hover:bg-muted/50')} onClick={()=>setStep(index)}><span className={'flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold '+(step===index?'bg-primary text-primary-foreground':'bg-muted text-muted-foreground')}>{index+1}</span><span className="min-w-0 break-words text-sm leading-relaxed">{instruction}</span></button></li>)}</ol></section>
-     <section className="min-w-0 space-y-3"><h3 className="font-semibold">Visual walkthrough</h3><ExampleScreen guide={guide} finished={step===guide.steps.length-1}/><div className="flex items-center justify-center gap-2 text-xs text-muted-foreground"><ArrowDown className="h-4 w-4"/>Review the expected outcome</div><div className="rounded-lg border bg-emerald-500/5 p-3 text-sm"><p className="flex items-center gap-2 font-medium"><CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400"/>What success looks like</p><p className="mt-1 leading-relaxed">{guide.result}</p></div></section>
+     <section className="min-w-0 space-y-3"><h3 className="font-semibold">Visual walkthrough</h3><ExampleScreen guide={guide} finished={step===guide.steps.length-1} step={step}/><WorkflowIllustration page={page} step={step}/><div className="flex items-center justify-center gap-2 text-xs text-muted-foreground"><ArrowDown className="h-4 w-4"/>Review the expected outcome</div><div className="rounded-lg border bg-emerald-500/5 p-3 text-sm"><p className="flex items-center gap-2 font-medium"><CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400"/>What success looks like</p><p className="mt-1 leading-relaxed">{guide.result}</p></div></section>
     </div>
     <section className="rounded-lg border p-3"><h3 className="flex items-center gap-2 text-sm font-semibold"><Lightbulb className="h-4 w-4 text-amber-500"/>Practical example</h3><p className="mt-2 break-words text-sm leading-relaxed">{guide.example}</p></section>
     <section className="rounded-lg border bg-muted/30 p-3"><h3 className="flex items-center gap-2 text-sm font-semibold"><ShieldCheck className="h-4 w-4"/>Before you proceed</h3><p className="mt-2 text-sm leading-relaxed">{guide.caution}</p></section>

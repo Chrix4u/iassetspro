@@ -168,7 +168,7 @@ test('contextual page guide provides illustrated help without changing customer 
   await trigger.click();
   let guide=page.getByRole('dialog');
   await expect(guide).toContainText('Page Guide: Hierarchy & Locations');
-  await expect(guide.getByTestId('page-guide-content')).toContainText('New hierarchy system');
+  await expect(guide.getByTestId('page-guide-content')).toContainText('Create Hierarchy');
   await expect(guide.getByTestId('page-guide-content')).toContainText('not an exact screenshot');
   await expect(guide.getByRole('figure',{name:'Illustrated example screen'})).toBeVisible();
   await guide.getByRole('button',{name:'Next',exact:true}).click();
@@ -188,4 +188,36 @@ test('contextual page guide provides illustrated help without changing customer 
   await expect(guide).toContainText('Machine register & repair history');
   await expect(guide).toContainText('No technical assembly tree is required');
   await guide.screenshot({path:testInfo.outputPath('repairs-request-page-guide-mobile.png'),animations:'disabled'});
+});
+
+test('capture actual hierarchy and request forms for the reviewed page guide library', async ({page,request},testInfo)=>{
+  requireIsolatedUat();
+  test.setTimeout(90_000);
+  await loginAsIsolatedAdmin(page,request);
+  await page.setViewportSize({width:1440,height:960});
+  await page.goto('/#/settings-hierarchy');
+  await expect(page.getByRole('heading',{name:'Hierarchy & Locations',exact:true})).toBeVisible({timeout:30000});
+  await page.getByRole('button',{name:'Create Hierarchy',exact:true}).first().click();
+  let form=page.getByRole('dialog',{name:'Create Hierarchy System'});
+  await expect(form).toBeVisible();
+  await form.getByPlaceholder('Primary Plant Structure',{exact:true}).fill('Example Plant Structure');
+  await form.getByPlaceholder('PRIMARY',{exact:true}).fill('EXAMPLE-PLANT');
+  await form.screenshot({path:testInfo.outputPath('actual-create-hierarchy-desktop.png'),animations:'disabled'});
+  await page.setViewportSize({width:390,height:844});
+  await expect(form.getByRole('button',{name:'Create Hierarchy',exact:true})).toBeInViewport();
+  await form.screenshot({path:testInfo.outputPath('actual-create-hierarchy-mobile.png'),animations:'disabled'});
+  await form.getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect(form).toBeHidden();
+
+  await page.setViewportSize({width:1440,height:960});
+  await page.goto('/#/maintenance-requests');
+  await page.getByRole('button',{name:'New Request',exact:true}).first().click({timeout:30000});
+  form=page.getByRole('dialog',{name:'Create Maintenance Request'});
+  await expect(form).toBeVisible();
+  // Capture the actual blank form, not any customer record or authenticated header.
+  await form.screenshot({path:testInfo.outputPath('actual-new-request-desktop.png'),animations:'disabled'});
+  await page.setViewportSize({width:390,height:844});
+  await expect.poll(async()=>{const b=await form.boundingBox();return !!b&&b.x>=0&&b.x+b.width<=391;}).toBe(true);
+  await form.screenshot({path:testInfo.outputPath('actual-new-request-mobile.png'),animations:'disabled'});
+  // Do not submit either form, even in the isolated test installation.
 });

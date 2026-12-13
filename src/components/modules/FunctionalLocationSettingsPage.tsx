@@ -151,6 +151,7 @@ export function FunctionalLocationSettingsPage() {
   const [editNode,setEditNode]=useState<FunctionalLocation|null>(null);
   const [savingEdit,setSavingEdit]=useState(false);
   const [editError,setEditError]=useState('');
+  const [codePreview,setCodePreview]=useState<{digest:string;changes:{label:string;oldCode:string;newCode:string}[];affectedLocations:number}|null>(null);
   const [editSystemForm,setEditSystemForm]=useState({...initialSystemForm,levels:[] as (DraftLevel & {id:string|null;key:string})[]});
   const [editNodeForm,setEditNodeForm]=useState({name:'',description:'',locationCode:'',codeSegment:''});
 
@@ -390,30 +391,37 @@ export function FunctionalLocationSettingsPage() {
   };
 
   const beginSystemEdit=(system:HierarchySystem)=>{
-    setEditError('');setEditSystem(system);
+    setEditError('');setCodePreview(null);setEditSystem(system);
     setEditSystemForm({name:system.name,code:system.code,purpose:system.purpose,description:system.description??'',codeMode:system.codeMode,codeSeparator:system.codeSeparator,allowCodeOverride:system.allowCodeOverride,isPrimary:system.isPrimary,isActive:system.isActive,levels:[...system.levels].sort((a,b)=>a.order-b.order).map(l=>({...l,key:l.id,description:l.description??'',codePrefix:l.codePrefix??''}))});
   };
   const beginNodeEdit=(node:FunctionalLocation)=>{
-    setEditError('');setEditNode(node);setEditNodeForm({name:node.name,description:node.description??'',locationCode:node.locationCode,codeSegment:node.codeSegment??''});
+    setEditError('');setCodePreview(null);setEditNode(node);setEditNodeForm({name:node.name,description:node.description??'',locationCode:node.locationCode,codeSegment:node.codeSegment??''});
   };
-  const saveSystemEdit=async()=>{
+  const saveSystemEdit=async(confirm=false)=>{
     if(!editSystem||savingEdit)return;
     setSavingEdit(true);setEditError('');
     try{
-      const res=await api.patch('/api/hierarchy-systems/'+encodeURIComponent(editSystem.id),{...editSystemForm,levels:editSystemForm.levels.map(({key: _key,id,order,label,description,isRequired,allowAssetAssignment,codePrefix,isActive})=>({id,order,label,description,isRequired,allowAssetAssignment,codePrefix,isActive})),updatedAt:editSystem.updatedAt});
-      if(!res.success){setEditError(res.error||'Failed to update hierarchy');return;}
+      const codeChanged=editSystemForm.code!==editSystem.code||editSystemForm.codeSeparator!==editSystem.codeSeparator||editSystemForm.levels.some(l=>l.id&&l.codePrefix!==(editSystem.levels.find(old=>old.id===l.id)?.codePrefix??''));
+      const res=await api.patch('/api/hierarchy-systems/'+encodeURIComponent(editSystem.id),{...editSystemForm,levels:editSystemForm.levels.map(({key: _key,id,order,label,description,isRequired,allowAssetAssignment,codePrefix,isActive})=>({id,order,label,description,isRequired,allowAssetAssignment,codePrefix,isActive})),updatedAt:editSystem.updatedAt,...(codeChanged?{codeReview:confirm?codePreview?.digest:'preview'}:{})},{timeout:65000});
+      if(!res.success){setEditError(res.error||'Failed to update hierarchy');setCodePreview(null);return;}
+      if(codeChanged&&!confirm){setCodePreview(res.data);return;}
+      setCodePreview(null);
       toast.success('Hierarchy updated');setEditSystem(null);await loadSystems();await loadLocations(editSystem.id);
     }catch{setEditError('Could not save. Please retry after reloading.');}finally{setSavingEdit(false);}
   };
-  const saveNodeEdit=async()=>{
+  const saveNodeEdit=async(confirm=false)=>{
     if(!editNode||savingEdit||!selectedSystem)return;
     setSavingEdit(true);setEditError('');
     try{
       const payload:Record<string,unknown>={name:editNodeForm.name,description:editNodeForm.description,updatedAt:editNode.updatedAt};
       if(editNodeForm.locationCode!==editNode.locationCode)payload.locationCode=editNodeForm.locationCode;
       if(editNodeForm.codeSegment!==(editNode.codeSegment??''))payload.codeSegment=editNodeForm.codeSegment;
-      const res=await api.patch('/api/functional-locations/'+encodeURIComponent(editNode.id),payload);
-      if(!res.success){setEditError(res.error||'Failed to update location');return;}
+      const codeChanged='locationCode' in payload||'codeSegment' in payload;
+      if(codeChanged)payload.codeReview=confirm?codePreview?.digest:'preview';
+      const res=await api.patch('/api/functional-locations/'+encodeURIComponent(editNode.id),payload,{timeout:65000});
+      if(!res.success){setEditError(res.error||'Failed to update location');setCodePreview(null);return;}
+      if(codeChanged&&!confirm){setCodePreview(res.data);return;}
+      setCodePreview(null);
       toast.success('Functional location updated');setEditNode(null);await loadLocations(editNode.hierarchySystemId);
     }catch{setEditError('Could not save. Please retry after reloading.');}finally{setSavingEdit(false);}
   };
@@ -425,7 +433,7 @@ export function FunctionalLocationSettingsPage() {
     [levels[index],levels[target]]=[levels[target],levels[index]];
     return {...f,levels:levels.map((l,i)=>({...l,order:i+1}))};
   });
-  const codesLocked=!!(editNode?._count?.children||editNode?._count?.assetAssignments);
+
 
   if (loading) return <LoadingSkeleton />;
 
@@ -513,7 +521,7 @@ export function FunctionalLocationSettingsPage() {
                       ))}
                     </div>
                     <p className="mt-2 text-[11px] text-muted-foreground">
-                      Edit system details and level definitions. Structural changes are available when no locations or assignment history exist.
+                      Edit system details and codes with a reviewed preview. Other structural changes require an unused hierarchy.
                     </p>
                   </div>
                 </div>
@@ -664,28 +672,29 @@ export function FunctionalLocationSettingsPage() {
         </div>
       </ResponsiveDialog>
 
-      <ResponsiveDialog open={!!editSystem} onOpenChange={open=>{if(!open&&!savingEdit)setEditSystem(null);}} title="Edit Hierarchy" description="Edit system settings and level definitions without replacing existing records." size="wide" footer={<div className="flex justify-end gap-2"><Button variant="outline" disabled={savingEdit} onClick={()=>setEditSystem(null)}>Cancel</Button><Button disabled={savingEdit||!editSystemForm.name.trim()||!editSystemForm.code.trim()||!editSystemForm.levels.some(l=>l.isActive)||editSystemForm.levels.some(l=>!l.label.trim())} onClick={saveSystemEdit}>{savingEdit?'Saving…':'Save changes'}</Button></div>}>
+      <ResponsiveDialog open={!!editSystem} onOpenChange={open=>{if(!open&&!savingEdit){setEditSystem(null);setCodePreview(null);}}} title="Edit Hierarchy" description="Edit system settings and level definitions without replacing existing records." size="wide" footer={<div className="flex justify-end gap-2"><Button variant="outline" disabled={savingEdit} onClick={()=>{setEditSystem(null);setCodePreview(null);}}>Cancel</Button><Button disabled={savingEdit||!editSystemForm.name.trim()||!editSystemForm.code.trim()||!editSystemForm.levels.some(l=>l.isActive)||editSystemForm.levels.some(l=>!l.label.trim())} onClick={()=>saveSystemEdit(!!codePreview)}>{savingEdit?'Saving…':codePreview?'Confirm code changes':'Save changes'}</Button></div>}>
         <div className="space-y-4">
           {editError&&<p role="alert" className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-800">{editError}</p>}
+          {codePreview?<div className="space-y-3"><h3 className="font-semibold">Review code changes</h3><p className="text-sm text-muted-foreground">{codePreview.affectedLocations} affected locations. Internal IDs, assignments and historical maintenance snapshots remain unchanged.</p><div className="max-h-[45vh] overflow-auto rounded-md border"><table className="w-full text-left text-sm"><thead><tr className="bg-muted"><th className="p-2">Item</th><th className="p-2">Old code</th><th className="p-2">New code</th></tr></thead><tbody>{codePreview.changes.map((r,i)=><tr key={i} className="border-t"><td className="p-2">{r.label}</td><td className="break-all p-2 font-mono">{r.oldCode}</td><td className="break-all p-2 font-mono">{r.newCode}</td></tr>)}</tbody></table></div><Button variant="outline" onClick={()=>setCodePreview(null)} disabled={savingEdit}>Back to editing</Button></div>:<div className="space-y-4">
           <div className="space-y-1"><Label htmlFor="edit-hierarchy-name">Hierarchy name</Label><Input id="edit-hierarchy-name" value={editSystemForm.name} maxLength={160} onChange={e=>setEditSystemForm(f=>({...f,name:e.target.value}))}/></div>
           <div className="space-y-1"><Label htmlFor="edit-hierarchy-description">Description</Label><Textarea id="edit-hierarchy-description" value={editSystemForm.description} maxLength={4000} onChange={e=>setEditSystemForm(f=>({...f,description:e.target.value}))}/></div>
           <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1"><Label htmlFor="edit-system-code">System Code</Label><Input id="edit-system-code" value={editSystemForm.code} maxLength={128} disabled={structureLocked} onChange={e=>setEditSystemForm(f=>({...f,code:e.target.value}))}/></div>
+            <div className="space-y-1"><Label htmlFor="edit-system-code">System Code</Label><Input id="edit-system-code" value={editSystemForm.code} maxLength={128} disabled={!!codePreview} onChange={e=>setEditSystemForm(f=>({...f,code:e.target.value}))}/></div>
             <div className="space-y-1"><Label htmlFor="edit-purpose">Purpose</Label><Select value={editSystemForm.purpose} disabled={structureLocked} onValueChange={purpose=>setEditSystemForm(f=>({...f,purpose}))}><SelectTrigger id="edit-purpose"><SelectValue/></SelectTrigger><SelectContent>{['functional_location','electrical','process','utilities','facilities','custom'].map(p=><SelectItem key={p} value={p}>{p.replace('_',' ')}</SelectItem>)}</SelectContent></Select></div>
             <div className="space-y-1"><Label htmlFor="edit-code-mode">Location Code Mode</Label><Select value={editSystemForm.codeMode} disabled={structureLocked} onValueChange={(codeMode:HierarchySystem['codeMode'])=>setEditSystemForm(f=>({...f,codeMode}))}><SelectTrigger id="edit-code-mode"><SelectValue/></SelectTrigger><SelectContent>{['manual','generated','mixed'].map(p=><SelectItem key={p} value={p}>{p}</SelectItem>)}</SelectContent></Select></div>
-            <div className="space-y-1"><Label htmlFor="edit-separator">Code Separator</Label><Select value={editSystemForm.codeSeparator} disabled={structureLocked} onValueChange={(codeSeparator:HierarchySystem['codeSeparator'])=>setEditSystemForm(f=>({...f,codeSeparator}))}><SelectTrigger id="edit-separator"><SelectValue/></SelectTrigger><SelectContent>{['-','_','.','/',':'].map(p=><SelectItem key={p} value={p}>{p}</SelectItem>)}</SelectContent></Select></div>
+            <div className="space-y-1"><Label htmlFor="edit-separator">Code Separator</Label><Select value={editSystemForm.codeSeparator} disabled={!!codePreview} onValueChange={(codeSeparator:HierarchySystem['codeSeparator'])=>setEditSystemForm(f=>({...f,codeSeparator}))}><SelectTrigger id="edit-separator"><SelectValue/></SelectTrigger><SelectContent>{['-','_','.','/',':'].map(p=><SelectItem key={p} value={p}>{p}</SelectItem>)}</SelectContent></Select></div>
           </div>
           <div className="flex flex-wrap gap-4 text-sm">
             <label className="flex items-center gap-2"><Switch checked={editSystemForm.allowCodeOverride} disabled={structureLocked} onCheckedChange={allowCodeOverride=>setEditSystemForm(f=>({...f,allowCodeOverride}))}/>Allow code override</label>
             <label className="flex items-center gap-2"><Switch checked={editSystemForm.isPrimary} disabled={!!editSystem?.isPrimary||!editSystemForm.isActive} onCheckedChange={isPrimary=>setEditSystemForm(f=>({...f,isPrimary}))}/>Primary system</label>
             <label className="flex items-center gap-2"><Switch checked={editSystemForm.isActive} disabled={structureLocked||editSystemForm.isPrimary} onCheckedChange={isActive=>setEditSystemForm(f=>({...f,isActive}))}/>Active system</label>
           </div>
-          {structureLocked&&<p className="rounded-md border bg-muted/40 p-3 text-sm">This hierarchy contains locations or its usage is unknown. Names, descriptions and primary selection remain editable; structural and coding rules are protected.</p>}
+          {structureLocked&&<p className="rounded-md border bg-muted/40 p-3 text-sm">This hierarchy contains locations or its usage is unknown. Codes, prefixes and separators can be corrected with a reviewed preview. Level order and other structural rules remain protected.</p>}
           <div className="flex items-center justify-between gap-2"><p className="font-medium">Hierarchy levels</p><Button type="button" variant="outline" disabled={structureLocked||editSystemForm.levels.length>=100} onClick={()=>setEditSystemForm(f=>({...f,levels:[...f.levels,{...newDraftLevel(Math.max(0,...f.levels.map(l=>l.order))+1),id:null,key:crypto.randomUUID()}]}))}><Plus className="mr-1 h-4 w-4"/>Add Level</Button></div>
           {editSystemForm.levels.map((l,i)=><div key={l.key} className="grid gap-2 rounded-lg border p-3">
             <div className="flex items-center justify-between gap-2"><Label htmlFor={'edit-level-'+i}>Level {i+1} label</Label><div className="flex gap-1"><Button type="button" variant="ghost" size="icon" aria-label={'Move level '+(i+1)+' up'} disabled={structureLocked||i===0} onClick={()=>reorderEditLevel(i,-1)}><ArrowUp className="h-4 w-4"/></Button><Button type="button" variant="ghost" size="icon" aria-label={'Move level '+(i+1)+' down'} disabled={structureLocked||i===editSystemForm.levels.length-1} onClick={()=>reorderEditLevel(i,1)}><ArrowDown className="h-4 w-4"/></Button>{l.id===null&&<Button type="button" variant="ghost" size="icon" aria-label={'Remove new level '+(i+1)} onClick={()=>setEditSystemForm(f=>({...f,levels:f.levels.filter(x=>x.key!==l.key).map((x,j)=>({...x,order:j+1}))}))}><Trash2 className="h-4 w-4"/></Button>}</div></div>
             <Input id={'edit-level-'+i} value={l.label} maxLength={160} onChange={e=>updateEditLevel(l.key,{label:e.target.value})}/>
-            <Label htmlFor={'edit-prefix-'+i}>Code prefix</Label><Input id={'edit-prefix-'+i} value={l.codePrefix} maxLength={64} disabled={structureLocked} onChange={e=>updateEditLevel(l.key,{codePrefix:e.target.value})}/>
+            <Label htmlFor={'edit-prefix-'+i}>Code prefix</Label><Input id={'edit-prefix-'+i} value={l.codePrefix} maxLength={64} disabled={!!codePreview} onChange={e=>updateEditLevel(l.key,{codePrefix:e.target.value})}/>
             <div className="flex flex-wrap gap-4 text-sm">
               <label className="flex items-center gap-2"><Switch checked={l.isRequired} disabled={structureLocked} onCheckedChange={isRequired=>updateEditLevel(l.key,{isRequired})}/>Required</label>
               <label className="flex items-center gap-2"><Switch checked={l.allowAssetAssignment} disabled={structureLocked} onCheckedChange={allowAssetAssignment=>updateEditLevel(l.key,{allowAssetAssignment})}/>Assets allowed</label>
@@ -693,16 +702,19 @@ export function FunctionalLocationSettingsPage() {
             </div>
             <Label htmlFor={'edit-level-desc-'+i}>Level description</Label><Textarea id={'edit-level-desc-'+i} value={l.description} maxLength={4000} onChange={e=>updateEditLevel(l.key,{description:e.target.value})}/>
           </div>)}
+          </div>}
         </div>
       </ResponsiveDialog>
-      <ResponsiveDialog open={!!editNode} onOpenChange={open=>{if(!open&&!savingEdit)setEditNode(null);}} title="Edit Functional Location" description={editNode?.locationCode} footer={<div className="flex justify-end gap-2"><Button variant="outline" disabled={savingEdit} onClick={()=>setEditNode(null)}>Cancel</Button><Button disabled={savingEdit||!editNodeForm.name.trim()} onClick={saveNodeEdit}>{savingEdit?'Saving…':'Save changes'}</Button></div>}>
+      <ResponsiveDialog open={!!editNode} onOpenChange={open=>{if(!open&&!savingEdit){setEditNode(null);setCodePreview(null);}}} title="Edit Functional Location" description={editNode?.locationCode} footer={<div className="flex justify-end gap-2"><Button variant="outline" disabled={savingEdit} onClick={()=>{setEditNode(null);setCodePreview(null);}}>Cancel</Button><Button disabled={savingEdit||!editNodeForm.name.trim()} onClick={()=>saveNodeEdit(!!codePreview)}>{savingEdit?'Saving…':codePreview?'Confirm code changes':'Save changes'}</Button></div>}>
         <div className="space-y-4">
           {editError&&<p role="alert" className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-800">{editError}</p>}
+          {codePreview?<div className="space-y-3"><h3 className="font-semibold">Review code changes</h3><p className="text-sm text-muted-foreground">{codePreview.affectedLocations} affected locations. Internal IDs, assignments and historical maintenance snapshots remain unchanged.</p><div className="max-h-[45vh] overflow-auto rounded-md border"><table className="w-full text-left text-sm"><thead><tr className="bg-muted"><th className="p-2">Item</th><th className="p-2">Old code</th><th className="p-2">New code</th></tr></thead><tbody>{codePreview.changes.map((r,i)=><tr key={i} className="border-t"><td className="p-2">{r.label}</td><td className="break-all p-2 font-mono">{r.oldCode}</td><td className="break-all p-2 font-mono">{r.newCode}</td></tr>)}</tbody></table></div><Button variant="outline" onClick={()=>setCodePreview(null)} disabled={savingEdit}>Back to editing</Button></div>:<div className="space-y-4">
           <div className="space-y-1"><Label htmlFor="edit-location-name">Location name</Label><Input id="edit-location-name" value={editNodeForm.name} maxLength={160} onChange={e=>setEditNodeForm(f=>({...f,name:e.target.value}))}/></div>
-          <div className="space-y-1"><Label htmlFor="edit-location-code">Location Code</Label><Input id="edit-location-code" value={editNodeForm.locationCode} maxLength={256} disabled={codesLocked||selectedSystem?.codeMode==='generated'||(selectedSystem?.codeMode==='mixed'&&!selectedSystem.allowCodeOverride)} onChange={e=>setEditNodeForm(f=>({...f,locationCode:e.target.value}))}/></div>
-          {selectedSystem?.codeMode!=='manual'&&<div className="space-y-1"><Label htmlFor="edit-code-segment">Code segment</Label><Input id="edit-code-segment" value={editNodeForm.codeSegment} maxLength={128} disabled={codesLocked} onChange={e=>setEditNodeForm(f=>({...f,codeSegment:e.target.value}))}/></div>}
+          <div className="space-y-1"><Label htmlFor="edit-location-code">Location Code</Label><Input id="edit-location-code" value={editNodeForm.locationCode} maxLength={256} disabled={!!codePreview||selectedSystem?.codeMode==='generated'||(selectedSystem?.codeMode==='mixed'&&!selectedSystem.allowCodeOverride)} onChange={e=>setEditNodeForm(f=>({...f,locationCode:e.target.value}))}/></div>
+          {selectedSystem?.codeMode!=='manual'&&<div className="space-y-1"><Label htmlFor="edit-code-segment">Code segment</Label><Input id="edit-code-segment" value={editNodeForm.codeSegment} maxLength={128} disabled={!!codePreview} onChange={e=>setEditNodeForm(f=>({...f,codeSegment:e.target.value}))}/></div>}
           <div className="space-y-1"><Label htmlFor="edit-location-description">Description</Label><Textarea id="edit-location-description" value={editNodeForm.description} maxLength={4000} onChange={e=>setEditNodeForm(f=>({...f,description:e.target.value}))}/></div>
-          <p className="text-xs text-muted-foreground">{codesLocked?'Location codes are protected because this location has children or asset assignment history.':'Generated codes are recalculated by the server when the segment changes.'} Use Move to change the parent. Plant and hierarchy identity remain unchanged.</p>
+          <p className="text-xs text-muted-foreground">Generated descendant codes are recalculated in the reviewed preview. Manual codes remain independent. Historical maintenance snapshots are preserved. Use Move to change the parent. Plant and hierarchy identity remain unchanged.</p>
+          </div>}
         </div>
       </ResponsiveDialog>
 

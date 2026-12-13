@@ -478,7 +478,7 @@ export function FunctionalLocationSettingsPage() {
             </CardHeader>
             <CardContent className="space-y-4 min-w-0">
               <Select value={selectedSystemId} onValueChange={setSelectedSystemId}>
-                <SelectTrigger className="w-full"><SelectValue placeholder="Select hierarchy" /></SelectTrigger>
+                <SelectTrigger className="w-full" aria-label="Select hierarchy system"><SelectValue placeholder="Select hierarchy" /></SelectTrigger>
                 <SelectContent>
                   {systems.map((system) => (
                     <SelectItem key={system.id} value={system.id}>

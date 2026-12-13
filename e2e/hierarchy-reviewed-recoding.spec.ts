@@ -51,8 +51,8 @@ test('reviewed hierarchy and parent code changes preserve identities and cascade
  await page.reload();
  await page.goto('/#/settings-hierarchy');
  await expect(page.getByRole('heading',{name:'Hierarchy & Locations',exact:true})).toBeVisible({timeout:30000});
- await page.getByRole('combobox').first().click();
- await page.getByRole('option',{name:code,exact:true}).click();
+ await page.getByRole('combobox',{name:'Select hierarchy system',exact:true}).click();
+ await page.getByRole('option',{name:new RegExp('^'+code+'(?: · Primary)?$')}).click();
  await page.getByRole('button',{name:'Edit '+root.name,exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Edit Functional Location'});
  await expect(dialog.getByLabel('Code segment',{exact:true})).toBeEnabled();

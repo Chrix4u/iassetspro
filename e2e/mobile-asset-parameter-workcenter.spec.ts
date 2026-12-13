@@ -156,3 +156,36 @@ test('hierarchy builder preserves input focus and keeps creation visible on shor
   expect(payload.levels.every((level: Record<string, unknown>) => !('draftId' in level))).toBe(true);
   await expect(dialog).toBeHidden({ timeout: 15_000 });
 });
+
+test('contextual page guide provides illustrated help without changing customer records', async ({page,request},testInfo)=>{
+  requireIsolatedUat();
+  test.setTimeout(90_000);
+  await loginAsIsolatedAdmin(page,request);
+  await page.setViewportSize({width:1366,height:850});
+  await page.goto('/#/settings-hierarchy');
+  const trigger=page.getByTestId('page-guide-trigger');
+  await expect(trigger).toBeVisible({timeout:30000});
+  await trigger.click();
+  let guide=page.getByRole('dialog');
+  await expect(guide).toContainText('Page Guide: Hierarchy & Locations');
+  await expect(guide.getByTestId('page-guide-content')).toContainText('New hierarchy system');
+  await expect(guide.getByTestId('page-guide-content')).toContainText('not an exact screenshot');
+  await expect(guide.getByRole('figure',{name:'Illustrated example screen'})).toBeVisible();
+  await guide.getByRole('button',{name:'Next',exact:true}).click();
+  await expect(guide).toContainText('Step 2 of 6');
+  await guide.screenshot({path:testInfo.outputPath('hierarchy-page-guide-desktop.png'),animations:'disabled'});
+  await page.setViewportSize({width:390,height:740});
+  guide=page.getByRole('dialog');
+  await expect(guide).toBeVisible();
+  await expect(guide.getByRole('button',{name:'Next',exact:true})).toBeInViewport();
+  await expect.poll(async()=>{const b=await guide.boundingBox();return !!b&&b.x>=0&&b.x+b.width<=391;}).toBe(true);
+  await guide.screenshot({path:testInfo.outputPath('hierarchy-page-guide-mobile.png'),animations:'disabled'});
+  await page.goto('/#/maintenance-requests');
+  await expect(trigger).toBeVisible({timeout:30000});
+  await trigger.click();
+  guide=page.getByRole('dialog');
+  await expect(guide).toContainText('Page Guide: Requests');
+  await expect(guide).toContainText('Machine register & repair history');
+  await expect(guide).toContainText('No technical assembly tree is required');
+  await guide.screenshot({path:testInfo.outputPath('repairs-request-page-guide-mobile.png'),animations:'disabled'});
+});

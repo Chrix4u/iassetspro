@@ -27,6 +27,7 @@ import {
 import type { PageName, Plant } from '@/types';
 import { PAGE_PERMISSIONS, pageHasPermission, pageModuleIsEnabled, pageModuleStateResolved } from '@/lib/page-access';
 import { api } from '@/lib/api';
+import { PageGuide } from '@/components/shared/PageGuide';
 import { PmPageGuideAssistant } from '@/components/modules/pm/PmPageGuideAssistant';
 
 // ============================================================================
@@ -613,6 +614,7 @@ function AppShell() {
             </Tooltip>
           </TooltipProvider>
           <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
+            {currentPageVisible && <PageGuide key={currentPage} page={currentPage} title={visiblePageTitle} />}
             {/* Theme Toggle */}
             <TooltipProvider delayDuration={0}>
               <Tooltip>

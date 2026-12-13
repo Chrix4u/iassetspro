@@ -1,0 +1,38 @@
+import {readFileSync} from 'node:fs';
+import {describe,it,expect} from 'vitest';
+import {PAGE_GUIDES} from '@/lib/page-guides';
+import {PM_GUIDE_PAGES} from '@/lib/pm-guide-pages';
+const source=readFileSync('src/components/EAMApp.tsx','utf8');
+const loaders=source.split('const pageLoaders:')[1].split('\n};')[0];
+const registered=[...loaders.matchAll(/^  '([^']+)':/gm)].map(x=>x[1]);
+describe('contextual page guide catalog',()=>{
+ it('covers every registered page, including detail routes and legacy aliases',()=>{
+  expect(registered.length).toBeGreaterThan(100);
+  expect(registered.filter(id=>!PAGE_GUIDES[id])).toEqual([]);
+  expect(Object.keys(PAGE_GUIDES).filter(id=>!registered.includes(id))).toEqual([]);
+ });
+ it('provides nonempty page-specific guidance, visual values, result and caution',()=>{
+  for(const [id,g] of Object.entries(PAGE_GUIDES)){
+   expect(g.title,id).toBeTruthy();expect(g.purpose,id).toBeTruthy();expect(g.steps.length,id).toBeGreaterThanOrEqual(3);
+   expect(g.steps.every(x=>x.trim().length>0),id).toBe(true);
+   expect(g.fields.length,id).toBeGreaterThanOrEqual(2);
+   expect(g.fields.every(f=>f.label.trim()&&f.value.trim()),id).toBe(true);
+   expect(g.example,id).toBeTruthy();expect(g.result,id).toBeTruthy();expect(g.caution,id).toContain('fictional');
+   expect(g.related.filter(x=>!registered.includes(x)),id).toEqual([]);
+  }
+ });
+ it('preserves the verified PM steps and respects module and repair ownership',()=>{
+  for(const [id,pm] of Object.entries(PM_GUIDE_PAGES))expect(PAGE_GUIDES[id].steps).toEqual(pm.steps);
+  expect(PAGE_GUIDES['maintenance-requests'].caution).toContain('no assembly or subassembly');
+  expect(PAGE_GUIDES['settings-modules'].caution).toContain('Only the vendor Super Admin');
+  expect(PAGE_GUIDES['settings-hierarchy'].steps.join(' ')).toContain('Edit Hierarchy');
+ });
+ it('renders a visibility-gated guide with fictional examples and scoped related navigation',()=>{
+  const view=readFileSync('src/components/shared/PageGuide.tsx','utf8');
+  expect(source).toContain('currentPageVisible && <PageGuide key={currentPage}');
+  expect(view).toContain('pageHasPermission(id,hasPermission,isAdmin())');
+  expect(view).toContain('pageModuleIsEnabled(id,modules)');
+  expect(view).toContain('not an exact screenshot');
+  expect(view).not.toContain('api.post');expect(view).not.toContain('api.patch');
+ });
+});

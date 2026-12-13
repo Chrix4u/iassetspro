@@ -1,3 +1,4 @@
+import {vendorPageGuide} from './vendor-page-guide';
 import {mayPrepareCommercialRequest,prepareSettlementDraft,mayPrepareCatalog,billingDraftOptions,prepareBillingDraft,type BillingDraftKind} from './vendor-commercial-draft';
 import {commercialInvoiceDetail,commercialInvoicePage} from './vendor-commercial-aging';
 import {commercialInvoiceStatement,commercialSettlementStatement} from './vendor-commercial-statement';
@@ -33,7 +34,7 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
   res.setHeader('Cache-Control','private, no-store');res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy',proxy?'same-origin':'no-referrer');res.setHeader('X-Frame-Options','DENY');
   let webOperator:VendorConsoleOperator|null=null;
   const send=(code:number,body:string)=>{
-   if(webOperator&&body.includes('<!--OWNER-->')){res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");body=body.replace('<!--OWNER-->',ownerMenu(webOperator));}
+   if(webOperator&&body.includes('<!--OWNER-->')){res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");body=body.replace('<!--OWNER-->',ownerMenu(webOperator));if(code===200&&req.method==='GET')body=body.replace('<!--PAGE-GUIDE-->',vendorPageGuide(req.url??''));}
    if(body.includes('id="license-form"')||body.includes('id="customer-search"')){const nonce=randomBytes(18).toString('base64');res.setHeader('Content-Security-Policy',`default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`);body=body.replace('</body>',`<script nonce="${nonce}">${body.includes('id="license-form"')?draftEnhancement:customerSearchEnhancement}</script></body>`);}
    res.statusCode=code;res.end(body);
   };

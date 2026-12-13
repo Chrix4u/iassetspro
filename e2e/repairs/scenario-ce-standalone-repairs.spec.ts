@@ -4,12 +4,12 @@ import {createAdapter} from '../../src/lib/create-postgres-adapter';
 import {executeVendorOperation} from '../../src/lib/vendor-entitlement-service';
 import {parseVendorManifest} from '../../src/lib/vendor-entitlement-plan';
 import {authenticateAs} from './helpers/auth';
-import {getToken,apiCall,lookupPlantId,lookupUserByKey,approveMR,convertMR,getWO,startWO,logTime,completeWO,verifyWO,closeWO} from './helpers/api';
+import {getToken,apiCall,apiCallWithPlant,lookupPlantId,lookupUserByKey,approveMR,convertMR,getWO,startWO,logTime,completeWO,verifyWO,closeWO} from './helpers/api';
 
 test('Standalone Repairs: manual machine without Assets, Inventory, Tools or PM, through verified closure',async({browser,request})=>{
  test.skip(process.env.REPAIRS_STANDALONE_FIXTURE!=='1','Dedicated standalone acceptance fixture');
  if(process.env.CI!=='true'||!process.env.DATABASE_URL||new URL(process.env.DATABASE_URL).hostname!=='127.0.0.1'||new URL(process.env.DATABASE_URL).pathname!=='/repairs_standalone_uat'||process.env.PLAYWRIGHT_BASE_URL!=='http://127.0.0.1:3000')throw new Error('Dedicated isolated acceptance fixture required');
- test.setTimeout(150000);
+ test.setTimeout(210000);
  const planner=await getToken('planner'), requester=await getToken('requester'), supervisor=await getToken('supervisor'), tech=await getToken('tech_single');
  const modules=await apiCall(planner,'GET','/api/modules');expect(modules.status).toBe(200);
  const enabled=modules.data.data.filter((m:{isOperational:boolean})=>m.isOperational).map((m:{code:string})=>m.code);
@@ -17,6 +17,7 @@ test('Standalone Repairs: manual machine without Assets, Inventory, Tools or PM,
  for(const code of ['assets','inventory','tools','pm_schedules','digital_twin'])expect(enabled).not.toContain(code);
  for(const path of ['/api/assets','/api/inventory','/api/tools','/api/pm-schedules','/api/pm-assignments','/api/digital-twin-scenes','/api/v1/digital-twins','/api/smart-anatomy/models','/api/reliability/metrics','/api/simulation/scenarios','/api/repairs/material-requests','/api/repairs/tool-requests','/api/work-orders?type=preventive'])expect((await apiCall(planner,'GET',path)).status,path).toBe(403);
  // Exercise the actual dynamic license lifecycle, not just a preseeded state.
+ let registered:{id:string;name:string;assetTag:string;plantId:string};
  const db=new PrismaClient({adapter:createAdapter(process.env.DATABASE_URL!)});
  try{
   const seeded=await db.user.findUniqueOrThrow({where:{username:'uat_planner'},select:{passwordHash:true}});
@@ -33,6 +34,7 @@ test('Standalone Repairs: manual machine without Assets, Inventory, Tools or PM,
   expect((await apiCall(admin,'PATCH',repairPath,{isEnabled:false})).data.data).toMatchObject({isLicensed:true,isOperational:false});
   expect((await apiCall(requester,'PATCH',repairPath,{isEnabled:true})).status).toBe(403);
   expect((await apiCall(planner,'GET','/api/repairs/kpi')).status).toBe(403);
+  expect((await apiCall(planner,'GET','/api/repairs/machines')).status).toBe(403);
   const activationContext=await browser.newContext();
   try{
    await activationContext.addInitScript(token=>localStorage.setItem('eam_token',token),admin);
@@ -69,6 +71,23 @@ test('Standalone Repairs: manual machine without Assets, Inventory, Tools or PM,
   expect((await apiCall(admin,'GET','/api/modules')).data.data.find((m:{code:string})=>m.code==='assets')).toMatchObject({isLicensed:true,isEnabled:false,isOperational:false});
   expect((await apiCall(planner,'GET','/api/assets')).status).toBe(403);
   expect((await apiCall(requester,'GET','/api/modules')).data.data.some((m:{code:string})=>m.code==='assets')).toBe(false);
+  const plantId=await lookupPlantId(planner,'PLANT-A'),otherPlantId=await lookupPlantId(admin,'PLANT-B');
+  const input={name:'Pilot registered machine '+stamp,assetTag:'pilot-'+stamp,plantId,location:'Line 1'};
+  expect((await apiCall(requester,'POST','/api/repairs/machines',input)).status).toBe(403);
+  expect((await apiCall(admin,'POST','/api/repairs/machines',{...input,parentId:'forbidden'})).status).toBe(400);
+  const create=await apiCall(admin,'POST','/api/repairs/machines',input);
+  expect(create.status,JSON.stringify(create.data)).toBe(201);registered=create.data.data;
+  expect(registered).toMatchObject({name:input.name,assetTag:input.assetTag.toUpperCase(),plantId});
+  expect((await apiCall(admin,'POST','/api/repairs/machines',input)).status).toBe(409);
+  const model=await db.asset.findUniqueOrThrow({where:{id:registered.id},select:{parentId:true,specification:true}});
+  expect(model).toEqual({parentId:null,specification:'{}'});
+  const visible=await apiCall(requester,'GET','/api/repairs/machines?search='+encodeURIComponent(input.assetTag));
+  expect(visible.status).toBe(200);expect(visible.data.data).toEqual(expect.arrayContaining([expect.objectContaining({id:registered.id})]));
+  expect((await apiCall(planner,'GET','/api/assets')).status).toBe(403);
+  const other=await apiCall(admin,'POST','/api/repairs/machines',{...input,assetTag:'other-'+stamp,plantId:otherPlantId});
+  expect(other.status).toBe(201);
+  const scoped=await apiCallWithPlant(requester,'GET','/api/repairs/machines?id='+other.data.data.id,plantId);
+  expect(scoped.status).toBe(200);expect(scoped.data.data).toEqual([]);
  }finally{await db.$disconnect();}
  const context=await browser.newContext();
  try{
@@ -77,6 +96,10 @@ test('Standalone Repairs: manual machine without Assets, Inventory, Tools or PM,
    await page.setViewportSize({width,height:900});await page.goto('/#/create-mr');
    await expect(page.getByPlaceholder('Enter the machine or asset name (not a part)')).toBeVisible({timeout:30000});
    await expect(page.getByRole('button',{name:'Registered Asset',exact:true})).toHaveCount(0);
+   await page.getByRole('button',{name:'Select registered machine',exact:true}).click();
+   await expect(page.getByText('Registered machine',{exact:true})).toBeVisible();
+   await expect(page.getByRole('button',{name:'Register machine',exact:true})).toHaveCount(0);
+   await page.getByRole('button',{name:'Enter machine manually',exact:true}).click();
   }
   const plantId=await lookupPlantId(planner,'PLANT-A'),supervisorId=await lookupUserByKey(planner,'supervisor'),technicianId=await lookupUserByKey(planner,'tech_single');
   const assetName='Standalone pump '+Date.now().toString(36);
@@ -94,5 +117,22 @@ test('Standalone Repairs: manual machine without Assets, Inventory, Tools or PM,
   const closed=await getWO(planner,woId);expect(closed).toMatchObject({status:'closed',isLocked:true,assetName,assetId:null});
   expect(Number(closed.actualHours)).toBeGreaterThanOrEqual(1);
   expect(closed.repairMaterialRequests).toEqual([]);expect(closed.repairToolRequests).toEqual([]);
+  const linked=await apiCall(requester,'POST','/api/maintenance-requests',{title:'Registered machine corrective repair',description:'Isolated acceptance',assetId:registered!.id,plantId,supervisorId,priority:'high'});
+  expect(linked.status,JSON.stringify(linked.data)).toBe(201);
+  expect(linked.data.data).toMatchObject({assetId:registered!.id,assetName:registered!.name});
+  await approveMR(supervisor,linked.data.data.id);
+  const plannedStart=new Date(Date.now()+3600000).toISOString(),plannedEnd=new Date(Date.now()+7200000).toISOString();
+  const conversion=await apiCall(planner,'POST','/api/maintenance-requests/'+linked.data.data.id+'/convert',{assignedTo:technicianId,assignedSupervisorId:supervisorId,tradeActivity:'mechanical',workOrderType:'corrective',priority:'high',plannedStart,plannedEnd});
+  expect(conversion.status,JSON.stringify(conversion.data)).toBeGreaterThanOrEqual(200);
+  expect(conversion.status).toBeLessThan(300);
+  const scheduled=await getWO(planner,conversion.data.data.id);
+  expect(scheduled).toMatchObject({assetId:registered!.id,assetName:registered!.name,plannedStart,plannedEnd,type:'corrective'});
+  const requests=await apiCall(requester,'GET','/api/maintenance-requests?assetId='+registered!.id);
+  expect(requests.status).toBe(200);expect(requests.data.data.map((r:{id:string})=>r.id)).toEqual([linked.data.data.id]);
+  const orders=await apiCall(planner,'GET','/api/work-orders?assetId='+registered!.id);
+  expect(orders.status).toBe(200);expect(orders.data.data.map((r:{id:string})=>r.id)).toEqual([scheduled.id]);
+  expect((await apiCallWithPlant(planner,'GET','/api/work-orders?assetId='+registered!.id,await lookupPlantId(planner,'PLANT-B'))).data.data).toEqual([]);
+
+
  }finally{await context.close();}
 });

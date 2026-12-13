@@ -39,9 +39,12 @@ export async function GET(request: NextRequest) {
     const page = parseInt(searchParams.get('page') || '1', 10);
     const limit = parseInt(searchParams.get('limit') || '20', 10);
     const search = searchParams.get('search');
+    const machineId = searchParams.get('assetId');
+    if(machineId&&machineId.length>128)return NextResponse.json({success:false,error:'Invalid machine filter'},{status:400});
 
     const plantScope = await getPlantScope(request, session);
     const where: Record<string, unknown> = {};
+    if(machineId)where.assetId=machineId;
 
     if (status) {
       const statuses = status.split(',').map((s) => s.trim()).filter(Boolean);

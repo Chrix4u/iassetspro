@@ -1,5 +1,6 @@
 'use client';
 
+import { RepairMachinePicker } from '@/components/repairs/shared/RepairMachinePicker';
 import { showConfirm } from '@/components/shared/AppDialogProvider';
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { toast } from 'sonner';
@@ -239,6 +240,13 @@ export function MaintenanceRequestsPage() {
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [filterPriority, setFilterPriority] = useState<string>('all');
   const [searchText, setSearchText] = useState('');
+  const repairsRegisterEnabled = useModuleEnabled(MODULE_CODES.REPAIRS);
+  const fullAssetRegisterEnabled = useModuleEnabled(MODULE_CODES.ASSETS);
+  const [machineFilter,setMachineFilter]=useState('');
+  const [machinePanel,setMachinePanel]=useState(false);
+  const [machinePage,setMachinePage]=useState(1);
+  const [machinePages,setMachinePages]=useState(1);
+  const [machineTotal,setMachineTotal]=useState(0);
   const [createOpen, setCreateOpen] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [autoConvertId, setAutoConvertId] = useState<string | null>(null);
@@ -290,12 +298,18 @@ export function MaintenanceRequestsPage() {
 
   useEffect(() => {
     let active = true;
+    setLoading(true);
     const params = new URLSearchParams();
     if (filterStatus !== 'all') params.set('status', filterStatus);
     if (filterPriority !== 'all') params.set('priority', filterPriority);
+    if(machineFilter&&repairsRegisterEnabled&&!fullAssetRegisterEnabled){params.set('assetId',machineFilter);params.set('page',String(machinePage));params.set('limit','20');}
     api.get<MaintenanceRequest[]>(`/api/maintenance-requests?${params}`).then(res => {
       if (active) {
-        if (res.success && res.data) setRequests(res.data);
+        if (res.success && res.data) {
+          setRequests(res.data);
+          const pagination=(res as typeof res & {pagination?:{total:number;totalPages:number}}).pagination;
+          setMachinePages(Math.max(1,pagination?.totalPages||1));setMachineTotal(pagination?.total??res.data.length);
+        }else{setRequests([]);setMachinePages(1);setMachineTotal(0);if(res.error)toast.error(res.error);}
         setLoading(false);
         // Auto-open first request if navigated from bell/dashboard with autoOpen param
         // Only trigger once and only when no detail is already open
@@ -307,7 +321,7 @@ export function MaintenanceRequestsPage() {
       }
     });
     return () => { active = false; };
-  }, [filterStatus, filterPriority, refreshKey]);
+  }, [filterStatus, filterPriority, refreshKey, machineFilter, machinePage, repairsRegisterEnabled, fullAssetRegisterEnabled]);
 
   const handleRefresh = useCallback(() => setRefreshKey(k => k + 1), []);
 
@@ -418,6 +432,12 @@ export function MaintenanceRequestsPage() {
         ))}
       </div>
 
+      {repairsRegisterEnabled&&!fullAssetRegisterEnabled&&<div className="rounded-lg border bg-card p-3 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-medium text-sm">Machine register & repair history</p><p className="text-xs text-muted-foreground">Select a machine to view its authorized records. No technical hierarchy needed.</p></div><Button type="button" size="sm" variant="outline" onClick={()=>setMachinePanel(v=>!v)}>{machinePanel?'Hide machine register':'Open machine register'}</Button></div>
+        {machinePanel&&<RepairMachinePicker value={machineFilter} onChange={v=>{setMachineFilter(v);setMachinePage(1);setSearchText('');}}/>}
+        {machineFilter&&<div className="flex flex-wrap items-center gap-2 text-xs"><span>{loading?'Loading machine history...':machineTotal+' matching records · Page '+machinePage+' of '+machinePages}</span><Button type="button" size="sm" variant="outline" disabled={loading||machinePage<=1} onClick={()=>setMachinePage(p=>p-1)}>Previous</Button><Button type="button" size="sm" variant="outline" disabled={loading||machinePage>=machinePages} onClick={()=>setMachinePage(p=>p+1)}>Next</Button><Button type="button" size="sm" variant="ghost" onClick={()=>{setMachineFilter('');setMachinePage(1);}}>Clear machine filter</Button></div>}
+      </div>}
+
       {/* Filters */}
       <div className="filter-row flex items-center gap-2 flex-wrap">
         <div className="relative flex-1 min-w-[200px] max-w-xs">
@@ -429,7 +449,7 @@ export function MaintenanceRequestsPage() {
             className="pl-9"
           />
         </div>
-        <Select value={filterStatus} onValueChange={setFilterStatus}>
+        <Select value={filterStatus} onValueChange={v=>{setMachinePage(1);setFilterStatus(v);}}>
           <SelectTrigger className="w-36"><SelectValue placeholder="Status" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All Status</SelectItem>
@@ -439,7 +459,7 @@ export function MaintenanceRequestsPage() {
             <SelectItem value="converted">Converted</SelectItem>
           </SelectContent>
         </Select>
-        <Select value={filterPriority} onValueChange={setFilterPriority}>
+        <Select value={filterPriority} onValueChange={v=>{setMachinePage(1);setFilterPriority(v);}}>
           <SelectTrigger className="w-36"><SelectValue placeholder="Priority" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All Priority</SelectItem>
@@ -531,13 +551,15 @@ export function CreateMRForm({
 }) {
   const { user, isAdmin } = useAuthStore();
   const assetsEnabled = useModuleEnabled(MODULE_CODES.ASSETS);
+  const repairsEnabled = useModuleEnabled(MODULE_CODES.REPAIRS);
+  const [useRepairRegister,setUseRepairRegister] = useState(false);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState(
     initialComponentName ? 'Component: ' + initialComponentName : '',
   );
   const [priority, setPriority] = useState('medium');
   const [selectedAssetMode, setAssetMode] = useState<'registered' | 'manual'>('registered');
-  const assetMode = assetsEnabled ? selectedAssetMode : 'manual';
+  const assetMode = assetsEnabled ? selectedAssetMode : repairsEnabled && useRepairRegister ? 'registered' : 'manual';
   const [assetId, setAssetId] = useState(initialAssetId);
   const [manualAssetName, setManualAssetName] = useState('');
   const [departmentId, setDepartmentId] = useState('');
@@ -725,7 +747,11 @@ export function CreateMRForm({
         </div>
       </div>}
 
-      {assetMode === 'registered' ? (
+      {!assetsEnabled && repairsEnabled && <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" size="sm" variant={useRepairRegister?'default':'outline'} onClick={()=>{setUseRepairRegister(true);setManualAssetName('');}}>Select registered machine</Button>
+        <Button type="button" size="sm" variant={!useRepairRegister?'default':'outline'} onClick={()=>{setUseRepairRegister(false);setAssetId('');}}>Enter machine manually</Button>
+      </div>}
+      {!assetsEnabled && assetMode === 'registered' ? <RepairMachinePicker value={assetId} onChange={setAssetId}/> : assetMode === 'registered' ? (
         <div className="space-y-2">
           <Label>Registered Asset *</Label>
           <AsyncSearchableSelect
@@ -2259,6 +2285,13 @@ export function WorkOrdersPage() {
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [filterPriority, setFilterPriority] = useState<string>('all');
   const [searchText, setSearchText] = useState('');
+  const repairsRegisterEnabled = useModuleEnabled(MODULE_CODES.REPAIRS);
+  const fullAssetRegisterEnabled = useModuleEnabled(MODULE_CODES.ASSETS);
+  const [machineFilter,setMachineFilter]=useState('');
+  const [machinePanel,setMachinePanel]=useState(false);
+  const [machinePage,setMachinePage]=useState(1);
+  const [machinePages,setMachinePages]=useState(1);
+  const [machineTotal,setMachineTotal]=useState(0);
   const [createOpen, setCreateOpen] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -2381,10 +2414,13 @@ export function WorkOrdersPage() {
       if (overdueOnly) params.set('overdue', 'true');
     }
     if (filterPriority !== 'all') params.set('priority', filterPriority);
+    if(machineFilter&&repairsRegisterEnabled&&!fullAssetRegisterEnabled){params.set('assetId',machineFilter);params.set('page',String(machinePage));params.set('limit','20');}
     api.get<WorkOrder[]>(`/api/work-orders?${params}`).then(res => {
       if (active) {
         if (res.success && res.data) {
           setWorkOrders(res.data);
+          const machinePagination=(res as typeof res & {pagination?:{total:number;totalPages:number}}).pagination;
+          setMachinePages(Math.max(1,machinePagination?.totalPages||1));setMachineTotal(machinePagination?.total??res.data.length);
           if (pmNeedsPlannerOnly) {
             const pagination = (res as typeof res & { pagination?: { total: number; totalPages: number } }).pagination;
             setPmDraftTotal(pagination?.total ?? res.data.length);
@@ -2404,7 +2440,7 @@ export function WorkOrdersPage() {
       }
     });
     return () => { active = false; };
-  }, [filterStatus, filterPriority, overdueOnly, pmNeedsPlannerOnly, pmDraftPage, refreshKey]);
+  }, [filterStatus, filterPriority, overdueOnly, pmNeedsPlannerOnly, pmDraftPage, refreshKey, machineFilter, machinePage, repairsRegisterEnabled, fullAssetRegisterEnabled]);
 
   const handleRefresh = useCallback(() => setRefreshKey(k => k + 1), []);
 
@@ -2532,6 +2568,7 @@ export function WorkOrdersPage() {
               setFilterPriority('all');
               setOverdueOnly(false);
               setSearchText('');
+              setMachineFilter('');setMachinePage(1);
             }}>
             <UserCheck className="mr-1.5 h-4 w-4" />
             PM drafts awaiting planner {pmDraftTotal !== null ? `(${pmDraftTotal})` : ''}
@@ -2542,13 +2579,19 @@ export function WorkOrdersPage() {
         </div>
       )}
 
+      {repairsRegisterEnabled&&!fullAssetRegisterEnabled&&<div className="rounded-lg border bg-card p-3 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-medium text-sm">Machine register & repair history</p><p className="text-xs text-muted-foreground">Select a machine to view its authorized records. No technical hierarchy needed.</p></div><Button type="button" size="sm" variant="outline" onClick={()=>setMachinePanel(v=>!v)}>{machinePanel?'Hide machine register':'Open machine register'}</Button></div>
+        {machinePanel&&<RepairMachinePicker value={machineFilter} onChange={v=>{setMachineFilter(v);setMachinePage(1);setSearchText('');setPmNeedsPlannerOnly(false);}}/>}
+        {machineFilter&&<div className="flex flex-wrap items-center gap-2 text-xs"><span>{loading?'Loading machine history...':machineTotal+' matching records · Page '+machinePage+' of '+machinePages}</span><Button type="button" size="sm" variant="outline" disabled={loading||machinePage<=1} onClick={()=>setMachinePage(p=>p-1)}>Previous</Button><Button type="button" size="sm" variant="outline" disabled={loading||machinePage>=machinePages} onClick={()=>setMachinePage(p=>p+1)}>Next</Button><Button type="button" size="sm" variant="ghost" onClick={()=>{setMachineFilter('');setMachinePage(1);}}>Clear machine filter</Button></div>}
+      </div>}
+
       {/* Filters */}
       <div className="filter-row flex items-center gap-2 flex-wrap">
         <div className="relative flex-1 min-w-[200px] max-w-xs">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input placeholder="Search work orders..." value={searchText} onChange={e => setSearchText(e.target.value)} className="pl-9" />
         </div>
-        <Select value={filterStatus} onValueChange={(value) => { setPmNeedsPlannerOnly(false); setPmDraftPage(1); setFilterStatus(value); }}>
+        <Select value={filterStatus} onValueChange={(value) => { setPmNeedsPlannerOnly(false); setPmDraftPage(1); setMachinePage(1); setFilterStatus(value); }}>
           <SelectTrigger className="w-40"><SelectValue placeholder="Status" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All Status</SelectItem>
@@ -2561,7 +2604,7 @@ export function WorkOrdersPage() {
             <SelectItem value="closed">Closed</SelectItem>
           </SelectContent>
         </Select>
-        <Select value={filterPriority} onValueChange={(value) => { setPmDraftPage(1); setFilterPriority(value); }}>
+        <Select value={filterPriority} onValueChange={(value) => { setPmDraftPage(1); setMachinePage(1); setFilterPriority(value); }}>
           <SelectTrigger className="w-36"><SelectValue placeholder="Priority" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All Priority</SelectItem>
@@ -2671,6 +2714,8 @@ export function CreateWOForm({
   const predictiveEnabled=useModuleEnabled('predictive');
   const repairsPilot = useNavigationStore(s=>s.enabledModules?.has('__repairs_only_pilot__')===true);
   const assetsEnabled = useModuleEnabled(MODULE_CODES.ASSETS);
+  const repairsEnabled = useModuleEnabled(MODULE_CODES.REPAIRS);
+  const [useRepairRegister,setUseRepairRegister] = useState(false);
   const inventoryEnabled = useModuleEnabled(MODULE_CODES.INVENTORY);
   const toolsEnabled = useModuleEnabled(MODULE_CODES.TOOLS);
 
@@ -2882,7 +2927,8 @@ export function CreateWOForm({
   const handleSubmit = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if(assetsEnabled&&['breakdown','corrective','emergency','preventive'].includes(form.type)&&!form.assetId){toast.error('Select the registered machine / asset');return;}
-    if(!assetsEnabled&&['breakdown','corrective','emergency'].includes(form.type)&&!form.assetName.trim()){toast.error('Enter the machine / asset name');return;}
+    if(!assetsEnabled&&useRepairRegister&&!form.assetId){toast.error('Select a registered machine');return;}
+    if(!assetsEnabled&&!useRepairRegister&&['breakdown','corrective','emergency'].includes(form.type)&&!form.assetName.trim()){toast.error('Enter the machine / asset name');return;}
     if(form.type==='preventive'&&(form.componentIds.length!==1||!availableComponents.some(c=>c.id===form.componentIds[0]&&c.componentType==='part'))){toast.error('Select one registered part for preventive work');return;}
     if (form.assignType === 'technician' && form.selectedWorkerIds.length > 0 && !form.responsibleSupervisorId) {
       toast.error('Select the responsible supervisor who will verify this work order');
@@ -2898,8 +2944,8 @@ export function CreateWOForm({
       description: form.description || undefined,
       type: form.type,
       priority: form.priority,
-      assetId: assetsEnabled ? (form.assetId || undefined) : undefined,
-      assetName: !assetsEnabled ? form.assetName.trim() : undefined,
+      assetId: assetsEnabled || useRepairRegister ? (form.assetId || undefined) : undefined,
+      assetName: !assetsEnabled && !useRepairRegister ? form.assetName.trim() : undefined,
       departmentId: form.departmentId || undefined,
       tradeActivity: form.tradeActivity,
       technicalDescription: form.technicalDescription || undefined,
@@ -3002,7 +3048,10 @@ export function CreateWOForm({
                 fetchOptions={async () => { const r = await api.get('/api/assets'); if (r.success && r.data) return (Array.isArray(r.data) ? r.data : []).map((a: any) => ({ value: a.id, label: `${a.name} [${a.assetTag}]`, badge: a.status })); return []; }}
                 placeholder="Select asset..." searchPlaceholder="Search assets..." />
             </div>}
-            {!assetsEnabled && <div className="space-y-1"><Label>Machine / asset name *</Label><Input aria-label="Machine / asset name" value={form.assetName} onChange={e=>updateField('assetName',e.target.value)} placeholder="Enter machine name" required /></div>}
+            {!assetsEnabled && <div className="space-y-2">
+              {repairsEnabled && <div className="flex flex-wrap gap-2"><Button type="button" size="sm" variant={useRepairRegister?'default':'outline'} onClick={()=>{setUseRepairRegister(true);updateField('assetName','');}}>Select registered machine</Button><Button type="button" size="sm" variant={!useRepairRegister?'default':'outline'} onClick={()=>{setUseRepairRegister(false);updateField('assetId','');}}>Enter machine manually</Button></div>}
+              {repairsEnabled && useRepairRegister ? <RepairMachinePicker value={form.assetId} onChange={v=>updateField('assetId',v)}/> : <><Label>Machine / asset name *</Label><Input aria-label="Machine / asset name" value={form.assetName} onChange={e=>updateField('assetName',e.target.value)} placeholder="Enter machine name" required /></>}
+            </div>}
             {/* Mobile: Component selector */}
             {assetsEnabled && form.assetId && (
               <div className="space-y-1">
@@ -3103,7 +3152,10 @@ export function CreateWOForm({
               searchPlaceholder="Search assets by name or tag..."
             />
           </div>}
-          {!assetsEnabled && <div className="space-y-2"><Label>Machine / asset name *</Label><Input aria-label="Machine / asset name" value={form.assetName} onChange={e=>updateField('assetName',e.target.value)} placeholder="Enter machine name" required /></div>}
+          {!assetsEnabled && <div className="space-y-2">
+              {repairsEnabled && <div className="flex flex-wrap gap-2"><Button type="button" size="sm" variant={useRepairRegister?'default':'outline'} onClick={()=>{setUseRepairRegister(true);updateField('assetName','');}}>Select registered machine</Button><Button type="button" size="sm" variant={!useRepairRegister?'default':'outline'} onClick={()=>{setUseRepairRegister(false);updateField('assetId','');}}>Enter machine manually</Button></div>}
+              {repairsEnabled && useRepairRegister ? <RepairMachinePicker value={form.assetId} onChange={v=>updateField('assetId',v)}/> : <><Label>Machine / asset name *</Label><Input aria-label="Machine / asset name" value={form.assetName} onChange={e=>updateField('assetName',e.target.value)} placeholder="Enter machine name" required /></>}
+            </div>}
           <div className="space-y-2">
             <Label>Department {isDepartmentLocked && <span className="text-xs text-muted-foreground">(auto-filled)</span>}</Label>
             {isDepartmentLocked ? (

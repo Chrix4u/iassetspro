@@ -523,7 +523,7 @@ export default function RWOPReportingPage() {
   }, []);
 
   const fetchReportAssetOptions = useCallback(async (query: string) => {
-    const params = new URLSearchParams({ limit: '100' });
+    const params = new URLSearchParams({ limit: '100', topLevelOnly: 'true' });
     if (query.trim()) params.set('search', query.trim());
     if (filters.plantId !== 'all') params.set('plantId', filters.plantId);
     const response = await api.get<any[]>(`/api/assets?${params.toString()}`, {
@@ -834,6 +834,7 @@ export default function RWOPReportingPage() {
         if (filters.endDate) params.set('dateTo', filters.endDate);
         if (filters.plantId !== 'all') params.set('plantId', filters.plantId);
         if (filters.departmentId !== 'all') params.set('departmentId', filters.departmentId);
+        if (filters.assetId !== 'all') params.set('assetId', filters.assetId);
         response = await api.getRaw(`/api/repairs/reports/detailed?${params.toString()}`, {
           headers: plantHeader(filters.plantId),
           timeout: 60_000,

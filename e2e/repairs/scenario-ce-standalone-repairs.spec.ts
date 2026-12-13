@@ -162,6 +162,28 @@ test('Standalone Repairs: manual machine without Assets, Inventory, Tools or PM,
   expect(orders.status).toBe(200);expect(orders.data.data.map((r:{id:string})=>r.id)).toEqual([scheduled.id]);
   expect((await apiCallWithPlant(planner,'GET','/api/work-orders?assetId='+registered!.id,await lookupPlantId(planner,'PLANT-B'))).data.data).toEqual([]);
 
+  // Combined Assets + Repairs + Reports remains an isolated acceptance scenario.
+  // The previously registered machine must retain its identity after Assets activation.
+  expect(await set({isEnabled:true})).toMatchObject({isLicensed:true,isOperational:true});
+  const assets=await apiCall(admin,'GET','/api/assets?topLevelOnly=true&search='+encodeURIComponent(registered!.assetTag));
+  expect(assets.status).toBe(200);
+  expect(assets.data.data).toEqual(expect.arrayContaining([expect.objectContaining({id:registered!.id,assetTag:registered!.assetTag})]));
+  await apply({code:'reports',action:'grant',validFrom:new Date(now-60000).toISOString(),validUntil:new Date(now+86400000).toISOString()});
+  const reportModule=(await apiCall(admin,'GET','/api/modules')).data.data.find((m:{code:string})=>m.code==='reports');
+  expect(reportModule).toMatchObject({isLicensed:true});
+  expect((await apiCall(admin,'PATCH','/api/modules/'+reportModule.id,{isEnabled:true})).status).toBe(200);
+  const filtered=await apiCall(admin,'GET','/api/repairs/reports/detailed?plantId='+plantId+'&assetId='+registered!.id+'&status='+scheduled.status);
+  expect(filtered.status,JSON.stringify(filtered.data)).toBe(200);
+  expect(filtered.data.summary.totalWorkOrders).toBe(1);
+  const empty=await apiCall(admin,'GET','/api/repairs/reports/detailed?plantId='+plantId+'&assetId=nonexistent-test-machine&status='+scheduled.status);
+  expect(empty.status).toBe(200);expect(empty.data.summary.totalWorkOrders).toBe(0);
+  expect((await apiCall(admin,'GET','/api/pm-schedules')).status).toBe(403);
+  expect((await apiCall(admin,'GET','/api/work-orders?type=preventive')).status).toBe(403);
+  // Restore the isolated fixture's standalone state.
+  expect((await apiCall(admin,'PATCH','/api/modules/'+reportModule.id,{isEnabled:false})).status).toBe(200);
+  expect(await set({isEnabled:false})).toMatchObject({isLicensed:true,isOperational:false});
+
+
 
  }finally{await context.close();}
 });

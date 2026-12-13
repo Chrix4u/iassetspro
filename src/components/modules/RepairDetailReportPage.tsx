@@ -7,6 +7,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { AsyncSearchableSelect } from '@/components/ui/searchable-select';
+import { useModuleEnabled, MODULE_CODES } from '@/hooks/useModuleEnabled';
 import { Badge } from '@/components/ui/badge';
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
@@ -29,6 +31,16 @@ export default function RepairDetailReportPage() {
   const [typeFilter, setTypeFilter] = useState('all');
   const [plantId, setPlantId] = useState('');
   const [plants, setPlants] = useState<any[]>([]);
+  const assetsEnabled=useModuleEnabled(MODULE_CODES.ASSETS);
+  const [assetId,setAssetId]=useState('');
+  const fetchMachines=useCallback(async(query:string)=>{
+    if(!assetsEnabled)return [];
+    const params=new URLSearchParams({limit:'100',topLevelOnly:'true'});
+    if(plantId)params.set('plantId',plantId);
+    if(query.trim())params.set('search',query.trim());
+    const res=await api.get<{id:string;name:string;assetTag:string}[]>('/api/assets?'+params.toString());
+    return res.success&&Array.isArray(res.data)?res.data.map(a=>({value:a.id,label:a.name+' ['+a.assetTag+']'})):[];
+  },[plantId,assetsEnabled]);
 
   // Load plants for filter dropdown
   useEffect(() => {
@@ -48,6 +60,7 @@ export default function RepairDetailReportPage() {
       if (statusFilter !== 'all') params.set('status', statusFilter);
       if (typeFilter !== 'all') params.set('type', typeFilter);
       if (plantId) params.set('plantId', plantId);
+      if (assetId) params.set('assetId',assetId);
 
       const res = await api.get(`/api/repairs/reports/detailed?${params.toString()}`);
       if (res.success) {
@@ -60,7 +73,7 @@ export default function RepairDetailReportPage() {
       toast.error(err.message || 'Failed to load report');
     }
     setLoading(false);
-  }, [dateFrom, dateTo, statusFilter, typeFilter, plantId]);
+  }, [dateFrom, dateTo, statusFilter, typeFilter, plantId, assetId]);
 
   useEffect(() => {
     loadReport();
@@ -75,6 +88,7 @@ export default function RepairDetailReportPage() {
       if (statusFilter !== 'all') params.set('status', statusFilter);
       if (typeFilter !== 'all') params.set('type', typeFilter);
       if (plantId) params.set('plantId', plantId);
+      if (assetId) params.set('assetId',assetId);
       params.set('format', 'xlsx');
 
       const res = await api.getRaw(`/api/repairs/reports/detailed?${params.toString()}`, { timeout: 60_000 });
@@ -127,7 +141,7 @@ export default function RepairDetailReportPage() {
         </div>
         <Button
           onClick={handleExport}
-          disabled={exporting || data.length === 0}
+          disabled={exporting || loading || data.length === 0}
           className="w-full bg-emerald-600 text-white hover:bg-emerald-700 sm:w-auto"
         >
           {exporting ? (
@@ -201,7 +215,7 @@ export default function RepairDetailReportPage() {
             {plants.length > 0 && (
               <div className="min-w-0 space-y-1">
                 <Label className="text-xs">Plant</Label>
-                <Select value={plantId || 'all'} onValueChange={value => setPlantId(value === 'all' ? '' : value)}>
+                <Select value={plantId || 'all'} onValueChange={value => {setPlantId(value === 'all' ? '' : value);setAssetId('');}}>
                   <SelectTrigger className="w-full"><SelectValue placeholder="All Plants" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">All Plants</SelectItem>
@@ -212,6 +226,7 @@ export default function RepairDetailReportPage() {
                 </Select>
               </div>
             )}
+            {assetsEnabled&&<div className="min-w-0 space-y-1"><Label className="text-xs">Machine / Asset</Label><AsyncSearchableSelect value={assetId} onValueChange={setAssetId} fetchOptions={fetchMachines} placeholder="All machines" searchPlaceholder="Search machine name or code..."/></div>}
             <Button
               variant="outline"
               onClick={loadReport}

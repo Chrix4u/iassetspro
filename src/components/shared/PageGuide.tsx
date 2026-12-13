@@ -1,6 +1,6 @@
 'use client';
 
-import {useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import Image from 'next/image';
 import {BookOpen,CheckCircle2,ChevronLeft,ChevronRight,FileText,ArrowDown,Lightbulb,ShieldCheck,Search,GitBranch,Wrench,ClipboardCheck,Factory} from 'lucide-react';
 import {Button} from '@/components/ui/button';
@@ -105,6 +105,21 @@ export function PageGuide({page,title}:{page:string;title:string}){
  const [open,setOpen]=useState(false);
  const [step,setStep]=useState(0);
  const [query,setQuery]=useState('');
+ const navigationPane=useRef<HTMLDivElement>(null);
+ const walkthroughPane=useRef<HTMLDivElement>(null);
+ // Reset only the walkthrough when changing steps. Reveal the active step within
+ // its own navigation scroller, rather than scrolling any outer dialog ancestor.
+ useEffect(()=>{
+  if(!open)return;
+  if(walkthroughPane.current)walkthroughPane.current.scrollTop=0;
+  const nav=navigationPane.current;
+  const current=nav?.querySelector<HTMLElement>('[aria-current="step"]');
+  if(nav&&current){
+   const viewport=nav.getBoundingClientRect(),item=current.getBoundingClientRect();
+   if(item.top<viewport.top)nav.scrollTop+=item.top-viewport.top;
+   else if(item.bottom>viewport.bottom)nav.scrollTop+=item.bottom-viewport.bottom;
+  }
+ },[open,step,page]);
  const navigate=useNavigationStore(s=>s.navigate);
  const modules=useNavigationStore(s=>s.enabledModules);
  const hasPermission=useAuthStore(s=>s.hasPermission);
@@ -119,18 +134,22 @@ export function PageGuide({page,title}:{page:string;title:string}){
   <Button type="button" variant="outline" size="sm" aria-label={'Page Guide: '+title} title="Page Guide" data-testid="page-guide-trigger" className="h-8 shrink-0 gap-1.5 px-2 sm:px-3" onClick={()=>{setStep(0);setQuery('');setOpen(true);}}>
    <BookOpen className="h-4 w-4 text-primary"/><span className="hidden md:inline text-xs">Page Guide</span>
   </Button>
-  <ResponsiveDialog open={open} onOpenChange={setOpen} title={<span className="flex min-w-0 items-center gap-2"><BookOpen className="h-5 w-5 shrink-0 text-primary"/><span className="truncate">Page Guide: {guide.title}</span></span>} description="Learn the workflow with examples before changing any records." size="extra-wide"
+  <ResponsiveDialog open={open} onOpenChange={setOpen} title={<span className="flex min-w-0 items-center gap-2"><BookOpen className="h-5 w-5 shrink-0 text-primary"/><span className="truncate">Page Guide: {guide.title}</span></span>} description="Learn the workflow with examples before changing any records." size="explorer" className="h-[92dvh] sm:h-[90dvh]" bodyClassName="flex flex-col overflow-hidden"
    footer={<div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs text-muted-foreground">Step {step+1} of {guide.steps.length}</span><div className="flex flex-wrap gap-2"><Button type="button" variant="outline" size="sm" disabled={step===0} onClick={()=>setStep(s=>s-1)}><ChevronLeft className="h-4 w-4"/>Previous</Button><Button type="button" size="sm" onClick={()=>step===guide.steps.length-1?setOpen(false):setStep(s=>s+1)}>{step===guide.steps.length-1?'Done':'Next'}{step<guide.steps.length-1&&<ChevronRight className="h-4 w-4"/>}</Button></div></div>}>
-   <div className="space-y-5" data-testid="page-guide-content">
-    <section className="rounded-xl border bg-gradient-to-br from-primary/10 via-card to-card p-4"><p className="text-xs font-semibold uppercase tracking-wide text-primary">What this page does</p><p className="mt-2 text-sm leading-relaxed">{guide.purpose}</p></section>
-    <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
-     <section className="min-w-0 space-y-3"><h3 className="font-semibold">How to use this page</h3><ol className="space-y-2">{guide.steps.map((instruction,index)=><li key={index}><button type="button" aria-current={step===index?'step':undefined} className={'flex w-full min-w-0 items-start gap-3 rounded-lg border p-3 text-left transition-colors '+(step===index?'border-primary bg-primary/10':'hover:bg-muted/50')} onClick={()=>setStep(index)}><span className={'flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold '+(step===index?'bg-primary text-primary-foreground':'bg-muted text-muted-foreground')}>{index+1}</span><span className="min-w-0 break-words text-sm leading-relaxed">{instruction}</span></button></li>)}</ol></section>
-     <section className="min-w-0 space-y-3"><h3 className="font-semibold">Visual walkthrough</h3><ExampleScreen guide={guide} finished={step===guide.steps.length-1} step={step}/><WorkflowIllustration page={page} step={step}/><ReviewedFormScreenshot page={page} fullAssets={modules?.has('assets')===true}/><StandaloneRepairScreens page={page} enabled={modules?.has('repairs')===true&&!modules.has('assets')} admin={isAdmin()}/><div className="flex items-center justify-center gap-2 text-xs text-muted-foreground"><ArrowDown className="h-4 w-4"/>Review the expected outcome</div><div className="rounded-lg border bg-emerald-500/5 p-3 text-sm"><p className="flex items-center gap-2 font-medium"><CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400"/>What success looks like</p><p className="mt-1 leading-relaxed">{guide.result}</p></div></section>
-    </div>
+   <div className="grid flex-1 min-h-0 min-w-0 gap-3 overflow-hidden grid-rows-[minmax(0,0.38fr)_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)] md:grid-cols-[minmax(0,0.72fr)_minmax(0,1.28fr)] md:gap-4" data-testid="page-guide-content">
+     <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border bg-muted/20" aria-label="Guide navigation">
+      <div className="shrink-0 border-b bg-background px-3 py-2"><h3 className="text-sm font-semibold md:text-base">How to use this page</h3><p className="hidden text-xs text-muted-foreground md:block">Select a step to view its instructions.</p></div>
+      <div ref={navigationPane} data-testid="page-guide-navigation-scroll" role="region" aria-label="Guide steps" tabIndex={0} className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain p-2 [scrollbar-gutter:stable]"><ol className="space-y-2">{guide.steps.map((instruction,index)=><li key={index}><button type="button" aria-current={step===index?'step':undefined} className={'flex w-full min-w-0 items-start gap-3 rounded-lg border p-3 text-left transition-colors '+(step===index?'border-primary bg-primary/10':'hover:bg-muted/50')} onClick={()=>setStep(index)}><span className={'flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold '+(step===index?'bg-primary text-primary-foreground':'bg-muted text-muted-foreground')}>{index+1}</span><span className="min-w-0 break-words text-sm leading-relaxed">{instruction}</span></button></li>)}</ol></div></section>
+     <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border" aria-label="Guide walkthrough">
+      <div className="shrink-0 border-b bg-background px-3 py-2"><h3 className="text-sm font-semibold md:text-base">Visual walkthrough</h3><p className="hidden text-xs text-muted-foreground md:block">Step {step+1} of {guide.steps.length} · Examples and screenshots</p></div>
+      <div ref={walkthroughPane} data-testid="page-guide-walkthrough-scroll" role="region" aria-label="Walkthrough content" tabIndex={0} className="min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden overscroll-contain p-3 [scrollbar-gutter:stable]">
+      <section className="rounded-xl border bg-gradient-to-br from-primary/10 via-card to-card p-3"><p className="text-xs font-semibold uppercase tracking-wide text-primary">What this page does</p><p className="mt-1 text-sm leading-relaxed">{guide.purpose}</p></section><ExampleScreen guide={guide} finished={step===guide.steps.length-1} step={step}/><WorkflowIllustration page={page} step={step}/><ReviewedFormScreenshot page={page} fullAssets={modules?.has('assets')===true}/><StandaloneRepairScreens page={page} enabled={modules?.has('repairs')===true&&!modules.has('assets')} admin={isAdmin()}/><div className="flex items-center justify-center gap-2 text-xs text-muted-foreground"><ArrowDown className="h-4 w-4"/>Review the expected outcome</div><div className="rounded-lg border bg-emerald-500/5 p-3 text-sm"><p className="flex items-center gap-2 font-medium"><CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400"/>What success looks like</p><p className="mt-1 leading-relaxed">{guide.result}</p></div>
     <section className="rounded-lg border p-3"><h3 className="flex items-center gap-2 text-sm font-semibold"><Lightbulb className="h-4 w-4 text-amber-500"/>Practical example</h3><p className="mt-2 break-words text-sm leading-relaxed">{guide.example}</p></section>
     <section className="rounded-lg border bg-muted/30 p-3"><h3 className="flex items-center gap-2 text-sm font-semibold"><ShieldCheck className="h-4 w-4"/>Before you proceed</h3><p className="mt-2 text-sm leading-relaxed">{guide.caution}</p></section>
     {related.length>0&&<section className="space-y-2"><h3 className="text-sm font-semibold">Related authorized workspaces</h3><div className="flex flex-wrap gap-2">{related.map(id=><Button type="button" key={id} size="sm" variant="outline" className="h-auto min-h-8 whitespace-normal text-left" onClick={()=>go(id)}>{PAGE_GUIDES[id].title}<ChevronRight className="ml-1 h-3 w-3"/></Button>)}</div></section>}
     <section className="space-y-2 border-t pt-4"><label htmlFor="page-guide-search" className="text-sm font-semibold">Find another page guide</label><div className="flex items-center gap-2 rounded-md border px-3"><Search className="h-4 w-4 shrink-0 text-muted-foreground"/><input id="page-guide-search" className="h-10 min-w-0 flex-1 bg-transparent text-sm outline-none" placeholder="Search authorized workspaces…" value={query} maxLength={100} onChange={e=>setQuery(e.target.value)}/></div>{search&&<div className="grid gap-1">{found.length===0?<p className="text-sm text-muted-foreground">No matching authorized workspaces.</p>:found.map(([id,g])=><Button key={id} type="button" variant="ghost" className="h-auto min-h-9 justify-start whitespace-normal text-left" onClick={()=>go(id)}>{g.title}</Button>)}</div>}</section>
+      </div>
+     </section>
    </div>
   </ResponsiveDialog>
  </>;

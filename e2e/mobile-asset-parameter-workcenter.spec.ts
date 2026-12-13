@@ -161,7 +161,7 @@ test('contextual page guide provides illustrated help without changing customer 
   requireIsolatedUat();
   test.setTimeout(90_000);
   await loginAsIsolatedAdmin(page,request);
-  await page.setViewportSize({width:1366,height:850});
+  await page.setViewportSize({width:1366,height:650});
   await page.goto('/#/settings-hierarchy');
   const trigger=page.getByTestId('page-guide-trigger');
   await expect(trigger).toBeVisible({timeout:30000});
@@ -173,12 +173,42 @@ test('contextual page guide provides illustrated help without changing customer 
   await expect(guide.getByRole('figure',{name:'Illustrated example screen'})).toBeVisible();
   await guide.getByRole('button',{name:'Next',exact:true}).click();
   await expect(guide).toContainText('Step 2 of 6');
+  // The outer modal never scrolls; each pane is a separate scroll viewport.
+  const verifyIndependentScroll=async()=>{
+    const nav=guide.getByTestId('page-guide-navigation-scroll');
+    const walkthrough=guide.getByTestId('page-guide-walkthrough-scroll');
+    const next=guide.getByRole('button',{name:'Next',exact:true});
+    await expect(nav).toBeVisible();await expect(walkthrough).toBeVisible();
+    await expect.poll(()=>nav.evaluate(n=>n.scrollHeight-n.clientHeight)).toBeGreaterThan(20);
+    await expect.poll(()=>walkthrough.evaluate(n=>n.scrollHeight-n.clientHeight)).toBeGreaterThan(20);
+    const positions=()=>Promise.all([nav.evaluate(n=>n.scrollTop),walkthrough.evaluate(n=>n.scrollTop)]);
+    await nav.evaluate(n=>{n.scrollTop=0;});await walkthrough.evaluate(n=>{n.scrollTop=0;});
+    await nav.hover();await page.mouse.wheel(0,240);
+    await expect.poll(async()=>(await positions())[0]).toBeGreaterThan(0);
+    expect((await positions())[1]).toBe(0);
+    const navTop=(await positions())[0];
+    await walkthrough.hover();await page.mouse.wheel(0,280);
+    await expect.poll(async()=>(await positions())[1]).toBeGreaterThan(0);
+    expect((await positions())[0]).toBe(navTop);
+    await expect(next).toBeInViewport({ratio:1});
+    await expect(guide.getByRole('heading',{name:'How to use this page',exact:true})).toBeInViewport();
+    await expect(guide.getByRole('heading',{name:'Visual walkthrough',exact:true})).toBeInViewport();
+    expect(await guide.locator('.responsive-dialog-body').evaluate(n=>({offset:n.scrollTop,overflow:getComputedStyle(n).overflowY}))).toEqual({offset:0,overflow:'hidden'});
+    await next.click();
+    await expect.poll(()=>walkthrough.evaluate(n=>n.scrollTop)).toBe(0);
+    await expect(nav.locator('[aria-current="step"]')).toBeInViewport();
+    await guide.getByRole('button',{name:'Previous',exact:true}).click();
+    await expect(guide).toContainText('Step 2 of 6');
+  };
+  await verifyIndependentScroll();
+
   await guide.screenshot({path:testInfo.outputPath('hierarchy-page-guide-desktop.png'),animations:'disabled'});
   await page.setViewportSize({width:390,height:740});
   guide=page.getByRole('dialog');
   await expect(guide).toBeVisible();
   await expect(guide.getByRole('button',{name:'Next',exact:true})).toBeInViewport();
   await expect.poll(async()=>{const b=await guide.boundingBox();return !!b&&b.x>=0&&b.x+b.width<=391;}).toBe(true);
+  await verifyIndependentScroll();
   await guide.screenshot({path:testInfo.outputPath('hierarchy-page-guide-mobile.png'),animations:'disabled'});
   await page.goto('/#/maintenance-requests');
   await expect(trigger).toBeVisible({timeout:30000});

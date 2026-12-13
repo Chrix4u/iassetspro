@@ -3,10 +3,11 @@ import {commercialInvoiceDetail,commercialInvoicePage} from './vendor-commercial
 import {commercialInvoiceStatement,commercialSettlementStatement} from './vendor-commercial-statement';
 import {commercialCustomerView} from './vendor-commercial-journal';
 import {createOwnerSessions} from './vendor-console-session';
+import {contractOptions,validateContractReference,type ContractReference} from './vendor-contract-references';
 import {ownerLogin} from './vendor-console-login';
 import type {OwnerMfaStore,OwnerMfaMode} from './vendor-owner-mfa-store';
 import {timingSafeEqual,randomBytes} from 'node:crypto';
-import {page,listPage,detailPage,draftPage,requestsPage,mayReadRequests,ownerMenu,draftEnhancement,portfolioPage,securityPage,receiptReviewPage,commercialPage,invoiceDetailPage,commercialSettlementDraftPage,commercialBillingDraftPage,type PortfolioEntry} from './vendor-console-views';
+import {page,listPage,contractIndexPage,detailPage,draftPage,requestsPage,mayReadRequests,ownerMenu,draftEnhancement,customerSearchEnhancement,portfolioPage,securityPage,receiptReviewPage,commercialPage,invoiceDetailPage,commercialSettlementDraftPage,commercialBillingDraftPage,type PortfolioEntry,type ContractIndexEntry} from './vendor-console-views';
 import { authenticateConsoleOperator, canInspectCustomer, type VendorConsoleOperator } from './vendor-console-operators';
 import { createLicenseDraft } from './vendor-license-draft';
 import type { RequestStatus } from './vendor-request-status';
@@ -16,7 +17,7 @@ import type { VendorCustomer } from './vendor-customer-registry';
 import type { inspectVendorCustomer } from './vendor-customer-inspection';
 
 type Snapshot = Awaited<ReturnType<typeof inspectVendorCustomer>>;
-export type ConsoleDependencies = { host: string; httpsProxy?: {host:string; token:string}; operators: () => VendorConsoleOperator[]; mfa?:OwnerMfaStore; audit: (event: {operatorId:string;action:'list'|'inspect'|'draft'|'requests'|'overview'|'sessions-revoked'|'login'|'logout'|'review'|'commercial'|'commercial-draft'|'mfa-enroll'|'mfa-recovery';customerId?:string;outcome:'allowed'|'denied'|'failed'}) => void; commercialJournal?:()=>unknown; ledger: RequestLedger; statuses: (customer:VendorCustomer,receipts:RequestReceipt[])=>Promise<Map<string,RequestStatus>>; list: () => VendorCustomer[]; inspect: (customer: VendorCustomer) => Promise<Snapshot> };
+export type ConsoleDependencies = { host: string; httpsProxy?: {host:string; token:string}; operators: () => VendorConsoleOperator[]; mfa?:OwnerMfaStore; audit: (event: {operatorId:string;action:'list'|'inspect'|'draft'|'requests'|'overview'|'sessions-revoked'|'login'|'logout'|'review'|'commercial'|'commercial-draft'|'mfa-enroll'|'mfa-recovery';customerId?:string;outcome:'allowed'|'denied'|'failed'}) => void; commercialJournal?:()=>unknown; contracts?:()=>ContractReference[]; ledger: RequestLedger; statuses: (customer:VendorCustomer,receipts:RequestReceipt[])=>Promise<Map<string,RequestStatus>>; list: () => VendorCustomer[]; inspect: (customer: VendorCustomer) => Promise<Snapshot> };
 function sendReceipt(res:ServerResponse,receipt:RequestReceipt){res.setHeader('Content-Type','application/json; charset=utf-8');res.setHeader('Content-Disposition','attachment; filename=license-request-'+receipt.id+'.json');res.statusCode=200;res.end(JSON.stringify(receipt,null,2));}
 async function readDraftForm(req:IncomingMessage){let size=0;const parts:Buffer[]=[];for await(const chunk of req){const b=Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk);size+=b.length;if(size>16384)throw new Error('Request too large');parts.push(b);}return new URLSearchParams(Buffer.concat(parts).toString('utf8'));}
 export function createVendorConsoleHandler(deps:ConsoleDependencies){
@@ -33,7 +34,7 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
   let webOperator:VendorConsoleOperator|null=null;
   const send=(code:number,body:string)=>{
    if(webOperator&&body.includes('<!--OWNER-->')){res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");body=body.replace('<!--OWNER-->',ownerMenu(webOperator));}
-   if(body.includes('id="license-form"')){const nonce=randomBytes(18).toString('base64');res.setHeader('Content-Security-Policy',`default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`);body=body.replace('</body>',`<script nonce="${nonce}">${draftEnhancement}</script></body>`);}
+   if(body.includes('id="license-form"')||body.includes('id="customer-search"')){const nonce=randomBytes(18).toString('base64');res.setHeader('Content-Security-Policy',`default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`);body=body.replace('</body>',`<script nonce="${nonce}">${body.includes('id="license-form"')?draftEnhancement:customerSearchEnhancement}</script></body>`);}
    res.statusCode=code;res.end(body);
   };
   const mode:OwnerMfaMode=req.url==='/mfa-enrollment'?'enroll':req.url==='/recover-account'?'recover':'login';
@@ -72,7 +73,7 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
     if(req.url==='/security/revoke-sessions'&&req.method==='POST'){if(req.headers.origin!==expectedOrigin)return send(403,page('Forbidden','<h1>Same-origin form required</h1>'));res.setHeader('Set-Cookie',sessions.revokeAll(operator));deps.audit({operatorId:operator.id,action:'sessions-revoked',outcome:'allowed'});return redirect('/login');}
    }else{operator=authenticateConsoleOperator(req.headers.authorization,operators);if(!operator||operator.mfaGeneration){res.setHeader('WWW-Authenticate','Basic realm="iAssetsPro private vendor console", charset="UTF-8"');return send(401,page('Authentication required','<h1>Operator authentication required</h1>'));}}
   }catch{return send(503,page('Unavailable','<h1>Operator registry unavailable</h1>'));}
-  const draftPath=/^\/customer\/([a-zA-Z0-9_-]{1,63})\/license-draft$/.exec(req.url??'');
+  const draftPath=/^\/customer\/([a-zA-Z0-9_-]{1,63})\/license-draft(?:\?renew=([a-z][a-z0-9_]{0,63})|\?reference=([A-Za-z0-9_-]{1,128}))?$/.exec(req.url??'');
   const settlementDraftPath=/^\/commercial\/customer\/([A-Za-z0-9_-]{1,63})\/invoice\/([A-Za-z0-9_-]{1,128})\/settlement-draft$/.exec(req.url??'');
   const billingPath=/^\/commercial\/customer\/([A-Za-z0-9_-]{1,63})\/(subscription|invoice)-draft$/.exec(req.url??'');
   const priceDraft=req.url==='/commercial/catalog/price-draft';
@@ -121,12 +122,25 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
      deps.audit({operatorId:operator.id,action:'overview',outcome:'allowed'});return send(200,portfolioPage(operator,entries,scoped.length,offset,portfolio[1]==='licensing'));
     }finally{busy=false;}
    }
-   if(req.url==='/'){const customers=deps.list().filter(c=>canInspectCustomer(operator,c.id));deps.audit({operatorId:operator.id,action:'list',outcome:'allowed'});return send(200,listPage(customers));}
+   if(req.url==='/contracts'||req.url?.startsWith('/contracts?')){
+    const query=new URL(req.url,expectedOrigin).searchParams;
+    const q=query.get('q')??'',rawOffset=query.get('offset')??'0',offset=Number(rawOffset);
+    if([...query.keys()].some(k=>!['q','offset'].includes(k))||['q','offset'].some(k=>query.getAll(k).length>1)||q.length>128||!/^\d{1,6}$/.test(rawOffset)||offset%100!==0)return send(400,page('Invalid search','<h1>Invalid contract search</h1>'));
+    const customers=deps.list().filter(c=>canInspectCustomer(operator,c.id)),registry=deps.contracts?.()??[],receipts=deps.ledger.listForCustomers(customers,operator),byCustomer=new Map<string,RequestReceipt[]>();
+    for(const r of receipts){const rows=byCustomer.get(r.draft.customerId)??[];rows.push(r);byCustomer.set(r.draft.customerId,rows);}
+    const entries=customers.flatMap<ContractIndexEntry>(customer=>{const opts=contractOptions(customer,registry,byCustomer.get(customer.id)??[]);return opts.length?opts.map(reference=>({customer,reference})):[{customer,reference:null}];});
+    const filter=q.trim().toLowerCase(),matches=entries.filter(({customer,reference})=>[customer.id,customer.hostname,reference?.code,reference?.label].some(v=>v?.toLowerCase().includes(filter)));
+    if(offset>0&&offset>=matches.length)return send(404,page('Not found','<h1>Contract page unavailable</h1>'));
+    deps.audit({operatorId:operator.id,action:'list',outcome:'allowed'});
+    res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+    return send(200,contractIndexPage(operator,matches.slice(offset,offset+100),matches.length,q,offset));
+   }
+   if(req.url==='/'){const customers=deps.list().filter(c=>canInspectCustomer(operator,c.id));deps.audit({operatorId:operator.id,action:'list',outcome:'allowed'});return send(200,listPage(customers,operator));}
    if(draftPath){const customer=canInspectCustomer(operator,draftPath[1])&&Object.hasOwn(operator.requesterActors??{},draftPath[1])?deps.list().find(c=>c.id===draftPath[1]):undefined;
     if(!customer||customer.profile!=='full'){deps.audit({operatorId:operator.id,action:'draft',customerId:draftPath[1],outcome:'denied'});return send(404,page('Not found','<h1>License request unavailable</h1>'));}
     if(busy)return send(503,page('Busy','<h1>Another inspection is in progress</h1>'));busy=true;
-    try{const snapshot=await deps.inspect(customer);if(req.method==='GET'){res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");return send(200,draftPage(snapshot,operator));}
-      let draft,form:URLSearchParams|undefined;try{form=await readDraftForm(req);draft=createLicenseDraft(customer,operator,snapshot,form);}catch{deps.audit({operatorId:operator.id,action:'draft',customerId:customer.id,outcome:'denied'});return send(400,draftPage(snapshot,operator,form,true));}
+    try{const snapshot=await deps.inspect(customer),registry=deps.contracts?.()??[],options=contractOptions(customer,registry,deps.ledger.list(customer,operator));if(req.method==='GET'){res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");const preset=draftPath[2]?new URLSearchParams({action:'renew',module:draftPath[2]}):draftPath[3]?new URLSearchParams({reference:draftPath[3]}):undefined;if(draftPath[3]&&!options.some(o=>o.code===draftPath[3]))return send(404,page('Not found','<h1>Contract reference unavailable</h1>'));if(draftPath[2]&&!snapshot.modules.some(m=>m.code===draftPath[2]&&!m.core&&m.allowed&&!m.requiresReview&&m.validFrom&&m.validUntil))return send(404,page('Not found','<h1>Renewal unavailable</h1>'));return send(200,draftPage(snapshot,operator,preset,false,options));}
+      let draft,form:URLSearchParams|undefined;try{if(draftPath[2]||draftPath[3])throw new Error('Post to canonical request form');form=await readDraftForm(req);validateContractReference(form.get('reference'),customer,registry);draft=createLicenseDraft(customer,operator,snapshot,form);}catch{deps.audit({operatorId:operator.id,action:'draft',customerId:customer.id,outcome:'denied'});return send(400,draftPage(snapshot,operator,form,true,options));}
       const receipt=deps.ledger.submit(draft);deps.audit({operatorId:operator.id,action:'draft',customerId:customer.id,outcome:'allowed'});return sendReceipt(res,receipt);
     }finally{busy=false;}}
    const review=/^\/customer\/([a-zA-Z0-9_-]{1,63})\/requests\/([a-f0-9]{64})\/review$/.exec(req.url??'');

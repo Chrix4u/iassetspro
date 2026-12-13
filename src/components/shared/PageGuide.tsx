@@ -1,6 +1,7 @@
 'use client';
 
 import {useState} from 'react';
+import Image from 'next/image';
 import {BookOpen,CheckCircle2,ChevronLeft,ChevronRight,FileText,ArrowDown,Lightbulb,ShieldCheck,Search,GitBranch,Wrench,ClipboardCheck,Factory} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {ResponsiveDialog} from '@/components/shared/ResponsiveDialog';
@@ -59,6 +60,23 @@ function WorkflowIllustration({page,step}:{page:string;step:number}){
  return <figure className="space-y-2 rounded-lg border p-3"><figcaption className="text-xs font-semibold">{isHierarchy?'Example location structure':'Example repair lifecycle'}</figcaption><div className="space-y-1">{stages.map(({label,value,icon:Icon},i)=><div key={label}>{i>0&&<div className="flex justify-center text-muted-foreground"><ArrowDown className="h-3.5 w-3.5"/></div>}<div className={'flex items-center gap-2 rounded-md border p-2 '+(i===active?'border-primary bg-primary/10':'bg-muted/30')}><Icon className="h-4 w-4 shrink-0 text-primary"/><div className="min-w-0"><p className="text-xs font-medium">{label}</p><p className="text-[11px] text-muted-foreground">{value}</p></div></div></div>)}</div><p className="text-[11px] text-muted-foreground">Illustration only — actual state and actions depend on the selected record.</p></figure>;
 }
 
+function ReviewedFormScreenshot({page,fullAssets}:{page:string;fullAssets:boolean}){
+ const hierarchy=page==='settings-hierarchy';
+ const request=fullAssets&&['maintenance-requests','create-mr'].includes(page);
+ if(!hierarchy&&!request)return null;
+ const file=hierarchy?'actual-create-hierarchy':'actual-new-request';
+ const title=hierarchy?'Create Hierarchy System':'Create Maintenance Request (full Assets module)';
+ return <section className="min-w-0 space-y-3 rounded-lg border p-3" data-testid="reviewed-form-screenshot">
+  <h3 className="font-semibold">Actual screen: {title}</h3>
+  <p className="text-xs text-muted-foreground">Verified screenshot from the isolated training installation. Example or blank values only. Controls and availability may differ by role and version.</p>
+  <figure className="overflow-hidden rounded-md border bg-muted/20">
+   <div className="hidden sm:block"><Image src={'/help/screenshots/'+file+'-desktop.png'} alt={title+' desktop form'} width={hierarchy?1024:512} height={hierarchy?776:752} unoptimized className="h-auto w-full"/></div>
+   <div className="sm:hidden"><Image src={'/help/screenshots/'+file+'-mobile.png'} alt={title+' mobile form'} width={390} height={hierarchy?777:780} unoptimized className="h-auto w-full"/></div>
+   <figcaption className="space-y-1 p-3 text-xs"><p className="font-medium">What to look for</p>{hierarchy?<><p>1. Enter Name and System Code.</p><p>2. Select purpose and coding rules.</p><p>3. Scroll to Hierarchy levels, configure the levels, then use Create Hierarchy.</p></>:<><p>1. Enter Title and Description.</p><p>2. Choose Registered Asset or Manual Entry, then select or enter the equipment.</p><p>3. Review location, priority and applicable details before Submit Request. This screenshot is from the full Assets workflow; standalone Repairs uses its machine register instead.</p></>}<a className="inline-block pt-2 font-medium text-primary underline" href={'/help/screenshots/'+file+'-desktop.png'} target="_blank" rel="noopener noreferrer">Open full-size screenshot</a></figcaption>
+  </figure>
+ </section>;
+}
+
 export function PageGuide({page,title}:{page:string;title:string}){
  const guide=PAGE_GUIDES[page];
  const [open,setOpen]=useState(false);
@@ -84,7 +102,7 @@ export function PageGuide({page,title}:{page:string;title:string}){
     <section className="rounded-xl border bg-gradient-to-br from-primary/10 via-card to-card p-4"><p className="text-xs font-semibold uppercase tracking-wide text-primary">What this page does</p><p className="mt-2 text-sm leading-relaxed">{guide.purpose}</p></section>
     <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
      <section className="min-w-0 space-y-3"><h3 className="font-semibold">How to use this page</h3><ol className="space-y-2">{guide.steps.map((instruction,index)=><li key={index}><button type="button" aria-current={step===index?'step':undefined} className={'flex w-full min-w-0 items-start gap-3 rounded-lg border p-3 text-left transition-colors '+(step===index?'border-primary bg-primary/10':'hover:bg-muted/50')} onClick={()=>setStep(index)}><span className={'flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold '+(step===index?'bg-primary text-primary-foreground':'bg-muted text-muted-foreground')}>{index+1}</span><span className="min-w-0 break-words text-sm leading-relaxed">{instruction}</span></button></li>)}</ol></section>
-     <section className="min-w-0 space-y-3"><h3 className="font-semibold">Visual walkthrough</h3><ExampleScreen guide={guide} finished={step===guide.steps.length-1} step={step}/><WorkflowIllustration page={page} step={step}/><div className="flex items-center justify-center gap-2 text-xs text-muted-foreground"><ArrowDown className="h-4 w-4"/>Review the expected outcome</div><div className="rounded-lg border bg-emerald-500/5 p-3 text-sm"><p className="flex items-center gap-2 font-medium"><CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400"/>What success looks like</p><p className="mt-1 leading-relaxed">{guide.result}</p></div></section>
+     <section className="min-w-0 space-y-3"><h3 className="font-semibold">Visual walkthrough</h3><ExampleScreen guide={guide} finished={step===guide.steps.length-1} step={step}/><WorkflowIllustration page={page} step={step}/><ReviewedFormScreenshot page={page} fullAssets={modules?.has('assets')===true}/><div className="flex items-center justify-center gap-2 text-xs text-muted-foreground"><ArrowDown className="h-4 w-4"/>Review the expected outcome</div><div className="rounded-lg border bg-emerald-500/5 p-3 text-sm"><p className="flex items-center gap-2 font-medium"><CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400"/>What success looks like</p><p className="mt-1 leading-relaxed">{guide.result}</p></div></section>
     </div>
     <section className="rounded-lg border p-3"><h3 className="flex items-center gap-2 text-sm font-semibold"><Lightbulb className="h-4 w-4 text-amber-500"/>Practical example</h3><p className="mt-2 break-words text-sm leading-relaxed">{guide.example}</p></section>
     <section className="rounded-lg border bg-muted/30 p-3"><h3 className="flex items-center gap-2 text-sm font-semibold"><ShieldCheck className="h-4 w-4"/>Before you proceed</h3><p className="mt-2 text-sm leading-relaxed">{guide.caution}</p></section>

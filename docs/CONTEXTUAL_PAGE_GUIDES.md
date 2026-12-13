@@ -16,3 +16,6 @@ Guide search and related navigation use the same page permissions, module activa
 
 ## Actual-screen evidence and visual walkthroughs
 The hierarchy settings guide uses the verified live control names Create Hierarchy and Add Root. The visual screen updates the instruction with the active step; hierarchy and Repairs workspaces also include explanatory structure/lifecycle diagrams. The isolated screenshot test captures the actual Create Hierarchy System and Create Maintenance Request dialogs at desktop/mobile sizes, with fictional values or blank fields and no submissions. The screenshot assets require visual review before publication as reusable help images; do not substitute customer screenshots or unreviewed test artifacts.
+
+### Reviewed screenshot publication
+Four screenshots from successful isolated CI run 49139637870 are now included under public/help/screenshots. They were visually reviewed for customer data and show blank/example forms only. The guide selects desktop/mobile illustrations by viewport, offers a full-size view, and explains the key controls. The maintenance request screenshot applies only to the full Assets workflow, not standalone Repairs. These images are from the actual application, while the existing workflow diagrams remain clearly labeled illustrations. Additional screenshot coverage is outstanding.

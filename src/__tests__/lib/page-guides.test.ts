@@ -1,4 +1,4 @@
-import {readFileSync} from 'node:fs';
+import {readFileSync,existsSync} from 'node:fs';
 import {describe,it,expect} from 'vitest';
 import {PAGE_GUIDES} from '@/lib/page-guides';
 import {PM_GUIDE_PAGES} from '@/lib/pm-guide-pages';
@@ -34,5 +34,19 @@ describe('contextual page guide catalog',()=>{
   expect(view).toContain('pageModuleIsEnabled(id,modules)');
   expect(view).toContain('not an exact screenshot');
   expect(view).not.toContain('api.post');expect(view).not.toContain('api.patch');
+ });
+});
+
+describe('reviewed form screenshot library',()=>{
+ it('includes all four reviewed PNG assets and limits the full asset form to active Assets installations',()=>{
+  for(const file of ['actual-create-hierarchy-desktop','actual-create-hierarchy-mobile','actual-new-request-desktop','actual-new-request-mobile']){
+   const path='public/help/screenshots/'+file+'.png';
+   expect(existsSync(path)).toBe(true);
+   expect(readFileSync(path).subarray(0,8).toString('hex')).toBe('89504e470d0a1a0a');
+  }
+  const view=readFileSync('src/components/shared/PageGuide.tsx','utf8');
+  expect(view).toContain("fullAssets&&['maintenance-requests','create-mr']");
+  expect(view).toContain("modules?.has('assets')===true");
+  expect(view).toContain('isolated training installation');
  });
 });

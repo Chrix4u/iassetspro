@@ -58,6 +58,8 @@ export interface ResponsiveDialogProps {
   children: React.ReactNode;
   footer?: React.ReactNode;
   className?: string;
+  /** Opt-in body layout overrides for internally scrolling workspaces. */
+  bodyClassName?: string;
   desktopMaxWidth?: string;
   /** Hard CSS cap for selected dialogs, including during viewport resizing. */
   desktopMaxWidthCss?: string;
@@ -78,6 +80,7 @@ export function ResponsiveDialog({
   children,
   footer,
   className,
+  bodyClassName,
   desktopMaxWidth,
   desktopMaxWidthCss,
   size,
@@ -136,7 +139,7 @@ export function ResponsiveDialog({
             )}
           </div>
 
-          <div className="responsive-dialog-body flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain px-4 pb-4">
+          <div className={cn("responsive-dialog-body flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain px-4 pb-4", bodyClassName)}>
             {children}
           </div>
 
@@ -180,7 +183,7 @@ export function ResponsiveDialog({
           {headerAction && <div className="shrink-0">{headerAction}</div>}
         </div>
 
-        <div className={cn("responsive-dialog-body flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden", !footer && "pb-2")}>
+        <div className={cn("responsive-dialog-body flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden", !footer && "pb-2", bodyClassName)}>
           {children}
         </div>
 

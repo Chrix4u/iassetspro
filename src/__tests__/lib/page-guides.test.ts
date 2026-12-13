@@ -64,3 +64,21 @@ describe('standalone Repairs screenshot library',()=>{
   expect(view).toContain('Saving the machine is separate from submitting the repair request.');
  });
 });
+
+describe('page guide independent navigation layout',()=>{
+ it('opts into a non-scrolling dialog body and two bounded independent scroll regions',()=>{
+  const view=readFileSync('src/components/shared/PageGuide.tsx','utf8');
+  expect(view).toContain('bodyClassName="flex flex-col overflow-hidden"');
+  for(const id of ['page-guide-navigation-scroll','page-guide-walkthrough-scroll']){
+   const region=view.split('data-testid="'+id+'"')[1].split('>')[0];
+   expect(region).toContain('overflow-y-auto');
+   expect(region).toContain('overscroll-contain');
+   expect(region).toContain('min-h-0');
+  }
+  expect(view).toContain('walkthroughPane.current.scrollTop=0');
+  expect(view).toContain('nav.scrollTop+=item.bottom-viewport.bottom');
+  const dialog=readFileSync('src/components/shared/ResponsiveDialog.tsx','utf8');
+  expect(dialog).toContain('bodyClassName?: string');
+  expect(dialog.match(/bodyClassName\)\}/g)).toHaveLength(2);
+ });
+});

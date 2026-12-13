@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
     const systems = await db.hierarchySystem.findMany({
       include: {
         levels: { orderBy: { order: 'asc' } },
-        _count: { select: { functionalLocations: true } },
+        _count: { select: { functionalLocations: true, assetAssignments: true } },
       },
       orderBy: [{ isPrimary: 'desc' }, { name: 'asc' }],
     });
@@ -81,6 +81,7 @@ export async function POST(request: NextRequest) {
     }).sort((a, b) => a.order - b.order);
 
     const hydrated = await db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('functional-location-configuration'))`;
       const created = await tx.hierarchySystem.create({
         data: {
           name,
@@ -133,7 +134,7 @@ export async function POST(request: NextRequest) {
 
       return tx.hierarchySystem.findUnique({
         where: { id: created.id },
-        include: { levels: { orderBy: { order: 'asc' } }, _count: { select: { functionalLocations: true } } },
+        include: { levels: { orderBy: { order: 'asc' } }, _count: { select: { functionalLocations: true, assetAssignments: true } } },
       });
     });
 

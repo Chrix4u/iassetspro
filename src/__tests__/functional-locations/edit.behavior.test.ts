@@ -1,7 +1,7 @@
 import {beforeEach,describe,it,expect,vi} from 'vitest';
 import {parseHierarchyEdit,parseLocationEdit,resolveEditedLocationCode} from '@/lib/functional-location/edit-policy';
 const {tx,transaction}=vi.hoisted(()=>{
- const tx={hierarchySystem:{findUnique:vi.fn(),update:vi.fn()},hierarchyLevel:{update:vi.fn()},functionalLocation:{findUnique:vi.fn(),update:vi.fn()},userPlant:{findFirst:vi.fn()},maintenanceRequest:{count:vi.fn()},workOrder:{count:vi.fn()},auditLog:{create:vi.fn()}};
+ const tx={$executeRaw:vi.fn(),hierarchySystem:{findUnique:vi.fn(),update:vi.fn(),findMany:vi.fn(),updateMany:vi.fn()},hierarchyLevel:{update:vi.fn(),create:vi.fn()},functionalLocation:{findUnique:vi.fn(),update:vi.fn()},userPlant:{findFirst:vi.fn()},maintenanceRequest:{count:vi.fn()},workOrder:{count:vi.fn()},auditLog:{create:vi.fn()}};
  return {tx,transaction:vi.fn(async(fn:(t:typeof tx)=>Promise<unknown>)=>fn(tx))};
 });
 vi.mock('@/lib/db',()=>({db:{$transaction:transaction}}));
@@ -16,7 +16,7 @@ describe('guarded hierarchy and location editing',()=>{
  it('rejects overposting, duplicate or missing level identities and bad revisions',()=>{
   expect(()=>parseLocationEdit({...form,plantId:'other'})).toThrow();
   expect(()=>parseHierarchyEdit({...form,levels:[{id:'a',label:'A'},{id:'a',label:'B'}]})).toThrow();
-  expect(()=>parseHierarchyEdit({...form,levels:[{id:'a',label:'A',order:2}]})).toThrow();
+  expect(()=>parseHierarchyEdit({...form,levels:[{id:'a',label:'A',order:0}]})).toThrow();
   expect(()=>parseLocationEdit({...form,updatedAt:'bad'})).toThrow();
  });
  it('changes names and descriptions without rewriting linked codes',async()=>{
@@ -39,11 +39,17 @@ describe('guarded hierarchy and location editing',()=>{
   expect(tx.functionalLocation.update).not.toHaveBeenCalled();expect(tx.auditLog.create).not.toHaveBeenCalled();
  });
  it('updates hierarchy labels with existing IDs, rejects substitution and audits together',async()=>{
-  const old={id:'s',updatedAt,name:'Old',description:null,levels:[{id:'l1',label:'Area',description:null}]};
-  tx.hierarchySystem.findUnique.mockResolvedValue(old);tx.hierarchySystem.update.mockResolvedValue({id:'s'});
+  const old={...system,id:'s',code:'ORIGINAL',purpose:'custom',isPrimary:false,isActive:true,updatedAt,name:'Old',description:null,_count:{functionalLocations:0,assetAssignments:0},levels:[{id:'l1',order:1,label:'Area',description:null,isRequired:true,allowAssetAssignment:false,codePrefix:null,isActive:true}]};
+  tx.hierarchySystem.findUnique.mockResolvedValue(old);tx.hierarchySystem.update.mockResolvedValue({id:'s'});tx.hierarchyLevel.update.mockResolvedValue({id:'l1'});tx.hierarchyLevel.create.mockResolvedValue({id:'l2'});
   await expect(editHierarchy('s',{...form,levels:[{id:'foreign',label:'Site'}]},'actor')).rejects.toMatchObject({status:409});
   await editHierarchy('s',{...form,levels:[{id:'l1',label:'Site'}]},'actor');
-  expect(tx.hierarchyLevel.update).toHaveBeenCalledWith({where:{id:'l1',hierarchySystemId:'s'},data:{label:'Site',description:null}});
+  expect(tx.hierarchyLevel.update).toHaveBeenCalledWith({where:{id:'l1',hierarchySystemId:'s'},data:{label:'Site',description:null,order:1,isRequired:true,allowAssetAssignment:false,codePrefix:null,isActive:true}});
   expect(tx.auditLog.create).toHaveBeenCalledOnce();
+  tx.hierarchySystem.findUnique.mockResolvedValue({...old,_count:{functionalLocations:1,assetAssignments:0}});
+  await expect(editHierarchy('s',{...form,code:'NEW',levels:[{id:'l1',label:'Site'}]},'actor')).rejects.toMatchObject({status:409});
+  tx.hierarchySystem.findUnique.mockResolvedValue(old);
+  await editHierarchy('s',{...form,code:'NEW',codeMode:'manual',levels:[{id:'l1',label:'Site',order:2},{id:null,label:'Company',order:1,isRequired:true}]},'actor');
+  expect(tx.hierarchyLevel.create).toHaveBeenCalledWith({data:expect.objectContaining({hierarchySystemId:'s',label:'Company',order:1})});
+  expect(tx.hierarchySystem.update).toHaveBeenLastCalledWith({where:{id:'s',updatedAt},data:expect.objectContaining({code:'NEW',codeMode:'manual'})});
  });
 });

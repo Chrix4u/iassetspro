@@ -251,6 +251,9 @@ export async function importLegacyFunctionalLocations(input: ImportLegacyFunctio
   const readyRows = preview.rows.filter((row) => row.status === 'ready');
 
   return db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('functional-location-configuration'))`;
+    const lockedHierarchy = await tx.hierarchySystem.findUnique({where:{id:preview.hierarchySystemId},include:{levels:{where:{isActive:true},orderBy:{order:'asc'}}}});
+    if(!lockedHierarchy?.isActive||(!input.hierarchySystemId&&!lockedHierarchy.isPrimary)||fingerprintPreview(preview,lockedHierarchy)!==expectedFingerprint)throw new Error('Hierarchy configuration changed after preview. Run a fresh preview before importing.');
     const idByKey = new Map<string, string>();
     let createdNodes = 0;
     let reusedNodes = 0;

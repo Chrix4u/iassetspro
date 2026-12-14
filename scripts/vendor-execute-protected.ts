@@ -1,0 +1,84 @@
+/** Separate, explicitly invoked operator worker. No web route, automatic retry,
+ * new credentials, or implicit approval. Check and apply use the same guard.
+ */
+import {closeSync,constants,fstatSync,lstatSync,openSync,readFileSync,realpathSync} from 'node:fs';
+import {join} from 'node:path';
+import {PrismaClient} from '@prisma/client';
+import {createAdapter} from '../src/lib/create-postgres-adapter';
+import {parseVendorRegistry} from '../src/lib/vendor-customer-registry';
+import {parseInspectionEndpoints} from '../src/lib/vendor-inspection-target';
+import {parseApprovalHandoff} from '../src/lib/vendor-approval-handoff';
+import {parseApprovalAuthorities} from '../src/lib/vendor-license-approval';
+import {executePortalLicenseJob} from '../src/lib/vendor-portal-execution';
+import {reviewedReceiptDependencies} from '../src/lib/vendor-receipt-execution';
+import {hashPrivateBackup} from '../src/lib/customer-backup';
+import {prepareCustomerInstallation} from '../src/lib/customer-installation-plan';
+import {command,privateDirectory,privateRead,withDeploymentLock,verifiedOperatorRelease} from './customer-commissioning-inputs';
+
+async function main(){
+ const [root,id,requestId,mode,fingerprint,...extra]=process.argv.slice(2);
+ if(process.getuid?.()!==0||!root||!id||!/^[-a-zA-Z0-9_]{1,63}$/.test(id)||!requestId||!/^[a-f0-9]{64}$/.test(requestId)||extra.length||
+  !(mode==='--check'&&!fingerprint||mode==='--apply'&&/^[a-f0-9]{64}$/.test(fingerprint??'')))throw new Error('Explicit private operator invocation required');
+ privateDirectory(root);
+ const json=(name:string,max:number)=>JSON.parse(privateRead(join(root,name),max).toString('utf8')) as unknown;
+ // Reviewed operator revision is supplied from root-private policy, not the receipt.
+ const policy=json('protected-execution-policy.json',8192) as {version?:unknown;operatorRelease?:unknown};
+ if(!policy||Object.keys(policy).length!==2||policy.version!==1||typeof policy.operatorRelease!=='string'||!/^[a-f0-9]{40}$/.test(policy.operatorRelease))throw new Error('Reviewed worker policy required');
+ verifiedOperatorRelease(policy.operatorRelease);
+ const customers=parseVendorRegistry(json('registry.json',262144));
+ const customer=customers.find(c=>c.id===id),endpoint=parseInspectionEndpoints(json('inspection-endpoints.json',262144),customers).get(id);
+ if(!customer||!endpoint)throw new Error('Registered installation required');
+ const handoff=parseApprovalHandoff(json(requestId+'.handoff.json',196608));
+ if(handoff.receipt.id!==requestId)throw new Error('Receipt identity mismatch');
+ const result=await executePortalLicenseJob({handoff,customer,target:endpoint,mode,approvedFingerprint:fingerprint},{
+  withGuard:async (_,run)=>withDeploymentLock(async()=>{
+   // Re-read trusted configuration inside the deployment lock; refuse drift.
+   const registered=parseVendorRegistry(json('registry.json',262144));
+   const current=registered.find(c=>c.id===id),target=parseInspectionEndpoints(json('inspection-endpoints.json',262144),registered).get(id);
+   if(JSON.stringify(current)!==JSON.stringify(customer)||JSON.stringify(target)!==JSON.stringify(endpoint))throw new Error('Registry changed');
+   const plan=prepareCustomerInstallation(json('installation.json',8192),json('allocation-inventory.json',4194304));
+   const a=plan.allocation;
+   if(a.customerId!==id||a.hostname!==customer.hostname||a.environment!==customer.environment||a.bootstrap.database!==customer.database||
+    a.bootstrap.host!==endpoint.host||a.bootstrap.port!==endpoint.port)throw new Error('Reviewed installation target mismatch');
+   const releaseRoot=join(a.app.runtimeRoot,'releases',a.release),currentLink=join(a.app.runtimeRoot,'current');
+   const assertRelease=()=>{
+    const s=lstatSync(releaseRoot);
+    if(!s.isDirectory()||s.uid!==0||(s.mode&0o022)!==0||realpathSync(releaseRoot)!==releaseRoot||
+     realpathSync(currentLink)!==releaseRoot)throw new Error('Reviewed release not installed');
+    const fd=openSync(join(releaseRoot,'RELEASE_SHA'),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+    try{const marker=fstatSync(fd);if(!marker.isFile()||marker.uid!==0||(marker.mode&0o022)!==0||marker.nlink!==1||marker.size>128||readFileSync(fd,'utf8').trim()!==a.release)throw new Error('Invalid installed release marker');}finally{closeSync(fd);}
+   };
+   assertRelease();
+   const recoveryRoot=join(root,'recovery-artifacts');privateDirectory(recoveryRoot);
+   const recoveryEvidence=json('recovery-evidence.json',1048576);
+   const authorities=parseApprovalAuthorities(json('approval-authorities.json',262144));
+   const url=process.env.DATABASE_URL;
+   if(!url)throw new Error('Existing separately authorized connection required');
+   const u=new URL(url);
+   if(!['postgresql:','postgres:'].includes(u.protocol)||u.hostname!==endpoint.host||Number(u.port||5432)!==endpoint.port||
+    decodeURIComponent(u.pathname.slice(1))!==endpoint.database||!u.username||!u.password||u.hash||
+    [...u.searchParams.keys()].some(k=>!['schema','sslmode','sslrootcert'].includes(k)||u.searchParams.getAll(k).length!==1)||
+    u.searchParams.has('schema')&&u.searchParams.get('schema')!=='public')throw new Error('Registered database endpoint required');
+   if(endpoint.host!=='127.0.0.1'&&endpoint.host!=='localhost'&&u.searchParams.get('sslmode')!=='verify-full')throw new Error('Remote execution requires verified TLS');
+   const db=new PrismaClient({adapter:createAdapter(url)});
+   const names={database:'database.dump',storage:'storage.tar',configuration:'configuration.tar',runtime:'runtime.tar.gz'};
+   try{
+    return await run({plan,activeRelease:a.release,recoveryEvidence,authorities,
+     verifyArtifact:artifact=>hashPrivateBackup(join(recoveryRoot,names[artifact.kind])),
+     assertDrained:async()=>{
+      assertRelease();
+      // This entry point never stops services. Require an independently
+      // established maintenance window and an exclusive database target.
+      if(command('/usr/bin/systemctl',['show','--property=ActiveState','--value',a.app.service])!=='inactive'||
+       command('/usr/bin/systemctl',['show','--property=ActiveState','--value',a.redis.service])!=='inactive')throw new Error('Customer services are not drained');
+      const sessions=await db.$queryRaw<{sessions:number}[]>`SELECT count(*)::int AS sessions FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid()`;
+      if(sessions.length!==1||sessions[0].sessions!==0)throw new Error('Exclusive database session required');
+     },
+     executor:reviewedReceiptDependencies(db,customer)
+    });
+   }finally{await db.$disconnect();}
+  })
+ });
+ console.log(JSON.stringify(result,null,2));
+}
+main().catch(()=>{console.error('Protected execution refused or outcome unconfirmed. Inspect private evidence and reconcile before retry.');process.exitCode=1;});

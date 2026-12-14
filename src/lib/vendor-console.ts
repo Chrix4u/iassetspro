@@ -92,7 +92,7 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
    }else{operator=authenticateConsoleOperator(req.headers.authorization,operators);if(!operator||operator.mfaGeneration){res.setHeader('WWW-Authenticate','Basic realm="iAssetsPro private vendor console", charset="UTF-8"');return send(401,page('Authentication required','<h1>Operator authentication required</h1>'));}}
   }catch{return send(503,page('Unavailable','<h1>Operator registry unavailable</h1>'));}
   const handoffPath=/^\/customer\/([A-Za-z0-9_-]{1,63})\/requests\/([a-f0-9]{64})\/approval-handoff$/.exec(req.url??'');
-  const draftPath=/^\/customer\/([a-zA-Z0-9_-]{1,63})\/license-draft(?:\?renew=([a-z][a-z0-9_]{0,63})|\?reference=([A-Za-z0-9_-]{1,128}))?$/.exec(req.url??'');
+  const draftPath=/^\/customer\/([a-zA-Z0-9_-]{1,63})\/license-draft(?:\?renew=([a-z][a-z0-9_]{0,63})|\?reference=([A-Za-z0-9_-]{1,128})|\?review=(1))?$/.exec(req.url??'');
   const settlementDraftPath=/^\/commercial\/customer\/([A-Za-z0-9_-]{1,63})\/invoice\/([A-Za-z0-9_-]{1,128})\/settlement-draft$/.exec(req.url??'');
   const billingPath=/^\/commercial\/customer\/([A-Za-z0-9_-]{1,63})\/(subscription|invoice)-draft$/.exec(req.url??'');
   const priceDraft=req.url==='/commercial/catalog/price-draft';
@@ -174,12 +174,12 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
     return send(200,contractIndexPage(operator,matches.slice(offset,offset+100),matches.length,q,offset));
    }
    if(req.url==='/'){const customers=deps.list().filter(c=>canInspectCustomer(operator,c.id));deps.audit({operatorId:operator.id,action:'list',outcome:'allowed'});return send(200,listPage(customers,operator));}
-   if(draftPath){const customer=canInspectCustomer(operator,draftPath[1])&&Object.hasOwn(operator.requesterActors??{},draftPath[1])?deps.list().find(c=>c.id===draftPath[1]):undefined;
+   if(draftPath){if(draftPath[4]&&req.method!=='POST')return send(405,page('Method not allowed','<h1>Submit the licensing form to review a request</h1>'));const customer=canInspectCustomer(operator,draftPath[1])&&Object.hasOwn(operator.requesterActors??{},draftPath[1])?deps.list().find(c=>c.id===draftPath[1]):undefined;
     if(!customer||customer.profile!=='full'){deps.audit({operatorId:operator.id,action:'draft',customerId:draftPath[1],outcome:'denied'});return send(404,page('Not found','<h1>License request unavailable</h1>'));}
     if(busy)return send(503,page('Busy','<h1>Another inspection is in progress</h1>'));busy=true;
     try{const snapshot=await deps.inspect(customer),registry=deps.contracts?.()??[],options=contractOptions(customer,registry,deps.ledger.list(customer,operator));if(req.method==='GET'){res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");const preset=draftPath[2]?new URLSearchParams({action:'renew',module:draftPath[2]}):draftPath[3]?new URLSearchParams({reference:draftPath[3]}):undefined;if(draftPath[3]&&!options.some(o=>o.code===draftPath[3]))return send(404,page('Not found','<h1>Contract reference unavailable</h1>'));if(draftPath[2]&&!snapshot.modules.some(m=>m.code===draftPath[2]&&!m.core&&m.allowed&&!m.requiresReview&&m.validFrom&&m.validUntil))return send(404,page('Not found','<h1>Renewal unavailable</h1>'));return send(200,draftPage(snapshot,operator,preset,false,options));}
       let draft,form:URLSearchParams|undefined;try{if(draftPath[2]||draftPath[3])throw new Error('Post to canonical request form');form=await readDraftForm(req);validateContractReference(form.get('reference'),customer,registry);draft=createLicenseDraft(customer,operator,snapshot,form);}catch{deps.audit({operatorId:operator.id,action:'draft',customerId:customer.id,outcome:'denied'});return send(400,draftPage(snapshot,operator,form,true,options));}
-      const receipt=deps.ledger.submit(draft);deps.audit({operatorId:operator.id,action:'draft',customerId:customer.id,outcome:'allowed'});return sendReceipt(res,receipt);
+      const receipt=deps.ledger.submit(draft);deps.audit({operatorId:operator.id,action:'draft',customerId:customer.id,outcome:'allowed'});return draftPath[4]?redirect('/customer/'+encodeURIComponent(customer.id)+'/requests/'+receipt.id+'/review'):sendReceipt(res,receipt);
     }finally{busy=false;}}
    const review=/^\/customer\/([a-zA-Z0-9_-]{1,63})\/requests\/([a-f0-9]{64})\/review$/.exec(req.url??'');
    if(review){

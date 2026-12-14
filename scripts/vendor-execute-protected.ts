@@ -8,6 +8,7 @@ import {createAdapter} from '../src/lib/create-postgres-adapter';
 import {parseVendorRegistry} from '../src/lib/vendor-customer-registry';
 import {parseInspectionEndpoints} from '../src/lib/vendor-inspection-target';
 import {parseApprovalHandoff} from '../src/lib/vendor-approval-handoff';
+import {readProtectedInboxHandoff} from '../src/lib/vendor-protected-inbox';
 import {parseApprovalAuthorities} from '../src/lib/vendor-license-approval';
 import {executePortalLicenseJob} from '../src/lib/vendor-portal-execution';
 import {reviewedReceiptDependencies} from '../src/lib/vendor-receipt-execution';
@@ -18,21 +19,25 @@ import {command,privateDirectory,privateRead,withDeploymentLock,verifiedOperator
 async function main(){
  const [root,id,requestId,mode,fingerprint,...extra]=process.argv.slice(2);
  if(process.getuid?.()!==0||!root||!id||!/^[-a-zA-Z0-9_]{1,63}$/.test(id)||!requestId||!/^[a-f0-9]{64}$/.test(requestId)||extra.length||
-  !(mode==='--check'&&!fingerprint||mode==='--apply'&&/^[a-f0-9]{64}$/.test(fingerprint??'')))throw new Error('Explicit private operator invocation required');
+  !(mode==='--check'&&!fingerprint||['--apply','--check-inbox','--apply-inbox'].includes(mode)&&/^[a-f0-9]{64}$/.test(fingerprint??'')))throw new Error('Explicit private operator invocation required');
  privateDirectory(root);
  const json=(name:string,max:number)=>JSON.parse(privateRead(join(root,name),max).toString('utf8')) as unknown;
  // Reviewed operator revision is supplied from root-private policy, not the receipt.
- const policy=json('protected-execution-policy.json',8192) as {version?:unknown;operatorRelease?:unknown};
- if(!policy||Object.keys(policy).length!==2||policy.version!==1||typeof policy.operatorRelease!=='string'||!/^[a-f0-9]{40}$/.test(policy.operatorRelease))throw new Error('Reviewed worker policy required');
+ const policy=json('protected-execution-policy.json',8192) as {version?:unknown;operatorRelease?:unknown;inboxPath?:unknown;inboxUid?:unknown};
+ const inbox=mode==='--check-inbox'||mode==='--apply-inbox';
+ if(!policy||typeof policy.operatorRelease!=='string'||!/^[a-f0-9]{40}$/.test(policy.operatorRelease)||
+  !(inbox?policy.version===2&&Object.keys(policy).length===4&&typeof policy.inboxPath==='string'&&typeof policy.inboxUid==='number':policy.version===1&&Object.keys(policy).length===2))throw new Error('Reviewed worker policy required');
  verifiedOperatorRelease(policy.operatorRelease);
  const customers=parseVendorRegistry(json('registry.json',262144));
  const customer=customers.find(c=>c.id===id),endpoint=parseInspectionEndpoints(json('inspection-endpoints.json',262144),customers).get(id);
  if(!customer||!endpoint)throw new Error('Registered installation required');
- const handoff=parseApprovalHandoff(json(requestId+'.handoff.json',196608));
+ const readHandoff=()=>inbox?readProtectedInboxHandoff(policy.inboxPath as string,policy.inboxUid as number,requestId,fingerprint!):parseApprovalHandoff(json(requestId+'.handoff.json',196608));
+ const handoff=readHandoff();
  if(handoff.receipt.id!==requestId)throw new Error('Receipt identity mismatch');
- const result=await executePortalLicenseJob({handoff,customer,target:endpoint,mode,approvedFingerprint:fingerprint},{
+ const result=await executePortalLicenseJob({handoff,customer,target:endpoint,mode:mode==='--apply'||mode==='--apply-inbox'?'--apply':'--check',approvedFingerprint:mode==='--apply'||mode==='--apply-inbox'?fingerprint:undefined},{
   withGuard:async (_,run)=>withDeploymentLock(async()=>{
    // Re-read trusted configuration inside the deployment lock; refuse drift.
+   if(JSON.stringify(readHandoff())!==JSON.stringify(handoff))throw new Error('Handoff changed before execution');
    const registered=parseVendorRegistry(json('registry.json',262144));
    const current=registered.find(c=>c.id===id),target=parseInspectionEndpoints(json('inspection-endpoints.json',262144),registered).get(id);
    if(JSON.stringify(current)!==JSON.stringify(customer)||JSON.stringify(target)!==JSON.stringify(endpoint))throw new Error('Registry changed');

@@ -39,7 +39,7 @@ async function main(){
  let executionQueue:ReturnType<typeof createExecutionQueue>|undefined;
  let queueExists=false;try{lstatSync(join(root,'execution-queue'));queueExists=true;if(!approvalHandoff||!httpsProxy)throw new Error('Execution queue requires reviewed signed handoff');executionQueue=createExecutionQueue(join(root,'execution-queue'),uid);}catch(e){if(queueExists||(e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}
  let ownerReview:Parameters<typeof createVendorConsoleHandler>[0]['ownerReview'];
- try{lstatSync(join(root,'reviewed-previews'));if(!httpsProxy)throw new Error('Protected previews require HTTPS');const read=createOwnerReviewReader(join(root,'reviewed-previews'));ownerReview=(customer,receipt)=>{const endpoint=endpoints().get(customer.id);if(!endpoint)throw new Error('Missing preview endpoint');return read(receipt,customer,endpoint);};}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}
+ try{lstatSync('/var/lib/iassetspro-vendor-review');if(!httpsProxy)throw new Error('Protected previews require HTTPS');const read=createOwnerReviewReader('/var/lib/iassetspro-vendor-review');ownerReview=(customer,receipt)=>{const endpoint=endpoints().get(customer.id);if(!endpoint)throw new Error('Missing preview endpoint');return read(receipt,customer,endpoint);};}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}
  const requiredMfa=configuredOperators.filter(o=>o.mfaGeneration);
  if(requiredMfa.length&&!httpsProxy)throw new Error('Enrolled owner requires HTTPS console');
  const mfa=requiredMfa.length?createOwnerMfaStore(join(root,'mfa'),uid,readPrivateMfaFile(join(root,'mfa-master.key'),uid,32)):undefined;

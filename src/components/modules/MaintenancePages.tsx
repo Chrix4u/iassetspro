@@ -575,7 +575,7 @@ export function CreateMRForm({
 
   const fetchAssetOptions = useCallback(async (query: string) => {
     if (!assetsEnabled) return [];
-    const params = new URLSearchParams({ limit: '100' });
+    const params = new URLSearchParams({ limit: '100', topLevelOnly: 'true' });
     const q = query.trim();
     if (q) params.set('search', q);
 
@@ -588,7 +588,7 @@ export function CreateMRForm({
     // selected asset in the option set even when it is outside the first page.
     if (!q && assetId && !assets.some((a: any) => a.id === assetId)) {
       const selected = await api.get(`/api/assets/${encodeURIComponent(assetId)}`);
-      if (selected.success && selected.data) assets.unshift(selected.data);
+      if (selected.success && selected.data && !selected.data.parentId) assets.unshift(selected.data);
     }
 
     assetMetaRef.current.clear();
@@ -3045,7 +3045,7 @@ export function CreateWOForm({
             {assetsEnabled && <div className="space-y-1">
               <Label className="text-[10px]">Asset / Machine</Label>
               <AsyncSearchableSelect value={form.assetId} onValueChange={v => updateField('assetId', v)}
-                fetchOptions={async () => { const r = await api.get('/api/assets'); if (r.success && r.data) return (Array.isArray(r.data) ? r.data : []).map((a: any) => ({ value: a.id, label: `${a.name} [${a.assetTag}]`, badge: a.status })); return []; }}
+                fetchOptions={async query => { const p=new URLSearchParams({limit:'100',topLevelOnly:'true',search:query.trim()}); const r=await api.get('/api/assets?'+p.toString()); if(r.success&&r.data)return (Array.isArray(r.data)?r.data:[]).map((a:any)=>({value:a.id,label:`${a.name} [${a.assetTag}]`,badge:a.status}));return []; }}
                 placeholder="Select asset..." searchPlaceholder="Search assets..." />
             </div>}
             {!assetsEnabled && <div className="space-y-2">
@@ -3137,8 +3137,9 @@ export function CreateWOForm({
             <AsyncSearchableSelect
               value={form.assetId}
               onValueChange={v => updateField('assetId', v)}
-              fetchOptions={async () => {
-                const res = await api.get('/api/assets');
+              fetchOptions={async query => {
+                const params=new URLSearchParams({limit:'100',topLevelOnly:'true',search:query.trim()});
+                const res=await api.get('/api/assets?'+params.toString());
                 if (res.success && res.data) {
                   return (Array.isArray(res.data) ? res.data : []).map((a: any) => ({
                     value: a.id,

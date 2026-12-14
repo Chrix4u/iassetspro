@@ -103,6 +103,16 @@ describe('GET /api/repairs/reports/detailed', () => {
     }));
   });
 
+  it('uses exact machine identity for both the displayed report and spreadsheet export',async()=>{
+    for(const format of ['json','xlsx']){
+      vi.clearAllMocks();
+      const response=await GET(request('?assetId=machine-a&format='+format));
+      expect(response.status).toBe(200);
+      expect(mockDb.workOrder.count).toHaveBeenCalledWith({where:expect.objectContaining({plantId:'plant-a',assetId:'machine-a'})});
+      expect(mockDb.workOrder.findMany).toHaveBeenCalledWith(expect.objectContaining({where:expect.objectContaining({plantId:'plant-a',assetId:'machine-a'})}));
+    }
+  });
+
   it('requires reports.export for XLSX downloads even when reports.view is granted', async () => {
     mockHasPermission.mockImplementation((_session: unknown, permission: string) =>
       permission === 'reports.view'

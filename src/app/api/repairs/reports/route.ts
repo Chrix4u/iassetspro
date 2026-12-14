@@ -66,6 +66,10 @@ export async function GET(request: NextRequest) {
     const assignee = searchParams.get('assignee') || undefined;
     const trade = searchParams.get('trade') || undefined;
     const assetId = searchParams.get('assetId') || undefined;
+    if(assetId&&assetId.length>128)return NextResponse.json({success:false,error:'Invalid asset filter'},{status:400});
+    // Tool transfers have no machine/work-order relation. Never present plant-wide
+    // custody totals as if they were attributable to one selected machine.
+    if(assetId&&type==='tools')return NextResponse.json({success:false,error:'Tool transfer reports are plant-wide. Clear the machine filter for this report.'},{status:400});
     const format = searchParams.get('format');
     if (format === 'pdf' && !hasPermission(session, 'reports.export') && !isAdmin(session)) {
       return NextResponse.json({ success: false, error: 'Insufficient permissions: reports.export required' }, { status: 403 });
@@ -77,11 +81,11 @@ export async function GET(request: NextRequest) {
 
     let result: NextResponse;
     switch (type) {
-      case 'lifecycle': result = await handleLifecycleReport(plantId, from, to, priority, department, dateFilter); break;
-      case 'execution': result = await handleExecutionReport(plantId, from, to, priority, assignee, dateFilter); break;
-      case 'technician_performance': result = await handleTechnicianPerformanceReport(plantId, from, to, department, dateFilter); break;
-      case 'materials': result = await handleMaterialsReport(plantId, from, to, dateFilter); break;
-      case 'downtime': result = await handleDowntimeReport(plantId, from, to, dateFilter); break;
+      case 'lifecycle': result = await handleLifecycleReport(plantId, from, to, priority, department, dateFilter, assetId); break;
+      case 'execution': result = await handleExecutionReport(plantId, from, to, priority, assignee, dateFilter, assetId); break;
+      case 'technician_performance': result = await handleTechnicianPerformanceReport(plantId, from, to, department, dateFilter, assetId); break;
+      case 'materials': result = await handleMaterialsReport(plantId, from, to, dateFilter, assetId); break;
+      case 'downtime': result = await handleDowntimeReport(plantId, from, to, dateFilter, assetId); break;
       case 'tools': result = await handleToolsReport(plantId, from, to, dateFilter); break;
       case 'breakdown-frequency':
       case 'response-time-performance':
@@ -103,7 +107,7 @@ export async function GET(request: NextRequest) {
         const plantLabel = plantRecord
           ? `${plantRecord.name}${plantRecord.code ? ` (${plantRecord.code})` : ''}`
           : undefined;
-        const pdfBuffer = await generateReportPDF(buildRepairPdfParams(type, jsonBody.data, session.fullName || session.userId, from, to, plantLabel, priority, department));
+        const pdfBuffer = await generateReportPDF(buildRepairPdfParams(type, jsonBody.data, session.fullName || session.userId, from, to, plantLabel, priority, department, assetId));
         const filename = `repair-${type}-report.pdf`;
         return new NextResponse(new Uint8Array(pdfBuffer), {
           headers: {
@@ -130,8 +134,10 @@ async function handleLifecycleReport(
   priority: string | undefined,
   _department: string | undefined,
   dateFilter: Record<string, unknown>,
+  assetId?: string,
 ) {
   const mrWhere: Record<string, unknown> = { plantId: plantId || undefined };
+  if(assetId)mrWhere.assetId=assetId;
   if (priority) mrWhere.priority = priority;
   if (Object.keys(dateFilter).length > 0) mrWhere.createdAt = dateFilter;
 
@@ -250,8 +256,10 @@ async function handleExecutionReport(
   priority: string | undefined,
   assignee: string | undefined,
   dateFilter: Record<string, unknown>,
+  assetId?: string,
 ) {
   const woWhere: Record<string, unknown> = { plantId: plantId || undefined };
+  if(assetId)woWhere.assetId=assetId;
   if (priority) woWhere.priority = priority;
   if (assignee) woWhere.assignedTo = assignee;
   if (Object.keys(dateFilter).length > 0) woWhere.createdAt = dateFilter;
@@ -386,8 +394,10 @@ async function handleTechnicianPerformanceReport(
   to: Date | undefined,
   department: string | undefined,
   dateFilter: Record<string, unknown>,
+  assetId?: string,
 ) {
   const woWhere: Record<string, unknown> = { plantId: plantId || undefined };
+  if(assetId)woWhere.assetId=assetId;
   if (department) woWhere.departmentId = department;
   if (Object.keys(dateFilter).length > 0) woWhere.createdAt = dateFilter;
 
@@ -467,8 +477,10 @@ async function handleMaterialsReport(
   from: Date | undefined,
   to: Date | undefined,
   dateFilter: Record<string, unknown>,
+  assetId?: string,
 ) {
   const woWhere: Record<string, unknown> = { plantId: plantId || undefined };
+  if(assetId)woWhere.assetId=assetId;
   if (Object.keys(dateFilter).length > 0) woWhere.createdAt = dateFilter;
 
   const workOrders = await db.workOrder.findMany({
@@ -507,6 +519,7 @@ async function handleMaterialsReport(
   const totalMaterialCost = materialCostByWo.reduce((sum, entry) => sum + entry.totalMaterialCost, 0);
 
   const sprWhere: Record<string, unknown> = { plantId: plantId || undefined };
+  if(assetId)sprWhere.workOrder={assetId,plantId:plantId||undefined};
   if (Object.keys(dateFilter).length > 0) sprWhere.createdAt = dateFilter;
 
   const sparePartReturns = await db.sparePartReturn.findMany({ where: sprWhere });
@@ -550,8 +563,10 @@ async function handleDowntimeReport(
   from: Date | undefined,
   to: Date | undefined,
   dateFilter: Record<string, unknown>,
+  assetId?: string,
 ) {
   const dtWhere: Record<string, unknown> = { plantId: plantId || undefined };
+  if(assetId)dtWhere.workOrder={assetId,plantId:plantId||undefined};
   if (Object.keys(dateFilter).length > 0) dtWhere.createdAt = dateFilter;
 
   const downtimes = await db.workOrderDowntime.findMany({
@@ -910,6 +925,7 @@ function buildRepairPdfParams(
   plantLabel?: string,
   priority?: string,
   department?: string,
+  assetId?: string,
 ): ReportPDFParams {
   const filters: Record<string, string> = {
     from: from?.toISOString().slice(0, 10) || 'All time',
@@ -917,6 +933,7 @@ function buildRepairPdfParams(
     ...(plantLabel && { plant: plantLabel }),
     ...(priority && { priority }),
     ...(department && { department }),
+    ...(assetId && { machineId: assetId }),
   };
 
   const reportTitles: Record<ReportType, { title: string; subtitle: string }> = {

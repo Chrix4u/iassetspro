@@ -28,6 +28,8 @@ export async function GET(request: NextRequest) {
     const type = searchParams.get('type');
     const requestedPlantId = searchParams.get('plantId');
     const departmentId = searchParams.get('departmentId');
+    const assetId = searchParams.get('assetId');
+    if(assetId && assetId.length>128)return NextResponse.json({success:false,error:'Invalid asset filter'},{status:400});
     const format = searchParams.get('format') || 'json';
     if (format === 'xlsx' && !hasPermission(session, 'reports.export') && !isAdmin(session)) {
       return NextResponse.json({ success: false, error: 'Insufficient permissions: reports.export required' }, { status: 403 });
@@ -40,6 +42,7 @@ export async function GET(request: NextRequest) {
     const limit = Math.min(100, Math.max(1, parseInt(limitParam || '50', 10) || 50));
 
     const where: Record<string, unknown> = {};
+    if(assetId)where.assetId=assetId;
 
     if (type) {
       where.type = type;

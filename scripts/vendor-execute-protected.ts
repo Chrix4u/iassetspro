@@ -4,7 +4,8 @@
 import {closeSync,constants,fstatSync,lstatSync,openSync,readFileSync,realpathSync} from 'node:fs';
 import {join} from 'node:path';
 import {PrismaClient} from '@prisma/client';
-import {createAdapter} from '../src/lib/create-postgres-adapter';
+import {PrismaPg} from '@prisma/adapter-pg';
+import {validateDispatchWindow} from '../src/lib/vendor-dispatch-window';
 import {parseVendorRegistry} from '../src/lib/vendor-customer-registry';
 import {parseInspectionEndpoints} from '../src/lib/vendor-inspection-target';
 import {parseApprovalHandoff} from '../src/lib/vendor-approval-handoff';
@@ -74,6 +75,8 @@ async function main(){
     try{const marker=fstatSync(fd);if(!marker.isFile()||marker.uid!==0||(marker.mode&0o022)!==0||marker.nlink!==1||marker.size>128||readFileSync(fd,'utf8').trim()!==a.release)throw new Error('Invalid installed release marker');}finally{closeSync(fd);}
    };
    assertRelease();
+   const assertWindow=()=>{if(dispatch)validateDispatchWindow(json('dispatch-window.json',8192),id,a.release);};
+   assertWindow();
    const recoveryRoot=join(root,'recovery-artifacts');privateDirectory(recoveryRoot);
    const recoveryEvidence=json('recovery-evidence.json',1048576);
    const authorities=parseApprovalAuthorities(json('approval-authorities.json',262144));
@@ -85,19 +88,21 @@ async function main(){
     [...u.searchParams.keys()].some(k=>!['schema','sslmode','sslrootcert'].includes(k)||u.searchParams.getAll(k).length!==1)||
     u.searchParams.has('schema')&&u.searchParams.get('schema')!=='public')throw new Error('Registered database endpoint required');
    if(endpoint.host!=='127.0.0.1'&&endpoint.host!=='localhost'&&u.searchParams.get('sslmode')!=='verify-full')throw new Error('Remote execution requires verified TLS');
-   const db=new PrismaClient({adapter:createAdapter(url)});
+   // The exclusive-session preflight must not count extra idle sessions from this worker's own pool.
+   const db=new PrismaClient({adapter:new PrismaPg({connectionString:url,max:1,connectionTimeoutMillis:5000})});
    const names={database:'database.dump',storage:'storage.tar',configuration:'configuration.tar',runtime:'runtime.tar.gz'};
    try{
     const report=await run({plan,activeRelease:a.release,recoveryEvidence,authorities,
      verifyArtifact:artifact=>hashPrivateBackup(join(recoveryRoot,names[artifact.kind])),
      assertDrained:async()=>{
-      assertRelease();
+      assertRelease();assertWindow();
       // This entry point never stops services. Require an independently
       // established maintenance window and an exclusive database target.
       if(command('/usr/bin/systemctl',['show','--property=ActiveState','--value',a.app.service])!=='inactive'||
        command('/usr/bin/systemctl',['show','--property=ActiveState','--value',a.redis.service])!=='inactive')throw new Error('Customer services are not drained');
       const sessions=await db.$queryRaw<{sessions:number}[]>`SELECT count(*)::int AS sessions FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid()`;
       if(sessions.length!==1||sessions[0].sessions!==0)throw new Error('Exclusive database session required');
+      assertWindow();
       if(job&&attempts){assertQueued();attempts.claim(job);}
      },
      executor:reviewedReceiptDependencies(db,customer)

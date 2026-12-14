@@ -49,6 +49,7 @@ StandardError=journal
 SyslogIdentifier=iassetspro-vendor-console
 
 ReadWritePaths=-/var/lib/iassetspro-vendor-console/passwords
+ReadWritePaths=-/var/lib/iassetspro-vendor-console/commercial-requests
 
 [Install]
 WantedBy=multi-user.target

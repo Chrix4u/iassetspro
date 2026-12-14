@@ -1,3 +1,4 @@
+import {createCommercialRequestRegister} from '../vendor-commercial-requests';
 // @vitest-environment node
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createServer, request, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -264,6 +265,34 @@ describe('private vendor browser console HTTP boundary',()=>{
   }finally{handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses});}
  });
 
+ it('saves and reviews unsigned commercial proposals only over scoped HTTPS sessions',async()=>{
+  const root=mkdtempSync(join(tmpdir(),'iap-commercial-http-'));
+  const proxy={host:'iassetsproadmin.lightworldtech.com',token:'c'.repeat(64)};
+  const journal:unknown[]=[],owner={...records[1],commercialCustomers:['pilot'],commercialRequestCustomers:['pilot'],commercialCatalog:true as const};
+  operators.mockReturnValue([records[0],owner]);
+  handler=createVendorConsoleHandler({host,httpsProxy:proxy,operators,audit,list,inspect,ledger,statuses,commercialJournal:()=>journal,commercialRequests:createCommercialRequestRegister(root,process.getuid!())});
+  try{
+   const headers={host:proxy.host,'x-iassetspro-console-proxy':proxy.token};
+   const form={...headers,origin:'https://'+proxy.host,'content-type':'application/x-www-form-urlencoded'};
+   const signed=await call('/login',form,'POST','username=reviewer&password='+secondToken);
+   expect(signed.status).toBe(303);
+   const scoped={...form,cookie:signed.headers['set-cookie']![0].split(';')[0]};
+   const path='/commercial/catalog/price-draft';
+   const body='eventId=event1&requestReference=review1&packageId=repairs&priceId=price1&currency=GHS&amount=150.25&modules=repairs';
+   expect((await call(path,scoped)).body).toContain('Save and review unsigned request');
+   expect((await call(path,{...scoped,origin:'https://foreign.example'},'POST',body)).status).toBe(403);
+   const saved=await call(path,scoped,'POST',body);
+   expect(saved.status).toBe(303);expect(saved.headers['content-disposition']).toBeUndefined();
+   expect(saved.headers.location).toMatch(/^\/commercial\/requests\/[a-f0-9]{64}$/);
+   const review=await call(saved.headers.location!,scoped);
+   expect(review.status).toBe(200);expect(review.body).toContain('Observed journal unchanged');expect(review.body).toContain('review1');
+   expect((await call('/commercial/requests',scoped)).body).toContain(saved.headers.location!);
+   const download=await call(saved.headers.location+'/download',scoped);
+   expect(JSON.parse(download.body).status).toBe('unsigned');expect(journal).toEqual([]);
+   operators.mockReturnValue([records[0],{...owner,commercialCatalog:false}]);
+   expect((await call(saved.headers.location+'/download',scoped)).headers['content-disposition']).toBeUndefined();
+  }finally{handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses});rmSync(root,{recursive:true,force:true});}
+ });
  it('prepares catalog, subscription and invoice proposals under explicit scopes without recording them',async()=>{
   const at='2026-01-01T00:00:00.000Z',base={at,actor:'fixture-owner'},journal=[{...base,id:'p',kind:'price',packageId:'repairs',priceId:'price1',currency:'GHS',amount:10000,modules:['repairs']},{...base,id:'s',kind:'subscription',customerId:'pilot',subscriptionId:'sub1',priceId:'price1',startsAt:at,endsAt:'2027-01-01T00:00:00.000Z'},{...base,id:'private-p',kind:'price',packageId:'other-plan',priceId:'other-price',currency:'USD',amount:9900,modules:['assets']}];
   const before=JSON.stringify(journal),commercialJournal=vi.fn(()=>journal);

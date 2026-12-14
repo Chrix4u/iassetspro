@@ -9,6 +9,8 @@ import {parseVendorRegistry} from '../src/lib/vendor-customer-registry';
 import {parseInspectionEndpoints} from '../src/lib/vendor-inspection-target';
 import {parseApprovalHandoff} from '../src/lib/vendor-approval-handoff';
 import {readProtectedInboxHandoff} from '../src/lib/vendor-protected-inbox';
+import {createExecutionQueue,type ExecutionJob} from '../src/lib/vendor-execution-queue';
+import {createExecutionAttempts} from '../src/lib/vendor-execution-attempts';
 import {parseApprovalAuthorities} from '../src/lib/vendor-license-approval';
 import {executePortalLicenseJob} from '../src/lib/vendor-portal-execution';
 import {reviewedReceiptDependencies} from '../src/lib/vendor-receipt-execution';
@@ -17,26 +19,44 @@ import {prepareCustomerInstallation} from '../src/lib/customer-installation-plan
 import {command,privateDirectory,privateRead,withDeploymentLock,verifiedOperatorRelease} from './customer-commissioning-inputs';
 
 async function main(){
- const [root,id,requestId,mode,fingerprint,...extra]=process.argv.slice(2);
- if(process.getuid?.()!==0||!root||!id||!/^[-a-zA-Z0-9_]{1,63}$/.test(id)||!requestId||!/^[a-f0-9]{64}$/.test(requestId)||extra.length||
-  !(mode==='--check'&&!fingerprint||['--apply','--check-inbox','--apply-inbox'].includes(mode)&&/^[a-f0-9]{64}$/.test(fingerprint??'')))throw new Error('Explicit private operator invocation required');
+ const [root,id,requestedId,requestedMode,requestedFingerprint,...extra]=process.argv.slice(2);
+ const dispatch=requestedId==='--dispatch-next'&&requestedMode===undefined&&requestedFingerprint===undefined;
+ let requestId=requestedId,mode=requestedMode,fingerprint=requestedFingerprint;
+ if(process.getuid?.()!==0||!root||!id||!/^[-a-zA-Z0-9_]{1,63}$/.test(id)||extra.length||!dispatch&&(!requestId||!/^[a-f0-9]{64}$/.test(requestId)||
+  !(mode==='--check'&&!fingerprint||['--apply','--check-inbox','--apply-inbox'].includes(mode??'')&&/^[a-f0-9]{64}$/.test(fingerprint??''))))throw new Error('Explicit private operator invocation required');
  privateDirectory(root);
  const json=(name:string,max:number)=>JSON.parse(privateRead(join(root,name),max).toString('utf8')) as unknown;
  // Reviewed operator revision is supplied from root-private policy, not the receipt.
- const policy=json('protected-execution-policy.json',8192) as {version?:unknown;operatorRelease?:unknown;inboxPath?:unknown;inboxUid?:unknown};
- const inbox=mode==='--check-inbox'||mode==='--apply-inbox';
+ const policy=json('protected-execution-policy.json',8192) as {version?:unknown;operatorRelease?:unknown;inboxPath?:unknown;inboxUid?:unknown;queuePath?:unknown};
+ const inbox=dispatch||mode==='--check-inbox'||mode==='--apply-inbox';
  if(!policy||typeof policy.operatorRelease!=='string'||!/^[a-f0-9]{40}$/.test(policy.operatorRelease)||
-  !(inbox?policy.version===2&&Object.keys(policy).length===4&&typeof policy.inboxPath==='string'&&typeof policy.inboxUid==='number':policy.version===1&&Object.keys(policy).length===2))throw new Error('Reviewed worker policy required');
+  !(dispatch?policy.version===3&&Object.keys(policy).length===5&&typeof policy.inboxPath==='string'&&typeof policy.inboxUid==='number'&&typeof policy.queuePath==='string':inbox?policy.version===2&&Object.keys(policy).length===4&&typeof policy.inboxPath==='string'&&typeof policy.inboxUid==='number':policy.version===1&&Object.keys(policy).length===2))throw new Error('Reviewed worker policy required');
  verifiedOperatorRelease(policy.operatorRelease);
  const customers=parseVendorRegistry(json('registry.json',262144));
  const customer=customers.find(c=>c.id===id),endpoint=parseInspectionEndpoints(json('inspection-endpoints.json',262144),customers).get(id);
  if(!customer||!endpoint)throw new Error('Registered installation required');
- const readHandoff=()=>inbox?readProtectedInboxHandoff(policy.inboxPath as string,policy.inboxUid as number,requestId,fingerprint!):parseApprovalHandoff(json(requestId+'.handoff.json',196608));
+ const queue=dispatch?createExecutionQueue(policy.queuePath as string,policy.inboxUid as number):undefined;
+ const attempts=dispatch?createExecutionAttempts(join(root,'execution-attempts')):undefined;
+ let job:ExecutionJob|undefined;
+ if(queue&&attempts){
+  const now=new Date().toISOString();
+  job=queue.jobs().find(j=>j.customerId===id&&j.queuedAt<=now&&j.expiresAt>now&&!attempts.has(j.requestId));
+  if(!job){console.log(JSON.stringify({status:'no_pending_approved_jobs',customerId:id}));return;}
+  requestId=job.requestId;fingerprint=job.fingerprint;mode='--apply-inbox';
+ }
+ if(!requestId)throw new Error('Exact request required');
+ const assertQueued=()=>{
+  if(job&&(!queue||!attempts||attempts.has(job.requestId)||JSON.stringify(queue.get(job.requestId,job.fingerprint))!==JSON.stringify(job)||job.expiresAt<=new Date().toISOString()))throw new Error('Queued job changed, expired or already claimed');
+ };
+
+ const exactRequestId=requestId;
+ const readHandoff=()=>inbox?readProtectedInboxHandoff(policy.inboxPath as string,policy.inboxUid as number,exactRequestId,fingerprint!):parseApprovalHandoff(json(exactRequestId+'.handoff.json',196608));
  const handoff=readHandoff();
- if(handoff.receipt.id!==requestId)throw new Error('Receipt identity mismatch');
+ if(handoff.receipt.id!==requestId||job&&(job.requestedBy!==handoff.receipt.draft.requestedBy||job.fingerprint!==handoff.fingerprint||job.expiresAt!==handoff.expiresAt||job.queuedAt<handoff.submittedAt))throw new Error('Receipt or queued approval identity mismatch');
  const result=await executePortalLicenseJob({handoff,customer,target:endpoint,mode:mode==='--apply'||mode==='--apply-inbox'?'--apply':'--check',approvedFingerprint:mode==='--apply'||mode==='--apply-inbox'?fingerprint:undefined},{
   withGuard:async (_,run)=>withDeploymentLock(async()=>{
    // Re-read trusted configuration inside the deployment lock; refuse drift.
+   assertQueued();
    if(JSON.stringify(readHandoff())!==JSON.stringify(handoff))throw new Error('Handoff changed before execution');
    const registered=parseVendorRegistry(json('registry.json',262144));
    const current=registered.find(c=>c.id===id),target=parseInspectionEndpoints(json('inspection-endpoints.json',262144),registered).get(id);
@@ -68,7 +88,7 @@ async function main(){
    const db=new PrismaClient({adapter:createAdapter(url)});
    const names={database:'database.dump',storage:'storage.tar',configuration:'configuration.tar',runtime:'runtime.tar.gz'};
    try{
-    return await run({plan,activeRelease:a.release,recoveryEvidence,authorities,
+    const report=await run({plan,activeRelease:a.release,recoveryEvidence,authorities,
      verifyArtifact:artifact=>hashPrivateBackup(join(recoveryRoot,names[artifact.kind])),
      assertDrained:async()=>{
       assertRelease();
@@ -78,9 +98,12 @@ async function main(){
        command('/usr/bin/systemctl',['show','--property=ActiveState','--value',a.redis.service])!=='inactive')throw new Error('Customer services are not drained');
       const sessions=await db.$queryRaw<{sessions:number}[]>`SELECT count(*)::int AS sessions FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid()`;
       if(sessions.length!==1||sessions[0].sessions!==0)throw new Error('Exclusive database session required');
+      if(job&&attempts){assertQueued();attempts.claim(job);}
      },
      executor:reviewedReceiptDependencies(db,customer)
     });
+    if(job&&attempts&&!attempts.has(job.requestId)){assertQueued();attempts.claim(job);}
+    return report;
    }finally{await db.$disconnect();}
   })
  });

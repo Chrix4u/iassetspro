@@ -1,3 +1,4 @@
+import {createExecutionQueue} from '../src/lib/vendor-execution-queue';
 /** Separate, non-root, loopback-only operator service. Never reverse proxy publicly. */
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -34,6 +35,8 @@ async function main(){
  const configured=list(),configuredOperators=operators();contracts();const initial=endpoints();for(const customer of configured)verifyInspectionConnection(file(customer.id+'.dsn',8192).trim(),initial.get(customer.id)!);const ledger=createRequestLedger(join(root,'requests'),uid);const host='127.0.0.1:'+port;
  let approvalHandoff:Parameters<typeof createVendorConsoleHandler>[0]['approvalHandoff'];
  let inboxExists=false;try{lstatSync(join(root,'approval-inbox'));inboxExists=true;if(!httpsProxy)throw new Error('Approval handoff requires HTTPS');const authorities=()=>parseApprovalAuthorities(JSON.parse(file('approval-authorities.json',262144)));authorities();approvalHandoff={store:createApprovalHandoffStore(join(root,'approval-inbox'),uid),authorities,target:customer=>{const t=endpoints().get(customer.id);if(!t||t.database!==customer.database)throw new Error('Approval endpoint mismatch');return t;}};}catch(e){if(inboxExists||(e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}
+ let executionQueue:ReturnType<typeof createExecutionQueue>|undefined;
+ let queueExists=false;try{lstatSync(join(root,'execution-queue'));queueExists=true;if(!approvalHandoff||!httpsProxy)throw new Error('Execution queue requires reviewed signed handoff');executionQueue=createExecutionQueue(join(root,'execution-queue'),uid);}catch(e){if(queueExists||(e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}
  const requiredMfa=configuredOperators.filter(o=>o.mfaGeneration);
  if(requiredMfa.length&&!httpsProxy)throw new Error('Enrolled owner requires HTTPS console');
  const mfa=requiredMfa.length?createOwnerMfaStore(join(root,'mfa'),uid,readPrivateMfaFile(join(root,'mfa-master.key'),uid,32)):undefined;
@@ -44,7 +47,7 @@ async function main(){
    const db=new PrismaClient({adapter:new PrismaPg({connectionString:url,connectionTimeoutMillis:5000,max:1})});try{return await fn(db,endpoint);}finally{await db.$disconnect();}
  };
  if(mode==='--check'){if(!configured.length)throw new Error('No installation configured');for(const customer of configured)await withCustomer(customer,(db,endpoint)=>inspectVendorCustomer(db,customer,endpoint));console.log(JSON.stringify({checked:configured.length,status:'configuration-verified',listener:false}));return;}
- const server=createServer({maxHeaderSize:8192,requestTimeout:15000,headersTimeout:10000},createVendorConsoleHandler({host,httpsProxy,operators,mfa,passwords,list,ledger,contracts,approvalHandoff,commercialJournal:()=>JSON.parse(file('commercial-journal.json',16*1024*1024)),audit:event=>console.log(JSON.stringify({type:'vendor_console_access',at:new Date().toISOString(),...event})),inspect:customer=>withCustomer(customer,(db,endpoint)=>inspectVendorCustomer(db,customer,endpoint)),statuses:(customer,receipts)=>withCustomer(customer,(db,endpoint)=>inspectRequestStatuses(db,customer,receipts,endpoint))}));server.maxConnections=20;server.keepAliveTimeout=2000;server.listen(port,'127.0.0.1',()=>console.log('Private read-only vendor console listening on '+host));
+ const server=createServer({maxHeaderSize:8192,requestTimeout:15000,headersTimeout:10000},createVendorConsoleHandler({host,httpsProxy,operators,mfa,passwords,list,ledger,contracts,approvalHandoff,executionQueue,commercialJournal:()=>JSON.parse(file('commercial-journal.json',16*1024*1024)),audit:event=>console.log(JSON.stringify({type:'vendor_console_access',at:new Date().toISOString(),...event})),inspect:customer=>withCustomer(customer,(db,endpoint)=>inspectVendorCustomer(db,customer,endpoint)),statuses:(customer,receipts)=>withCustomer(customer,(db,endpoint)=>inspectRequestStatuses(db,customer,receipts,endpoint))}));server.maxConnections=20;server.keepAliveTimeout=2000;server.listen(port,'127.0.0.1',()=>console.log('Private read-only vendor console listening on '+host));
  server.on('error',()=>{console.error('Private vendor console could not bind');process.exitCode=1;});
 }
 main().catch(()=>{console.error('Vendor console refused: verify dedicated operator account, private registry, connection permissions and port.');process.exitCode=1;});

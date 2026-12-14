@@ -1,3 +1,4 @@
+import {mayQueueExecution,type ExecutionQueue} from './vendor-execution-queue';
 import {vendorPageGuide} from './vendor-page-guide';
 import {mayPrepareCommercialRequest,prepareSettlementDraft,mayPrepareCatalog,billingDraftOptions,prepareBillingDraft,type BillingDraftKind} from './vendor-commercial-draft';
 import {commercialInvoiceDetail,commercialInvoicePage} from './vendor-commercial-aging';
@@ -22,7 +23,7 @@ import type { VendorCustomer } from './vendor-customer-registry';
 import type { inspectVendorCustomer } from './vendor-customer-inspection';
 
 type Snapshot = Awaited<ReturnType<typeof inspectVendorCustomer>>;
-export type ConsoleDependencies = { host: string; httpsProxy?: {host:string; token:string}; operators: () => VendorConsoleOperator[]; mfa?:OwnerMfaStore; passwords?:OwnerPasswordStore; audit: (event: {operatorId:string;action:'list'|'inspect'|'draft'|'requests'|'overview'|'sessions-revoked'|'login'|'logout'|'review'|'commercial'|'commercial-draft'|'mfa-enroll'|'mfa-recovery'|'approval-handoff'|'password-change';customerId?:string;outcome:'allowed'|'denied'|'failed'}) => void; commercialJournal?:()=>unknown; contracts?:()=>ContractReference[]; approvalHandoff?:{store:ApprovalHandoffStore;authorities:()=>ApprovalAuthority[];target:(customer:VendorCustomer)=>{host:string;port:number;database:string}}; ledger: RequestLedger; statuses: (customer:VendorCustomer,receipts:RequestReceipt[])=>Promise<Map<string,RequestStatus>>; list: () => VendorCustomer[]; inspect: (customer: VendorCustomer) => Promise<Snapshot> };
+export type ConsoleDependencies = { host: string; httpsProxy?: {host:string; token:string}; operators: () => VendorConsoleOperator[]; mfa?:OwnerMfaStore; passwords?:OwnerPasswordStore; audit: (event: {operatorId:string;action:'list'|'inspect'|'draft'|'requests'|'overview'|'sessions-revoked'|'login'|'logout'|'review'|'commercial'|'commercial-draft'|'mfa-enroll'|'mfa-recovery'|'approval-handoff'|'execution-queue'|'password-change';customerId?:string;outcome:'allowed'|'denied'|'failed'}) => void; commercialJournal?:()=>unknown; contracts?:()=>ContractReference[]; executionQueue?:ExecutionQueue; approvalHandoff?:{store:ApprovalHandoffStore;authorities:()=>ApprovalAuthority[];target:(customer:VendorCustomer)=>{host:string;port:number;database:string}}; ledger: RequestLedger; statuses: (customer:VendorCustomer,receipts:RequestReceipt[])=>Promise<Map<string,RequestStatus>>; list: () => VendorCustomer[]; inspect: (customer: VendorCustomer) => Promise<Snapshot> };
 function sendReceipt(res:ServerResponse,receipt:RequestReceipt){res.setHeader('Content-Type','application/json; charset=utf-8');res.setHeader('Content-Disposition','attachment; filename=license-request-'+receipt.id+'.json');res.statusCode=200;res.end(JSON.stringify(receipt,null,2));}
 async function readDraftForm(req:IncomingMessage,limit=16384){let size=0;const parts:Buffer[]=[];for await(const chunk of req){const b=Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk);size+=b.length;if(size>limit)throw new Error('Request too large');parts.push(b);}return new URLSearchParams(Buffer.concat(parts).toString('utf8'));}
 export function createVendorConsoleHandler(deps:ConsoleDependencies){
@@ -107,14 +108,25 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
     if(busy)return send(503,page('Busy','<h1>Another inspection is in progress</h1>'));busy=true;
     try{
      const status=(await deps.statuses(c,[receipt])).get(receipt.id)??'unavailable';
-     const show=(code:number,error='')=>send(code,approvalHandoffPage(c,operator,receipt,status,h.store.list(receipt),error));
+     const canQueue=!!deps.executionQueue&&mayQueueExecution(operator,c,receipt);
+     const show=(code:number,error='')=>send(code,approvalHandoffPage(c,operator,receipt,status,h.store.list(receipt),error,canQueue?deps.executionQueue!.list(receipt).map(j=>j.fingerprint):[],canQueue));
      if(req.method==='GET'){deps.audit({operatorId:operator.id,action:'approval-handoff',customerId:c.id,outcome:'allowed'});return show(200);}
      if(status!=='not-confirmed')return show(409,'Execution is already recorded or evidence is unavailable. Reconcile before submitting.');
      try{
       const form=await readDraftForm(req,393216);
+      if(form.has('dispatchFingerprint')){
+       const fingerprint=form.get('dispatchFingerprint');
+       if(!canQueue||!fingerprint||!/^[a-f0-9]{64}$/.test(fingerprint)||[...form.keys()].length!==1)throw new Error('Invalid execution dispatch');
+       const matching=h.store.list(receipt).filter(r=>r.fingerprint===fingerprint);
+       if(matching.length!==1)throw new Error('Exact approved handoff required');
+       deps.executionQueue!.submit(receipt,matching[0],h.authorities(),c,h.target(c),operator);
+       deps.audit({operatorId:operator.id,action:'execution-queue',customerId:c.id,outcome:'allowed'});
+       return redirect(req.url!);
+      }
+
       if([...form.keys()].length!==1||form.getAll('envelope').length!==1||!form.get('envelope')||Buffer.byteLength(form.get('envelope')!)>131072)throw new Error('Invalid signed envelope form');
       h.store.submit(receipt,JSON.parse(form.get('envelope')!),h.authorities(),c,h.target(c),operator.id);
-     }catch{deps.audit({operatorId:operator.id,action:'approval-handoff',customerId:c.id,outcome:'denied'});return show(400,'The signed approval could not be verified for this receipt and target. Check both signatures, dates and reviewed plan.');}
+     }catch{deps.audit({operatorId:operator.id,action:'approval-handoff',customerId:c.id,outcome:'denied'});return show(400,'The approval or execution request could not be verified for this receipt and target. Check both signatures, dates and reviewed plan.');}
      deps.audit({operatorId:operator.id,action:'approval-handoff',customerId:c.id,outcome:'allowed'});return redirect(req.url!);
     }finally{busy=false;}
    }

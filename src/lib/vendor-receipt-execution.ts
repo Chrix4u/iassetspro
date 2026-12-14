@@ -9,6 +9,7 @@ type Target={host:string;port:number;database:string};
 type Dependencies={
  preview: (manifest:ReturnType<typeof verifyVendorLicenseApproval>['manifest'])=>Promise<{digest:string}>;
  apply: (approval:ReturnType<typeof verifyVendorLicenseApproval>)=>Promise<unknown>;
+ beforeApply?: (approval:ReturnType<typeof verifyVendorLicenseApproval>)=>Promise<void>;
  status: (receipt:ReturnType<typeof parseRequestReceipt>,expected?:ExpectedRequestCompletion)=>Promise<string>;
 };
 /** Separate operator worker, never imported by the web console. No retries or automatic approval. */
@@ -29,6 +30,8 @@ export async function executeReviewedReceipt(input:{receipt:unknown;envelope:unk
  const preview=await deps.preview(approved.manifest);
  if(preview.digest!==approved.digest)throw new Error('Reviewed plan changed; new approval required');
  if(input.mode==='--check')return {...report,status:'ready-for-authorized-operator' as const};
+ // A refused preflight is not an attempted write. Do not reconcile it as one.
+ await deps.beforeApply?.(approved);
  if(now().getTime()>=Date.parse(approved.expiresAt))throw new Error('Approval expired before execution');
  // A successful write followed by a lost response is possible. Never retry the write.
  try{await deps.apply(approved);}catch{

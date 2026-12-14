@@ -6,6 +6,7 @@ import { installationProfile, installationAllowsModule } from "./installation-pr
 export async function executeVendorOperation(db: PrismaClient, manifest: VendorManifest, mode: "--preview" | "--apply", digest?: string, approval?: {operators:string[];approvalFingerprint:string;expiresAt:string;requestId?:string}) {
   if (installationProfile()!=="full" || manifest.changes.some(c=>!installationAllowsModule(c.code))) throw new Error("Fixed installation profile cannot be expanded through this tool");
   return db.$transaction(async tx=>{
+      if(mode==='--preview') await tx.$executeRaw`SET TRANSACTION READ ONLY`;
       const names=await tx.$queryRaw<{name:string}[]>`SELECT current_database() AS name`;
       if(names[0]?.name!==manifest.database) throw new Error('Database identity mismatch');
       const companies=await tx.companyProfile.findMany({select:{id:true,companyName:true},take:2});

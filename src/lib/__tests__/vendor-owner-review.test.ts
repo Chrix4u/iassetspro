@@ -26,6 +26,8 @@ describe('exact owner transaction review, not authorization',()=>{
   expect(()=>readOwnerReviewArtifact({...a,expiresAt:'2026-12-15T12:00:00.000Z'},receipt,customer,endpoint,now)).toThrow();
   expect(()=>readOwnerReviewArtifact({...a,planDigest:'0'.repeat(64)},receipt,customer,endpoint,now)).toThrow();
   expect(()=>readOwnerReviewArtifact(a,receipt,{...customer,companyId:'other'},endpoint,now)).toThrow();
+  expect(()=>readOwnerReviewArtifact(a,receipt,customer,{...endpoint,host:'other.example.test'},now)).toThrow();
+  expect(()=>readOwnerReviewArtifact(a,receipt,customer,{...endpoint,port:6432},now)).toThrow();
   expect(()=>readOwnerReviewArtifact({...a,preview:{...preview,entries:[{...preview.entries[0],companyLicense:'preserve'}]}},receipt,customer,endpoint,now)).toThrow();
  });
 });

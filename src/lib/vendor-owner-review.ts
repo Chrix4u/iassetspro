@@ -13,13 +13,13 @@ const exact=(r:Record<string,unknown>,keys:string[])=>Object.keys(r).length===ke
 type Endpoint=Pick<InspectionEndpoint,'customerId'|'host'|'port'|'database'>;
 export function buildOwnerReviewArtifact(receipt:RequestReceipt,preview:unknown,customer:VendorCustomer,endpoint:Endpoint,observedAt:Date){
  const reviewed=prepareReviewedHandoff(receipt,preview,customer,endpoint,observedAt,15);
- return {version:1 as const,kind:'owner_transaction_preview' as const,requestId:receipt.id,customerId:customer.id,observedAt:observedAt.toISOString(),expiresAt:reviewed.payload.expiresAt,planDigest:reviewed.payload.planDigest,preview};
+ return {version:2 as const,target:{hostname:customer.hostname,environment:customer.environment,databaseHost:endpoint.host,databasePort:endpoint.port,database:endpoint.database,companyId:customer.companyId},kind:'owner_transaction_preview' as const,requestId:receipt.id,customerId:customer.id,observedAt:observedAt.toISOString(),expiresAt:reviewed.payload.expiresAt,planDigest:reviewed.payload.planDigest,preview};
 }
 export function readOwnerReviewArtifact(raw:unknown,receiptInput:unknown,customer:VendorCustomer,endpoint:Endpoint,now=new Date()){
  const receipt=parseRequestReceipt(receiptInput);
- if(!record(raw)||!exact(raw,['version','kind','requestId','customerId','observedAt','expiresAt','planDigest','preview'])||raw.version!==1||raw.kind!=='owner_transaction_preview'||raw.requestId!==receipt.id||raw.customerId!==customer.id||!iso(raw.observedAt)||!iso(raw.expiresAt)||!sha(raw.planDigest)||!Number.isFinite(now.getTime())||Date.parse(raw.observedAt)>now.getTime()||Date.parse(raw.expiresAt)<=now.getTime())throw new Error('Current exact transaction preview required');
+ if(!record(raw)||!exact(raw,['version','target','kind','requestId','customerId','observedAt','expiresAt','planDigest','preview'])||raw.version!==2||raw.kind!=='owner_transaction_preview'||raw.requestId!==receipt.id||raw.customerId!==customer.id||!iso(raw.observedAt)||!iso(raw.expiresAt)||!sha(raw.planDigest)||!Number.isFinite(now.getTime())||Date.parse(raw.observedAt)>now.getTime()||Date.parse(raw.expiresAt)<=now.getTime())throw new Error('Current exact transaction preview required');
  const verified=buildOwnerReviewArtifact(receipt,raw.preview,customer,endpoint,new Date(raw.observedAt));
- if(verified.planDigest!==raw.planDigest||verified.expiresAt!==raw.expiresAt)throw new Error('Reviewed transaction evidence mismatch');
+ if(JSON.stringify(verified.target)!==JSON.stringify(raw.target)||verified.planDigest!==raw.planDigest||verified.expiresAt!==raw.expiresAt)throw new Error('Reviewed transaction evidence mismatch');
  // Only project the fields needed for the owner to understand the transaction.
  // The full internal preview stays in independently controlled storage.
  const preview=verified.preview as {entries:Record<string,unknown>[]};
@@ -30,6 +30,6 @@ export function readOwnerReviewArtifact(raw:unknown,receiptInput:unknown,custome
   const safeDate=(v:unknown)=>{if(v!==null&&!iso(v))throw new Error('Invalid preview date');return v;};
   return {code:e.code,currentLicensed:e.before.isSystemLicensed,currentActivated:c?.isEnabled===true,currentFrom:safeDate(e.before.validFrom),currentUntil:safeDate(e.before.validUntil),nextLicensed:e.next.isSystemLicensed,nextFrom:safeDate(e.next.validFrom),nextUntil:safeDate(e.next.validUntil),companyLicense:String(e.companyLicense),nextActivated:e.companyLicense==='preserve'&&c?.isEnabled===true};
  });
- return {kind:verified.kind,requestId:verified.requestId,customerId:verified.customerId,observedAt:verified.observedAt,expiresAt:verified.expiresAt,planDigest:verified.planDigest,reviewFingerprint:createHash('sha256').update('iassetspro-owner-transaction-preview-v1\n'+JSON.stringify(verified)).digest('hex'),modules};
+ return {kind:verified.kind,requestId:verified.requestId,customerId:verified.customerId,observedAt:verified.observedAt,expiresAt:verified.expiresAt,planDigest:verified.planDigest,reviewFingerprint:createHash('sha256').update('iassetspro-owner-transaction-preview-v2\n'+JSON.stringify(verified)).digest('hex'),modules};
 }
 export type OwnerTransactionReview=ReturnType<typeof readOwnerReviewArtifact>;

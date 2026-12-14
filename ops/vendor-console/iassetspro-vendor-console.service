@@ -47,5 +47,7 @@ StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=iassetspro-vendor-console
 
+ReadWritePaths=-/var/lib/iassetspro-vendor-console/passwords
+
 [Install]
 WantedBy=multi-user.target

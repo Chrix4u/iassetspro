@@ -1,3 +1,4 @@
+import {brokerReviewRoot,publishBrokerReview} from '../src/lib/vendor-owner-broker-files';
 /** Privileged operator publication, never a web route. Read-only exact preview. */
 import {randomUUID} from 'node:crypto';
 import {closeSync,constants,fchownSync,fchmodSync,fsyncSync,lstatSync,openSync,realpathSync,renameSync,unlinkSync,writeFileSync} from 'node:fs';
@@ -14,8 +15,8 @@ import {verifyPreviewConnection} from '../src/lib/vendor-owner-preview-publicati
 import {command,privateDirectory,privateRead,verifiedOperatorRelease,withDeploymentLock} from './customer-commissioning-inputs';
 const output='/var/lib/iassetspro-vendor-review';
 async function main(){
- const [root,id,requestId,...extra]=process.argv.slice(2);
- if(process.getuid?.()!==0||!root||!id||!/^[-a-zA-Z0-9_]{1,63}$/.test(id)||!requestId||!/^[a-f0-9]{64}$/.test(requestId)||extra.length)throw new Error('Explicit private preview publication invocation required');
+ const [root,id,requestId,brokerFlag,...extra]=process.argv.slice(2);
+ if(process.getuid?.()!==0||!root||!id||!/^[-a-zA-Z0-9_]{1,63}$/.test(id)||!requestId||!/^[a-f0-9]{64}$/.test(requestId)||extra.length||brokerFlag!==undefined&&brokerFlag!=='--broker')throw new Error('Explicit private preview publication invocation required');
  privateDirectory(root);
  const json=(name:string,max:number)=>JSON.parse(privateRead(join(root,name),max).toString('utf8')) as unknown;
  await withDeploymentLock(async()=>{
@@ -59,6 +60,7 @@ async function main(){
    renameSync(tmp,file);
    const dir=openSync(output,constants.O_RDONLY|constants.O_DIRECTORY|constants.O_NOFOLLOW);try{fsyncSync(dir);}finally{closeSync(dir);}
   }finally{try{unlinkSync(tmp);}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}}
+  if(brokerFlag==='--broker'){const brokerGid=Number(command('/usr/bin/id',['-g','iassetspro-owner-broker']));if(!Number.isSafeInteger(brokerGid)||brokerGid<=0)throw new Error('Independent broker identity required');publishBrokerReview(brokerReviewRoot,brokerGid,receipt,artifact);}
   console.log(JSON.stringify({status:'preview_published_not_authorized',requestId,customerId:id,planDigest:review.planDigest,expiresAt:review.expiresAt}));
  });
 }

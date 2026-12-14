@@ -1,0 +1,39 @@
+[Unit]
+Description=iAssetsPro protected owner authorization dispatch (%i)
+After=network.target
+ConditionPathIsDirectory=/opt/iassetspro-vendor-worker/current
+ConditionPathIsDirectory=/var/lib/iassetspro-vendor-worker/%i/execution-attempts
+ConditionPathExists=/var/lib/iassetspro-vendor-worker/%i/dispatch-window.json
+ConditionPathExists=/run/lock/iassetspro-deploy.lock
+ConditionPathIsDirectory=/var/lib/iassetspro-owner-broker/outbox
+ConditionPathExists=/etc/iassetspro-owner-broker/policy.json
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+WorkingDirectory=/opt/iassetspro-vendor-worker/current
+Environment=NODE_ENV=production
+EnvironmentFile=/etc/iassetspro-vendor-worker/%i/operator.env
+UnsetEnvironment=DIRECT_URL REDIS_URL JWT_SECRET NEXTAUTH_SECRET AUTH_SECRET
+ExecStart=/usr/local/bin/bun --no-env-file scripts/vendor-execute-owner-protected.ts /var/lib/iassetspro-vendor-worker/%i %i --dispatch-broker-next
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+ReadWritePaths=/run/lock/iassetspro-deploy.lock
+ReadWritePaths=/var/lib/iassetspro-vendor-worker/%i/execution-attempts
+Restart=no
+TimeoutStartSec=15min
+MemoryMax=768M
+TasksMax=32
+StandardOutput=journal
+StandardError=journal

@@ -1,0 +1,44 @@
+[Unit]
+Description=iAssetsPro independently commissioned owner authorization broker
+After=network.target
+ConditionPathIsDirectory=/opt/iassetspro-owner-broker/current
+ConditionPathIsDirectory=/etc/iassetspro-owner-broker
+ConditionPathIsDirectory=/var/lib/iassetspro-owner-broker/outbox
+
+[Service]
+Type=simple
+User=iassetspro-owner-broker
+Group=iassetspro-owner-broker
+WorkingDirectory=/opt/iassetspro-owner-broker/current
+Environment=NODE_ENV=production
+UnsetEnvironment=DATABASE_URL DIRECT_URL REDIS_URL AUTH_SECRET JWT_SECRET NEXTAUTH_SECRET
+ExecStartPre=/usr/local/bin/bun --no-env-file scripts/vendor-owner-broker-service.ts --check
+ExecStart=/usr/local/bin/bun --no-env-file scripts/vendor-owner-broker-service.ts
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+InaccessiblePaths=-/var/lib/iassetspro-vendor-console -/var/lib/iassetspro-vendor-worker -/var/lib/iassetspro-customers -/etc/lightworld
+ReadOnlyPaths=/etc/iassetspro-owner-broker /var/lib/iassetspro-owner-broker-reviews
+ReadWritePaths=/var/lib/iassetspro-owner-broker/mfa /var/lib/iassetspro-owner-broker/challenges /var/lib/iassetspro-owner-broker/outbox
+MemoryMax=512M
+TasksMax=64
+Restart=on-failure
+RestartSec=10s
+TimeoutStopSec=15s
+
+[Install]
+WantedBy=multi-user.target

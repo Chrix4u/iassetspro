@@ -8,7 +8,8 @@
     "scripts/vendor-execute-receipt.ts",
     "scripts/vendor-execute-protected.ts",
     "scripts/vendor-execute-owner-protected.ts",
-    "scripts/vendor-publish-owner-preview.ts"
+    "scripts/vendor-publish-owner-preview.ts",
+    "scripts/vendor-owner-broker-service.ts"
   ],
   "exclude": ["node_modules", ".next", "source-analysis"]
 }

@@ -3,7 +3,7 @@ import { buildVendorPlan, type VendorManifest } from "./vendor-entitlement-plan"
 import { installationProfile, installationAllowsModule } from "./installation-profile";
 
 /** Called only from the vendor-owned operator process or an isolated fixture. */
-export async function executeVendorOperation(db: PrismaClient, manifest: VendorManifest, mode: "--preview" | "--apply", digest?: string, approval?: {operators:string[];approvalFingerprint:string;expiresAt:string;requestId?:string}) {
+export async function executeVendorOperation(db: PrismaClient, manifest: VendorManifest, mode: "--preview" | "--apply", digest?: string, approval?: {operators:string[];approvalFingerprint:string;expiresAt:string;requestId?:string;authorizationType?:'owner_mfa';policyRevision?:string;brokerId?:string;reviewFingerprint?:string}) {
   if (installationProfile()!=="full" || manifest.changes.some(c=>!installationAllowsModule(c.code))) throw new Error("Fixed installation profile cannot be expanded through this tool");
   return db.$transaction(async tx=>{
       if(mode==='--preview') await tx.$executeRaw`SET TRANSACTION READ ONLY`;
@@ -36,6 +36,7 @@ export async function executeVendorOperation(db: PrismaClient, manifest: VendorM
         }
         await tx.auditLog.create({data:{userId:manifest.actorId,entityType:'vendor_entitlement',entityId:entry.id,action:'update',oldValues:JSON.stringify(entry.before),newValues:JSON.stringify({code:entry.code,...entry.next,resetCompany:entry.resetCompany,companyLicense:entry.companyLicense,reference:manifest.reference,digest:plan.digest,...(approval?{approval}: {})})}});
       }
+      if(approval?.authorizationType==='owner_mfa'&&(!approval.requestId||approval.operators.length!==1||!approval.policyRevision||!approval.brokerId||!approval.reviewFingerprint||Date.parse(approval.expiresAt)<=Date.now()))throw new Error('Owner authorization expired or incomplete before commit');
       if(approval?.requestId)await tx.auditLog.create({data:{userId:manifest.actorId,entityType:'vendor_license_request_completion',entityId:approval.requestId,action:'create',newValues:JSON.stringify({reference:manifest.reference,digest:plan.digest,approval,modules:plan.entries.map(e=>e.code)})}});
       return {mode,company:companies[0],digest:plan.digest,updated:plan.entries.map(e=>e.code)};
   },{isolationLevel:'Serializable',timeout:30000});

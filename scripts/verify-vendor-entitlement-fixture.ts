@@ -1,3 +1,7 @@
+import {buildOwnerReviewArtifact,readOwnerReviewArtifact} from '../src/lib/vendor-owner-review';
+import {ownerAuthorizationSigningBytes,parseOwnerAuthorizationPolicy,verifyOwnerLicenseAuthorization} from '../src/lib/vendor-owner-authorization';
+import {ownerExecutionDependencies} from '../src/lib/vendor-owner-execution';
+import {assertOwnerDatabaseFence} from '../src/lib/vendor-owner-database-fence';
 import {executeReviewedReceipt,reviewedReceiptDependencies} from '../src/lib/vendor-receipt-execution';
 import assert from 'node:assert/strict';
 import {verifyVendorConsoleServiceFixture} from './verify-vendor-console-service-fixture';
@@ -107,6 +111,33 @@ async function main(){
  await assert.rejects(executeVendorOperation(db,repeat.manifest,'--apply',repeat.digest,{...receiptAttribution,approvalFingerprint:repeat.approvalFingerprint}),/Request already completed/);
  assert.equal(await db.auditLog.count({where:{entityType:'vendor_license_request_completion',entityId:receipt.id}}),1);
  console.log('Saved receipt approval and duplicate-execution denial passed in isolated PostgreSQL.');
+ // The independent-broker evidence and database adapter are exercised only
+ // against this synthetic CI database. The fixture does not establish or
+ // simulate a production fence or authenticate a real owner.
+ const ownerReceipt=ledger.submit({draftOnly:true,customerId:customer.id,environment:customer.environment,requestedBy:'ci-owner',manifest:{...payload.manifest,reference:'ci-owner-license-contract'}});
+ const ownerManifest=parseVendorManifest(ownerReceipt.draft.manifest);
+ const ownerTarget={...connection,customerId:customer.id};
+ const ownerPreview=await executeVendorOperation(db,ownerManifest,'--preview');
+ const ownerReview=buildOwnerReviewArtifact(ownerReceipt,JSON.parse(JSON.stringify(ownerPreview)),customer,ownerTarget,new Date());
+ const ownerProjection=readOwnerReviewArtifact(ownerReview,ownerReceipt,customer,ownerTarget,new Date());
+ const broker=generateKeyPairSync('ed25519');
+ const ownerPolicy=parseOwnerAuthorizationPolicy({version:1,brokerId:'ci-broker',publicKey:broker.publicKey.export({format:'der',type:'spki'}).toString('base64'),revision:'b'.repeat(64),ownerId:'ci-owner',credentialRevision:'c'.repeat(64),customers:{fixture:actor.id}});
+ const confirmedAt=new Date().toISOString();
+ const ownerPayload={version:1,kind:'owner_license_authorization',brokerId:ownerPolicy.brokerId,policyRevision:ownerPolicy.revision,ownerId:ownerPolicy.ownerId,credentialRevision:ownerPolicy.credentialRevision,requestId:ownerReceipt.id,customerId:customer.id,reviewFingerprint:ownerProjection.reviewFingerprint,planDigest:ownerProjection.planDigest,challengeId:'d'.repeat(64),sessionBinding:'e'.repeat(64),authentication:'fresh_password_and_active_totp',confirmedAt,issuedAt:confirmedAt,expiresAt:new Date(Date.parse(confirmedAt)+240000).toISOString()};
+ const ownerEnvelope={payload:ownerPayload,signature:sign(null,ownerAuthorizationSigningBytes(ownerPayload),broker.privateKey).toString('base64')};
+ const ownerApproval=verifyOwnerLicenseAuthorization(ownerEnvelope,ownerPolicy,ownerReceipt,ownerReview,customer,ownerTarget,new Date());
+ const ownerExecutor=ownerExecutionDependencies(db,customer);
+ const expectedOwner={authorizationType:ownerApproval.authorizationType,digest:ownerApproval.digest,approvalFingerprint:ownerApproval.approvalFingerprint,operators:ownerApproval.operators,policyRevision:ownerApproval.policyRevision,brokerId:ownerApproval.brokerId,reviewFingerprint:ownerApproval.reviewFingerprint};
+ assert.equal(await ownerExecutor.status(ownerReceipt),'not-confirmed');
+ assert.equal((await ownerExecutor.preview(ownerApproval.manifest)).digest,ownerApproval.digest);
+ await ownerExecutor.apply(ownerApproval);
+ assert.equal(await ownerExecutor.status(ownerReceipt,expectedOwner),'completed');
+ assert.equal(await ownerExecutor.status(ownerReceipt,{...expectedOwner,authorizationType:undefined}),'review-required');
+ assert.equal(await db.auditLog.count({where:{entityType:'vendor_license_request_completion',entityId:ownerReceipt.id}}),1);
+ await assert.rejects(ownerExecutor.apply(ownerApproval),/Plan changed|already completed/);
+ await assert.rejects(assertOwnerDatabaseFence(db,customer.database,decodeURIComponent(target.username)),/exclusive owner mutation fence/);
+ console.log('Owner authorization audit and stale replay denial verified in disposable PostgreSQL; privileged fixture DB owner rejected by the independent fence checker.');
+
 
  await assert.rejects(preflightInspectionRole(db,{customerId:customer.id,host:target.hostname,port:Number(target.port||5432),database:customer.database,user:decodeURIComponent(target.username)}),/least-privilege/);
  console.log('Dedicated inspection preflight refused the privileged CI database owner.');

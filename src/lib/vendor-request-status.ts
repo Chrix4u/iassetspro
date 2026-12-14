@@ -5,7 +5,7 @@ import type { PrismaClient } from '@prisma/client';
 import type { VendorCustomer } from './vendor-customer-registry';
 import type { RequestReceipt } from './vendor-request-ledger';
 export type RequestStatus='not-confirmed'|'completed'|'review-required'|'unavailable';
-export type ExpectedRequestCompletion={digest:string;approvalFingerprint:string;operators:string[]};
+export type ExpectedRequestCompletion={digest:string;approvalFingerprint:string;operators:string[];authorizationType?:'owner_mfa';policyRevision?:string;brokerId?:string;reviewFingerprint?:string};
 type Completion={entityId:string|null;userId:string;newValues:string|null;createdAt:Date};
 const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const hash=(v:unknown)=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
@@ -14,8 +14,11 @@ export function classifyRequestCompletion(receipt:RequestReceipt,rows:Completion
  const row=matches[0];try{
   const event:unknown=JSON.parse(row.newValues??'null');if(!object(event)||!object(event.approval))return 'review-required';
   const a=event.approval;const requested=receipt.draft.manifest.changes.map(c=>c.code).sort();
-  if(row.userId!==receipt.draft.manifest.actorId||row.createdAt.getTime()<Date.parse(receipt.createdAt)||event.reference!==receipt.draft.manifest.reference||!hash(event.digest)||a.requestId!==receipt.id||!hash(a.approvalFingerprint)||!Array.isArray(a.operators)||a.operators.length!==2||!a.operators.every(x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(x))||new Set(a.operators).size!==2||!a.operators.includes(receipt.draft.requestedBy)||!Array.isArray(event.modules)||JSON.stringify([...event.modules].sort())!==JSON.stringify(requested))return 'review-required';
-  if(expected&&(event.digest!==expected.digest||a.approvalFingerprint!==expected.approvalFingerprint||JSON.stringify([...a.operators].sort())!==JSON.stringify([...expected.operators].sort())))return 'review-required';
+  const owner=a.authorizationType==='owner_mfa';
+  if(owner?(!hash(a.policyRevision)||!hash(a.reviewFingerprint)||typeof a.brokerId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(a.brokerId)):a.authorizationType!==undefined)return 'review-required';
+  const count=owner?1:2;
+  if(row.userId!==receipt.draft.manifest.actorId||row.createdAt.getTime()<Date.parse(receipt.createdAt)||event.reference!==receipt.draft.manifest.reference||!hash(event.digest)||a.requestId!==receipt.id||!hash(a.approvalFingerprint)||!Array.isArray(a.operators)||a.operators.length!==count||!a.operators.every(x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(x))||new Set(a.operators).size!==count||!a.operators.includes(receipt.draft.requestedBy)||!Array.isArray(event.modules)||JSON.stringify([...event.modules].sort())!==JSON.stringify(requested))return 'review-required';
+  if(expected&&(a.authorizationType!==expected.authorizationType||owner&&(a.policyRevision!==expected.policyRevision||a.brokerId!==expected.brokerId||a.reviewFingerprint!==expected.reviewFingerprint)||event.digest!==expected.digest||a.approvalFingerprint!==expected.approvalFingerprint||JSON.stringify([...a.operators].sort())!==JSON.stringify([...expected.operators].sort())))return 'review-required';
   return 'completed';
  }catch{return 'review-required';}
 }

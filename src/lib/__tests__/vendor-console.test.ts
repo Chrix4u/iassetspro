@@ -289,7 +289,7 @@ describe('private vendor browser console HTTP boundary',()=>{
    expect((await call('/commercial/requests',scoped)).body).toContain(saved.headers.location!);
    const download=await call(saved.headers.location+'/download',scoped);
    expect(JSON.parse(download.body).status).toBe('unsigned');expect(journal).toEqual([]);
-   operators.mockReturnValue([records[0],{...owner,commercialCatalog:false}]);
+   operators.mockReturnValue([records[0],{...owner,commercialCatalog:undefined}]);
    expect((await call(saved.headers.location+'/download',scoped)).headers['content-disposition']).toBeUndefined();
   }finally{handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses});rmSync(root,{recursive:true,force:true});}
  });

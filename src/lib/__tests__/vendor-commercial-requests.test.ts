@@ -21,7 +21,7 @@ describe('saved unsigned commercial requests',()=>{
    expect(reg.submit(draft,journal,customers,operator,now)).toEqual(receipt);
    expect(reg.list(operator,customers)).toEqual([receipt]);
    expect(reg.get(receipt.id,{...operator,id:'foreign'},customers)).toBeNull();
-   expect(reg.get(receipt.id,{...operator,commercialCatalog:false},customers)).toBeNull();
+   expect(reg.get(receipt.id,{...operator,commercialCatalog:undefined},customers)).toBeNull();
    expect(reviewCommercialRequest(receipt,journal,customers,now).status).toBe('unchanged');
    const other={...draft.event,id:'e2',priceId:'v2'};
    expect(reviewCommercialRequest(receipt,[other],customers,now).status).toBe('changed');
@@ -37,7 +37,7 @@ describe('saved unsigned commercial requests',()=>{
   const root=mkdtempSync(join(tmpdir(),'iap-commercial-scope-'));
   try{
    const reg=createCommercialRequestRegister(root,process.getuid!());
-   expect(()=>reg.submit(draft,journal,customers,{...operator,commercialCatalog:false},now)).toThrow();
+   expect(()=>reg.submit(draft,journal,customers,{...operator,commercialCatalog:undefined},now)).toThrow();
    const baseline=[draft.event];
    const sub=prepareBillingDraft(baseline,customers,operator,'subscription','fixture',new URLSearchParams('eventId=s1&requestReference=ref2&subscriptionId=sub1&priceId=v1&startsAt=2026-12-15&endsAt=2027-12-15'),now);
    const r=reg.submit(sub,baseline,customers,operator,now);

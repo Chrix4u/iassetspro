@@ -142,7 +142,7 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
     if(!key){const records=saved.list(operator,customers);deps.audit({operatorId:operator.id,action:'commercial',outcome:'allowed'});return send(200,commercialRequestsPage(records));}
     const r=saved.get(key,operator,customers);if(!r)return send(404,page('Not found','<h1>Commercial request unavailable</h1>'));
     deps.audit({operatorId:operator.id,action:'commercial',outcome:'allowed'});
-    if(download){res.setHeader('Content-Type','application/json; charset=utf-8');res.setHeader('Content-Disposition','attachment; filename=commercial-request-'+r.id+'.json');res.statusCode=200;return res.end(JSON.stringify(r,null,2));}
+    if(download){res.setHeader('Content-Type','application/json; charset=utf-8');res.setHeader('Content-Disposition','attachment; filename=commercial-request-'+r.id+'.json');res.statusCode=200;res.end(JSON.stringify(r,null,2));return;}
     return send(200,commercialRequestPage(r,reviewCommercialRequest(r,deps.commercialJournal?.(),customers)));
    }
    if(billingPath||priceDraft){

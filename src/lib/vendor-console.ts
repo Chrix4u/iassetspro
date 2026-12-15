@@ -1,3 +1,4 @@
+import {ownerProfileForm,type OwnerProfileStore} from './vendor-owner-profile';
 import {reviewCommercialRequest,type CommercialRequestRegister} from './vendor-commercial-requests';
 import {commercialRequestsPage,commercialRequestPage} from './vendor-commercial-request-views';
 import type {OwnerTransactionReview} from './vendor-owner-review';
@@ -16,7 +17,7 @@ import {contractOptions,validateContractReference,type ContractReference} from '
 import {ownerLogin} from './vendor-console-login';
 import type {OwnerMfaStore,OwnerMfaMode} from './vendor-owner-mfa-store';
 import {timingSafeEqual,randomBytes} from 'node:crypto';
-import {page,listPage,contractIndexPage,detailPage,draftPage,requestsPage,mayReadRequests,ownerMenu,draftEnhancement,customerSearchEnhancement,portfolioPage,securityPage,receiptReviewPage,commercialPage,invoiceDetailPage,commercialSettlementDraftPage,commercialBillingDraftPage,type PortfolioEntry,type ContractIndexEntry,approvalHandoffPage} from './vendor-console-views';
+import {page,listPage,contractIndexPage,detailPage,draftPage,requestsPage,mayReadRequests,ownerMenu,draftEnhancement,customerSearchEnhancement,portfolioPage,securityPage,ownerProfilePage,receiptReviewPage,commercialPage,invoiceDetailPage,commercialSettlementDraftPage,commercialBillingDraftPage,type PortfolioEntry,type ContractIndexEntry,approvalHandoffPage} from './vendor-console-views';
 import { authenticateConsoleOperator, canInspectCustomer, type VendorConsoleOperator } from './vendor-console-operators';
 import { createLicenseDraft } from './vendor-license-draft';
 import type { RequestStatus } from './vendor-request-status';
@@ -26,7 +27,7 @@ import type { VendorCustomer } from './vendor-customer-registry';
 import type { inspectVendorCustomer } from './vendor-customer-inspection';
 
 type Snapshot = Awaited<ReturnType<typeof inspectVendorCustomer>>;
-export type ConsoleDependencies = { host: string; httpsProxy?: {host:string; token:string}; operators: () => VendorConsoleOperator[]; mfa?:OwnerMfaStore; passwords?:OwnerPasswordStore; audit: (event: {operatorId:string;action:'list'|'inspect'|'draft'|'requests'|'overview'|'sessions-revoked'|'login'|'logout'|'review'|'commercial'|'commercial-draft'|'mfa-enroll'|'mfa-recovery'|'approval-handoff'|'execution-queue'|'password-change';customerId?:string;outcome:'allowed'|'denied'|'failed'}) => void; commercialJournal?:()=>unknown; commercialRequests?:CommercialRequestRegister; contracts?:()=>ContractReference[]; ownerReview?:(customer:VendorCustomer,receipt:RequestReceipt)=>OwnerTransactionReview|null; ownerBrokerEnabled?:boolean; executionQueue?:ExecutionQueue; approvalHandoff?:{store:ApprovalHandoffStore;authorities:()=>ApprovalAuthority[];target:(customer:VendorCustomer)=>{host:string;port:number;database:string}}; ledger: RequestLedger; statuses: (customer:VendorCustomer,receipts:RequestReceipt[])=>Promise<Map<string,RequestStatus>>; list: () => VendorCustomer[]; inspect: (customer: VendorCustomer) => Promise<Snapshot> };
+export type ConsoleDependencies = { host: string; httpsProxy?: {host:string; token:string}; operators: () => VendorConsoleOperator[]; mfa?:OwnerMfaStore; passwords?:OwnerPasswordStore; profiles?:OwnerProfileStore; audit: (event: {operatorId:string;action:'list'|'inspect'|'draft'|'requests'|'overview'|'sessions-revoked'|'login'|'logout'|'review'|'commercial'|'commercial-draft'|'mfa-enroll'|'mfa-recovery'|'approval-handoff'|'execution-queue'|'password-change'|'profile-update';customerId?:string;outcome:'allowed'|'denied'|'failed'}) => void; commercialJournal?:()=>unknown; commercialRequests?:CommercialRequestRegister; contracts?:()=>ContractReference[]; ownerReview?:(customer:VendorCustomer,receipt:RequestReceipt)=>OwnerTransactionReview|null; ownerBrokerEnabled?:boolean; executionQueue?:ExecutionQueue; approvalHandoff?:{store:ApprovalHandoffStore;authorities:()=>ApprovalAuthority[];target:(customer:VendorCustomer)=>{host:string;port:number;database:string}}; ledger: RequestLedger; statuses: (customer:VendorCustomer,receipts:RequestReceipt[])=>Promise<Map<string,RequestStatus>>; list: () => VendorCustomer[]; inspect: (customer: VendorCustomer) => Promise<Snapshot> };
 function sendReceipt(res:ServerResponse,receipt:RequestReceipt){res.setHeader('Content-Type','application/json; charset=utf-8');res.setHeader('Content-Disposition','attachment; filename=license-request-'+receipt.id+'.json');res.statusCode=200;res.end(JSON.stringify(receipt,null,2));}
 async function readDraftForm(req:IncomingMessage,limit=16384){let size=0;const parts:Buffer[]=[];for await(const chunk of req){const b=Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk);size+=b.length;if(size>limit)throw new Error('Request too large');parts.push(b);}return new URLSearchParams(Buffer.concat(parts).toString('utf8'));}
 export function createVendorConsoleHandler(deps:ConsoleDependencies){
@@ -80,6 +81,21 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
     if(operator.mfaGeneration&&deps.mfa?.status(operator.id,operator.mfaGeneration).status!=='active'){res.setHeader('Set-Cookie',sessions.revoke(req.headers.cookie));return login(401,'Your session requires authenticator verification.');}
     if(req.method==='GET'&&(req.url==='/login'||mode!=='login'))return redirect(mode==='login'?'/overview':'/security');
     webOperator=operator;
+    if(req.url==='/profile'||req.url==='/profile?saved=1'){
+     const current=operator;
+     if(req.method==='GET'){
+      try{return send(200,ownerProfilePage(current,deps.profiles?.read(current.id)??null,req.url==='/profile?saved=1'&&deps.profiles?'Profile updated.':''));}
+      catch{return send(503,ownerProfilePage(current,null,'Profile storage unavailable.',true));}
+     }
+     if(req.method!=='POST'||req.url!=='/profile'){res.setHeader('Allow','GET, POST');return send(405,page('Method not allowed','<h1>Method not allowed</h1>'));}
+     if(req.headers.origin!==expectedOrigin||req.headers['content-type']!=='application/x-www-form-urlencoded')return send(403,page('Forbidden','<h1>Same-origin form required</h1>'));
+     if(!deps.profiles)return send(503,ownerProfilePage(current,null));
+     let profile;try{profile=ownerProfileForm(await readDraftForm(req,4096));}catch{return send(400,ownerProfilePage(current,deps.profiles.read(current.id),'Check the length and format of your personal details.',true));}
+     // Recheck the authenticated session after asynchronous form parsing.
+     if(sessions.get(req.headers.cookie,deps.operators())?.id!==current.id)return login(401,'Your session has ended. Please sign in again.');
+     try{deps.profiles.save(current.id,profile);deps.audit({operatorId:current.id,action:'profile-update',outcome:'allowed'});return redirect('/profile?saved=1');}
+     catch{deps.audit({operatorId:current.id,action:'profile-update',outcome:'failed'});return send(503,ownerProfilePage(current,null,'Profile could not be saved. Reopen your profile before retrying.',true));}
+    }
     if(req.url==='/security/change-password'&&req.method==='POST'){
      if(req.headers.origin!==expectedOrigin||req.headers['content-type']!=='application/x-www-form-urlencoded')return send(403,page('Forbidden','<h1>Same-origin form required</h1>'));
      if(!operator.passwordManagement||!deps.passwords)return send(403,page('Unavailable','<h1>Password management not commissioned</h1>'));

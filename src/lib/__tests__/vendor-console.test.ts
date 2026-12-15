@@ -1,3 +1,4 @@
+import {createOwnerProfileStore} from '../vendor-owner-profile';
 import {createCommercialRequestRegister} from '../vendor-commercial-requests';
 // @vitest-environment node
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -169,6 +170,27 @@ describe('private vendor browser console HTTP boundary',()=>{
    expect((await call('/',{authorization:secondAuth})).status).toBe(200);
    handler=createVendorConsoleHandler({host,httpsProxy:proxy,operators,audit,list,inspect,ledger,statuses});
    expect((await call('/login',form,'POST',body+'&factor='+code)).status).toBe(401);
+  }finally{handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses});rmSync(root,{recursive:true,force:true});}
+ });
+ it('updates only the authenticated operator profile, not authority or another user',async()=>{
+  const root=mkdtempSync(join(tmpdir(),'profile-http-fixture-'));
+  const proxy={host:'iassetsproadmin.lightworldtech.com',token:'c'.repeat(64)},headers={host:proxy.host,'x-iassetspro-console-proxy':proxy.token},form={...headers,origin:'https://'+proxy.host,'content-type':'application/x-www-form-urlencoded'};
+  try{
+   const profiles=createOwnerProfileStore(root,process.getuid!());
+   handler=createVendorConsoleHandler({host,httpsProxy:proxy,operators,audit,list,inspect,ledger,statuses,profiles});
+   const data=new URLSearchParams({displayName:'Fixture Operator',jobTitle:'Administrator',email:'fixture@example.test',phone:'+233 200 000 000'}).toString();
+   expect((await call('/profile',form,'POST',data)).status).toBe(401);
+   const signed=await call('/login',form,'POST','username=vendor&password='+token);expect(signed.status).toBe(303);
+   const session={...form,cookie:signed.headers['set-cookie']![0].split(';')[0]};
+   expect((await call('/profile',session)).body).toContain('Personal information');
+   expect((await call('/profile',{...session,origin:'https://foreign.example'},'POST',data)).status).toBe(403);
+   expect((await call('/profile',session,'POST',data+'&operatorId=reviewer')).status).toBe(400);
+   const saved=await call('/profile',session,'POST',data);expect(saved.status).toBe(303);expect(saved.headers.location).toBe('/profile?saved=1');
+   expect((await call('/profile?saved=1',session)).body).toContain('Profile updated.');
+   expect(profiles.read('vendor').displayName).toBe('Fixture Operator');
+   expect(profiles.read('reviewer').displayName).toBe('');
+   expect((await call('/customer/other',session)).status).toBe(404);
+   expect(JSON.stringify(audit.mock.calls)).not.toContain('fixture@example.test');
   }finally{handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses});rmSync(root,{recursive:true,force:true});}
  });
  it('accepts only a scoped signed handoff over the authenticated HTTPS form without applying a license',async()=>{

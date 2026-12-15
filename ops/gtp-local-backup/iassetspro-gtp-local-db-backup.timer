@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily GTP local database snapshot
+[Timer]
+OnCalendar=*-*-* 03:30:00 UTC
+Persistent=true
+AccuracySec=1min
+RandomizedDelaySec=2min
+[Install]
+WantedBy=timers.target

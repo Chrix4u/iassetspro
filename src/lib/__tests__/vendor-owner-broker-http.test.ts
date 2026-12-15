@@ -1,0 +1,76 @@
+// @vitest-environment node
+import {createHash,generateKeyPairSync} from 'node:crypto';
+import {createServer,request,type IncomingMessage} from 'node:http';
+import type {AddressInfo} from 'node:net';
+import {mkdtempSync,mkdirSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {describe,it,expect,vi} from 'vitest';
+import {createOwnerBrokerHandler,ownerBrokerHost} from '../vendor-owner-broker-http';
+import {createOwnerChallengeStore} from '../vendor-owner-challenges';
+import {brokerCredentialRevision} from '../vendor-owner-broker';
+import {parseOwnerAuthorizationPolicy,verifyOwnerLicenseAuthorization} from '../vendor-owner-authorization';
+import {parseRequestReceipt} from '../vendor-request-ledger';
+import {buildVendorPlan,parseVendorManifest} from '../vendor-entitlement-plan';
+import {buildOwnerReviewArtifact,readOwnerReviewArtifact} from '../vendor-owner-review';
+import {deliverOwnerAuthorization,pendingOwnerDeliveries,readOwnerDelivery} from '../vendor-owner-broker-files';
+import {receiptReviewPage} from '../vendor-console-views';
+import {verifyOwnerPassword} from '../vendor-owner-password-store';
+import type {VendorConsoleOperator} from '../vendor-console-operators';
+import type {VendorCustomer} from '../vendor-customer-registry';
+vi.mock('../vendor-owner-password-store',()=>({verifyOwnerPassword:vi.fn(()=>true)}));
+const now=new Date('2026-12-14T12:00:00.000Z');
+const customer:VendorCustomer={id:'fixture',companyId:'company',database:'fixture_db',hostname:'fixture.example.test',environment:'staging',profile:'full'};
+const target={customerId:customer.id,host:'127.0.0.1',port:5432,database:customer.database,user:'inspection-fixture'};
+const manifest={database:customer.database,companyId:customer.companyId,actorId:'actor',reference:'contract',changes:[{code:'assets',action:'revoke'}]};
+const draft={draftOnly:true,customerId:customer.id,environment:customer.environment,requestedBy:'fixture-owner',manifest};
+const receipt=parseRequestReceipt({version:1,id:createHash('sha256').update('iassetspro-license-request-v1\n'+JSON.stringify(draft)).digest('hex'),createdAt:'2026-12-14T11:00:00.000Z',status:'unsigned',draft});
+const preview=JSON.parse(JSON.stringify({mode:'--preview',company:{id:customer.companyId,companyName:'Fixture'},...buildVendorPlan(parseVendorManifest(manifest),[{id:'asset',code:'assets',isSystemLicensed:true,validFrom:null,validUntil:null,updatedAt:now,companyModules:[]}],now)}));
+const review=buildOwnerReviewArtifact(receipt,preview,customer,target,now);
+const path='/customer/'+customer.id+'/requests/'+receipt.id,token='a'.repeat(64);
+const headers={host:ownerBrokerHost,'x-iassetspro-broker-proxy':token};
+describe('independent broker HTTP to protected worker delivery',()=>{
+ it('uses a distinct authenticated session, exact review, fresh factors and immutable delivery',async()=>{
+  const root=mkdtempSync(join(tmpdir(),'iap-broker-http-')),outbox=join(root,'outbox'),challengeDir=join(root,'challenges');
+  mkdirSync(outbox,{mode:0o700});mkdirSync(challengeDir,{mode:0o700});const uid=process.getuid!();
+  const operator:VendorConsoleOperator={id:draft.requestedBy,tokenHash:'b'.repeat(64),customers:[customer.id],requesterActors:{fixture:'actor'},passwordManagement:true,passwordVerifier:{salt:'mocked',verifier:'mocked'},mfaGeneration:'c'.repeat(32)};
+  const key=generateKeyPairSync('ed25519'),credentialRevision=brokerCredentialRevision(operator);
+  const policy=parseOwnerAuthorizationPolicy({version:1,brokerId:'fixture-broker',publicKey:key.publicKey.export({format:'der',type:'spki'}).toString('base64'),revision:'d'.repeat(64),ownerId:operator.id,credentialRevision,customers:{fixture:'actor'}});
+  const mfa={status:vi.fn(()=>({status:'active' as const,recoveryRemaining:10})),verify:vi.fn(()=>true)};
+  const handler=createOwnerBrokerHandler({proxyToken:token,operator:()=>operator,policy:()=>policy,mfa,challenges:createOwnerChallengeStore(challengeDir,uid),signingKey:key.privateKey,load:(id,r)=>{if(id!==customer.id||r!==receipt.id)throw new Error('foreign');return {customer,target,receipt,review};},deliver:(data,id)=>{deliverOwnerAuthorization(outbox,uid,id,data);},audit:vi.fn(),now:()=>now});
+  const server=createServer(handler);
+  try{
+   await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const port=(server.address() as AddressInfo).port;
+   const call=(h:Record<string,string>,method='GET',data?:string)=>new Promise<{status:number|undefined;headers:IncomingMessage['headers'];body:string}>((resolve,reject)=>{const req=request({hostname:'127.0.0.1',port,path,method,headers:h},res=>{let body='';res.setEncoding('utf8');res.on('data',c=>body+=c);res.on('end',()=>resolve({status:res.statusCode,headers:res.headers,body}));});req.on('error',reject);req.end(data);});
+   expect((await call({host:ownerBrokerHost})).status).toBe(403);
+   expect((await call({...headers,cookie:'__Host-iassetspro_owner='+token})).body).toContain('Verify owner identity');
+   const post={...headers,origin:'https://'+ownerBrokerHost,'content-type':'application/x-www-form-urlencoded'};
+   const login='action=login&username='+operator.id+'&password=fixture&factor=123456';
+   expect((await call({...post,origin:'https://foreign.example'},'POST',login)).status).toBe(403);
+   const signed=await call(post,'POST',login);expect(signed.status).toBe(303);
+   const cookie=signed.headers['set-cookie']![0];expect(cookie).toContain('__Host-iassetspro_broker=');expect(cookie).toContain('Secure; HttpOnly; SameSite=Strict');
+   const authenticated={...post,cookie:cookie.split(';')[0]};
+   const screen=await call(authenticated);expect(screen.status).toBe(200);expect(screen.body).toContain('Authorize transaction');expect(screen.body).toContain(receipt.draft.manifest.reference);
+   const field=(name:string)=>screen.body.match(new RegExp('name="'+name+'" value="([^"]+)"'))![1];
+   const body=new URLSearchParams({action:'confirm',challengeId:field('challengeId'),expiresAt:field('expiresAt'),reviewFingerprint:field('reviewFingerprint'),password:'fixture',factor:'654321',confirmed:'yes'}).toString();
+   expect((await call(authenticated,'POST',body+'&confirmed=yes')).status).toBe(403);
+   const result=await call(authenticated,'POST',body);expect(result.status).toBe(200);expect(result.body).toContain('Licensing is not confirmed');expect(result.headers['set-cookie']![0]).toContain('Max-Age=0');
+   const jobs=pendingOwnerDeliveries(outbox,uid,customer.id,now);expect(jobs).toHaveLength(1);
+   const job=readOwnerDelivery(outbox,uid,receipt.id,jobs[0].fingerprint);
+   expect(verifyOwnerLicenseAuthorization(job.envelope,policy,job.receipt,job.review,customer,target,now)).toMatchObject({requestId:receipt.id,approvalFingerprint:job.fingerprint});
+   expect(()=>deliverOwnerAuthorization(outbox,uid,receipt.id,{receipt,review,envelope:job.envelope})).toThrow();
+   expect((await call(authenticated,'POST',body)).status).toBe(403);expect(mfa.verify).toHaveBeenCalledTimes(2);expect(verifyOwnerPassword).toHaveBeenCalledTimes(2);
+   expect(pendingOwnerDeliveries(outbox,uid,customer.id,new Date(now.getTime()+300000))).toHaveLength(0);
+  }finally{await new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve()));rmSync(root,{recursive:true,force:true});}
+ });
+ it('exposes the broker link only for an explicitly enabled scoped protected review',()=>{
+  const projection=readOwnerReviewArtifact(review,receipt,customer,target,now);
+  const snapshot={customer,companyName:'Fixture',observedAt:now.toISOString(),modules:[]};
+  const operator={id:draft.requestedBy,tokenHash:token,customers:[customer.id],requesterActors:{fixture:'actor'}};
+  const href='https://'+ownerBrokerHost+path;
+  expect(receiptReviewPage(snapshot,operator,receipt,'not-confirmed',false,projection,true)).toContain(href);
+  expect(receiptReviewPage(snapshot,operator,receipt,'not-confirmed',false,projection,false)).not.toContain(href);
+  expect(receiptReviewPage(snapshot,{...operator,id:'foreign'},receipt,'not-confirmed',false,projection,true)).not.toContain(href);
+  expect(receiptReviewPage(snapshot,operator,receipt,'completed',false,projection,true)).not.toContain(href);
+ });
+});

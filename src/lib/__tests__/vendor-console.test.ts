@@ -54,7 +54,7 @@ describe('private vendor browser console HTTP boundary',()=>{
   const receipt=JSON.parse((await call(saved.headers.location!.replace('/review',''),{authorization:auth})).body);
   expect(receipt.status).toBe('unsigned');expect(receipt.draft.manifest.reference).toBe('browser-review-fixture');
   statuses.mockResolvedValueOnce(new Map([[receipt.id,'not-confirmed']]));
-  const review=await call(saved.headers.location!,{authorization:auth});expect(review.status).toBe(200);expect(review.body).toContain('Approval handoff is not commissioned');expect(review.body).toContain('Download receipt (optional)');expect(review.body).toContain('browser-review-fixture');
+  const review=await call(saved.headers.location!,{authorization:auth});expect(review.status).toBe(200);expect(review.body).toContain('Owner licensing not yet commissioned.');expect(review.body).toContain('Download receipt (optional)');expect(review.body).toContain('browser-review-fixture');
   expect((await call(path+'?review=1',headers,'POST',body)).headers.location).toBe(saved.headers.location);
  });
  it('denies cross-origin, inspector-only, foreign customer and injected draft inputs',async()=>{const path='/customer/pilot/license-draft';const headers={authorization:auth,origin:'http://'+host,'content-type':'application/x-www-form-urlencoded'};const body='module=repairs&action=revoke&reference=contract-fixture';expect((await call(path,{...headers,origin:'https://foreign.example'},'POST',body)).status).toBe(403);expect((await call(path,{...headers,authorization:secondAuth},'POST',body)).status).toBe(404);expect((await call('/customer/other/license-draft',headers,'POST',body)).status).toBe(404);expect(inspect).not.toHaveBeenCalled();for(const invalid of [body+'&actorId=foreign',body+'&module=core',body+'&module=repairs',body.replace('action=revoke','action=grant')])expect((await call(path,headers,'POST',invalid)).status).toBe(400);});
@@ -149,18 +149,23 @@ describe('private vendor browser console HTTP boundary',()=>{
    operators.mockReturnValue([enrolled,records[1]]);
    expect((await call('/security',signed(old))).body).toContain('Welcome back');
    expect((await call('/mfa-enrollment',headers)).body).toContain('Set up your authenticator');
+   const taggedEnrollment=await call('/mfa-enrollment?utm_source=chatgpt.com',headers);
+   expect(taggedEnrollment.body).toContain('action="/mfa-enrollment"');
+   expect(taggedEnrollment.body).toContain('Activate authenticator');
+   expect((await call('/recover-account?utm_source=chatgpt.com',headers)).body).toContain('action="/recover-account"');
+   expect((await call('/login?utm_source=chatgpt.com',headers)).body).toContain('action="/login"');
    expect((await call('/recover-account',headers)).body).toContain('Recover account access');
    for(const path of ['/login','/recover-account']){const r=await call(path,form,'POST',body+'&factor='+(path==='/login'?code:p.delivery.recoveryCodes[0]));expect(r.status).toBe(401);expect(r.headers['set-cookie']).toBeUndefined();}
    expect((await call('/mfa-enrollment',{...form,origin:'https://foreign.example'},'POST',body+'&factor='+code)).status).toBe(403);
    expect((await call('/mfa-enrollment',form,'POST',body+'&factor='+code+'&factor='+code)).status).toBe(401);
-   const first=await call('/mfa-enrollment',form,'POST',body+'&factor='+code);expect(first.status).toBe(303);expect(first.headers.location).toBe('/security');
+   const first=await call('/mfa-enrollment?utm_source=chatgpt.com',form,'POST',body+'&factor='+code);expect(first.status).toBe(303);expect(first.headers.location).toBe('/security');
    const session=signed(first);expect((await call('/security',session)).body).toContain('Authenticator active. 10 unused recovery codes');
    const replay=await call('/login',form,'POST',body+'&factor='+code);expect(replay.status).toBe(401);expect(replay.headers['set-cookie']).toBeUndefined();
    expect((await call('/login',form,'POST',body)).status).toBe(401);
    const other=await call('/login',form,'POST','username=reviewer&password='+secondToken);expect(other.status).toBe(303);
    const recovery=p.delivery.recoveryCodes[0];
    expect((await call('/recover-account',form,'POST','username=vendor&password='+secondToken+'&factor='+recovery)).status).toBe(401);
-   const recovered=await call('/recover-account',form,'POST',body+'&factor='+recovery);expect(recovered.status).toBe(303);expect((await call('/security',signed(recovered))).body).toContain('9 unused recovery codes');
+   const recovered=await call('/recover-account?utm_source=chatgpt.com',form,'POST',body+'&factor='+recovery);expect(recovered.status).toBe(303);expect((await call('/security',signed(recovered))).body).toContain('9 unused recovery codes');
    expect((await call('/security',session)).body).toContain('Welcome back');
    expect((await call('/security',signed(other))).body).toContain('Account security');
    expect((await call('/recover-account',form,'POST',body+'&factor='+recovery)).status).toBe(401);

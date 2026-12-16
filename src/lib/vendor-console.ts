@@ -47,7 +47,9 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
    if(body.includes('id="license-form"')||body.includes('id="customer-search"')){const nonce=randomBytes(18).toString('base64');res.setHeader('Content-Security-Policy',`default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`);body=body.replace('</body>',`<script nonce="${nonce}">${body.includes('id="license-form"')?draftEnhancement:customerSearchEnhancement}</script></body>`);}
    res.statusCode=code;res.end(body);
   };
-  const mode:OwnerMfaMode=req.url==='/mfa-enrollment'?'enroll':req.url==='/recover-account'?'recover':'login';
+  // Only authentication endpoints use the query-free path. Preserve query semantics elsewhere.
+  const authPath=(req.url??'').split('?',1)[0];
+  const mode:OwnerMfaMode=authPath==='/mfa-enrollment'?'enroll':authPath==='/recover-account'?'recover':'login';
   const login=(code=200,error='')=>{const {html,nonce}=ownerLogin(error,mode);res.setHeader('Content-Security-Policy',`default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`);res.statusCode=code;res.end(html);};
   const redirect=(location:string)=>{res.statusCode=303;res.setHeader('Location',location);res.end();};
   if(req.socket.remoteAddress!=='127.0.0.1'||(proxy?!trustedProxy(req):req.headers.host!==deps.host||!!req.headers['x-iassetspro-console-proxy'])||req.headers.forwarded||req.headers['x-forwarded-for']||req.headers['x-forwarded-host']||req.headers['x-forwarded-proto'])return send(403,page('Forbidden','<h1>Private connection required</h1>'));
@@ -55,7 +57,7 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
   try{
    const operators=deps.operators();
    if(proxy){
-    if((req.url==='/login'||mode!=='login')&&req.method==='POST'){
+    if((authPath==='/login'||mode!=='login')&&req.method==='POST'){
      if(req.headers.origin!==expectedOrigin||req.headers['content-type']!=='application/x-www-form-urlencoded')return send(403,page('Forbidden','<h1>Same-origin form required</h1>'));
      if(Date.now()-loginWindow>=60000){loginWindow=Date.now();failedLogins=0;}
      if(failedLogins>=20){res.setHeader('Retry-After','60');return login(429,'Too many sign-in attempts. Please try again shortly.');}
@@ -79,7 +81,7 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
     operator=sessions.get(req.headers.cookie,operators);
     if(!operator){if(req.method==='GET')return login();return login(401,'Your session has ended. Please sign in again.');}
     if(operator.mfaGeneration&&deps.mfa?.status(operator.id,operator.mfaGeneration).status!=='active'){res.setHeader('Set-Cookie',sessions.revoke(req.headers.cookie));return login(401,'Your session requires authenticator verification.');}
-    if(req.method==='GET'&&(req.url==='/login'||mode!=='login'))return redirect(mode==='login'?'/overview':'/security');
+    if(req.method==='GET'&&(authPath==='/login'||mode!=='login'))return redirect(mode==='login'?'/overview':'/security');
     webOperator=operator;
     if(req.url==='/profile'||req.url==='/profile?saved=1'){
      const current=operator;

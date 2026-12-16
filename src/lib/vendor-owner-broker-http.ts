@@ -34,9 +34,10 @@ export function createOwnerBrokerHandler(deps:Deps){
  const getSession=(req:IncomingMessage)=>{const k=getKey(req),s=k?sessions.get(k):undefined;if(!s)return null;const o=deps.operator();if(Date.parse(s.expiresAt)<=now().getTime()||s.ownerId!==o.id||s.credentialRevision!==brokerCredentialRevision(o)||deps.policy().credentialRevision!==s.credentialRevision||deps.mfa.status(o.id,o.mfaGeneration!).status!=='active'){sessions.delete(k!);return null;}return s;};
  const cookie=(v:string,n:number)=>cookieName+'='+v+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age='+n;
  return async(req:IncomingMessage,res:ServerResponse)=>{
-  res.setHeader('Cache-Control','private, no-store');res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Frame-Options','DENY');res.setHeader('X-Content-Type-Options','nosniff');
+  res.setHeader('Cache-Control','private, no-store');res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");res.setHeader('Referrer-Policy','same-origin');res.setHeader('X-Frame-Options','DENY');res.setHeader('X-Content-Type-Options','nosniff');
   const send=(status:number,title:string,html:string)=>{res.statusCode=status;res.end(page(title,html));};
-  const route=/^\/customer\/([A-Za-z0-9_-]{1,63})\/requests\/([a-f0-9]{64})$/.exec(req.url??'');
+  const routePath=(req.url??'').split('?',1)[0];
+  const route=/^\/customer\/([A-Za-z0-9_-]{1,63})\/requests\/([a-f0-9]{64})$/.exec(routePath);
   const login=()=>send(200,'Verify owner identity',`<p>Sign in to the independently commissioned authorization service. This is not the ordinary portal session.</p><form method="post"><label>Owner ID<input name="username" required autocomplete="username" maxlength="63"></label><label>Password<input type="password" name="password" required autocomplete="current-password" maxlength="128"></label><label>Authenticator code<input name="factor" required inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}"></label><input type="hidden" name="action" value="login"><button>Verify identity</button></form>`);
   const proxy=req.headers['x-iassetspro-broker-proxy'];
   if(req.socket.remoteAddress!=='127.0.0.1'||req.headers.host!==ownerBrokerHost||!sha(proxy)||!timingSafeEqual(Buffer.from(proxy),Buffer.from(deps.proxyToken))||req.headers.forwarded||req.headers['x-forwarded-for']||req.headers['x-forwarded-host']||req.headers['x-forwarded-proto'])return send(403,'Access denied','<p>Trusted HTTPS connection required.</p>');
@@ -61,7 +62,7 @@ export function createOwnerBrokerHandler(deps:Deps){
     sessions.clear();const secret=randomBytes(32).toString('hex'),binding=hash('iassetspro-broker-session-v1\n'+secret);
     sessions.set(hash(secret),{ownerId:operator.id,binding,credentialRevision:revision,authentication:'login',expiresAt:new Date(now().getTime()+600000).toISOString()});
     res.setHeader('Set-Cookie',cookie(secret,600));deps.audit({action:'login',outcome:'allowed',requestId});
-    res.statusCode=303;res.setHeader('Location',req.url!);return res.end();
+    res.statusCode=303;res.setHeader('Location',routePath);return res.end();
    }
    const session=getSession(req);if(!session)throw new Error('Independent session required');
    if(p.action==='logout'){const k=getKey(req);if(k)sessions.delete(k);res.setHeader('Set-Cookie',cookie('',0));deps.audit({action:'logout',outcome:'allowed',requestId});return send(200,'Signed out','<p>Your independent authorization session has ended.</p>');}

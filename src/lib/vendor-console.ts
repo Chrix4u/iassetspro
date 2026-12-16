@@ -27,12 +27,13 @@ import type { VendorCustomer } from './vendor-customer-registry';
 import type { inspectVendorCustomer } from './vendor-customer-inspection';
 
 type Snapshot = Awaited<ReturnType<typeof inspectVendorCustomer>>;
-export type ConsoleDependencies = { host: string; httpsProxy?: {host:string; token:string}; operators: () => VendorConsoleOperator[]; mfa?:OwnerMfaStore; passwords?:OwnerPasswordStore; profiles?:OwnerProfileStore; audit: (event: {operatorId:string;action:'list'|'inspect'|'draft'|'requests'|'overview'|'sessions-revoked'|'login'|'logout'|'review'|'commercial'|'commercial-draft'|'mfa-enroll'|'mfa-recovery'|'approval-handoff'|'execution-queue'|'password-change'|'profile-update';customerId?:string;outcome:'allowed'|'denied'|'failed'}) => void; commercialJournal?:()=>unknown; commercialRequests?:CommercialRequestRegister; contracts?:()=>ContractReference[]; ownerReview?:(customer:VendorCustomer,receipt:RequestReceipt)=>OwnerTransactionReview|null; ownerBrokerEnabled?:boolean; executionQueue?:ExecutionQueue; approvalHandoff?:{store:ApprovalHandoffStore;authorities:()=>ApprovalAuthority[];target:(customer:VendorCustomer)=>{host:string;port:number;database:string}}; ledger: RequestLedger; statuses: (customer:VendorCustomer,receipts:RequestReceipt[])=>Promise<Map<string,RequestStatus>>; list: () => VendorCustomer[]; inspect: (customer: VendorCustomer) => Promise<Snapshot> };
+export type ConsoleDependencies = { gatewayIdentity?:(proof:unknown,method:string,target:string)=>string|null; host: string; httpsProxy?: {host:string; token:string}; operators: () => VendorConsoleOperator[]; mfa?:OwnerMfaStore; passwords?:OwnerPasswordStore; profiles?:OwnerProfileStore; audit: (event: {operatorId:string;action:'list'|'inspect'|'draft'|'requests'|'overview'|'sessions-revoked'|'login'|'logout'|'review'|'commercial'|'commercial-draft'|'mfa-enroll'|'mfa-recovery'|'approval-handoff'|'execution-queue'|'password-change'|'profile-update';customerId?:string;outcome:'allowed'|'denied'|'failed'}) => void; commercialJournal?:()=>unknown; commercialRequests?:CommercialRequestRegister; contracts?:()=>ContractReference[]; ownerReview?:(customer:VendorCustomer,receipt:RequestReceipt)=>OwnerTransactionReview|null; ownerBrokerEnabled?:boolean; executionQueue?:ExecutionQueue; approvalHandoff?:{store:ApprovalHandoffStore;authorities:()=>ApprovalAuthority[];target:(customer:VendorCustomer)=>{host:string;port:number;database:string}}; ledger: RequestLedger; statuses: (customer:VendorCustomer,receipts:RequestReceipt[])=>Promise<Map<string,RequestStatus>>; list: () => VendorCustomer[]; inspect: (customer: VendorCustomer) => Promise<Snapshot> };
 function sendReceipt(res:ServerResponse,receipt:RequestReceipt){res.setHeader('Content-Type','application/json; charset=utf-8');res.setHeader('Content-Disposition','attachment; filename=license-request-'+receipt.id+'.json');res.statusCode=200;res.end(JSON.stringify(receipt,null,2));}
 async function readDraftForm(req:IncomingMessage,limit=16384){let size=0;const parts:Buffer[]=[];for await(const chunk of req){const b=Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk);size+=b.length;if(size>limit)throw new Error('Request too large');parts.push(b);}return new URLSearchParams(Buffer.concat(parts).toString('utf8'));}
 export function createVendorConsoleHandler(deps:ConsoleDependencies){
  if(!/^127\.0\.0\.1:[0-9]+$/.test(deps.host))throw new Error('Loopback host required');
  const proxy=deps.httpsProxy;
+ const gatewayIdentity=deps.gatewayIdentity;if(gatewayIdentity&&!proxy)throw new Error("Private gateway requires trusted proxy");
  if(proxy&&(!/^iassetsproadmin\.lightworldtech\.com$/.test(proxy.host)||! /^[a-f0-9]{64}$/.test(proxy.token)))throw new Error('Invalid HTTPS proxy configuration');
  const expectedOrigin=proxy?'https://'+proxy.host:'http://'+deps.host;
  const trustedProxy=(req:IncomingMessage)=>{const value=req.headers['x-iassetspro-console-proxy'];return !!proxy&&req.headers.host===proxy.host&&typeof value==='string'&&/^[a-f0-9]{64}$/.test(value)&&timingSafeEqual(Buffer.from(value),Buffer.from(proxy.token));};
@@ -57,6 +58,13 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
   try{
    const operators=deps.operators();
    if(proxy){
+    if(gatewayIdentity){
+     if(req.headers.cookie||req.headers.authorization)return send(403,page('Forbidden','<h1>Gateway identity required</h1>'));
+     const id=gatewayIdentity(req.headers['x-iassetspro-owner-proof'],req.method??'',req.url??'');
+     operator=id?operators.find(o=>o.id===id)??null:null;
+     if(!operator)return send(401,page('Sign in required','<h1>Gateway identity required</h1>'));
+     if(/^\/(?:login$|logout$|security(?:\/|$)|mfa-enrollment$|recover-account$)/.test(authPath))return send(503,page('Unavailable','<h1>Account security is managed by the identity authority</h1>'));
+    }else{
     if((authPath==='/login'||mode!=='login')&&req.method==='POST'){
      if(req.headers.origin!==expectedOrigin||req.headers['content-type']!=='application/x-www-form-urlencoded')return send(403,page('Forbidden','<h1>Same-origin form required</h1>'));
      if(Date.now()-loginWindow>=60000){loginWindow=Date.now();failedLogins=0;}
@@ -82,6 +90,7 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
     if(!operator){if(req.method==='GET')return login();return login(401,'Your session has ended. Please sign in again.');}
     if(operator.mfaGeneration&&deps.mfa?.status(operator.id,operator.mfaGeneration).status!=='active'){res.setHeader('Set-Cookie',sessions.revoke(req.headers.cookie));return login(401,'Your session requires authenticator verification.');}
     if(req.method==='GET'&&(authPath==='/login'||mode!=='login'))return redirect(mode==='login'?'/overview':'/security');
+    }
     webOperator=operator;
     if(req.url==='/profile'||req.url==='/profile?saved=1'){
      const current=operator;
@@ -94,7 +103,7 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
      if(!deps.profiles)return send(503,ownerProfilePage(current,null));
      let profile;try{profile=ownerProfileForm(await readDraftForm(req,4096));}catch{return send(400,ownerProfilePage(current,deps.profiles.read(current.id),'Check the length and format of your personal details.',true));}
      // Recheck the authenticated session after asynchronous form parsing.
-     if(sessions.get(req.headers.cookie,deps.operators())?.id!==current.id)return login(401,'Your session has ended. Please sign in again.');
+     if(gatewayIdentity?!deps.operators().some(o=>o.id===current.id&&JSON.stringify(o)===JSON.stringify(current)):sessions.get(req.headers.cookie,deps.operators())?.id!==current.id)return gatewayIdentity?send(401,page('Sign in required','<h1>Owner scope changed</h1>')):login(401,'Your session has ended. Please sign in again.');
      try{deps.profiles.save(current.id,profile);deps.audit({operatorId:current.id,action:'profile-update',outcome:'allowed'});return redirect('/profile?saved=1');}
      catch{deps.audit({operatorId:current.id,action:'profile-update',outcome:'failed'});return send(503,ownerProfilePage(current,null,'Profile could not be saved. Reopen your profile before retrying.',true));}
     }
@@ -234,7 +243,7 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
     const receipt=c?deps.ledger.get(review[2],c,operator):null;
     if(!c||!receipt){deps.audit({operatorId:operator.id,action:'review',customerId:review[1],outcome:'denied'});return send(404,page('Not found','<h1>Request unavailable</h1>'));}
     if(busy)return send(503,page('Busy','<h1>Another inspection is in progress</h1>'));busy=true;
-    try{const started=Date.now(),snapshot=await deps.inspect(c);let status:RequestStatus='unavailable';try{if(Date.now()-started<2000)status=(await deps.statuses(c,[receipt])).get(receipt.id)??'unavailable';}catch{deps.audit({operatorId:operator.id,action:'review',customerId:c.id,outcome:'failed'});}deps.audit({operatorId:operator.id,action:'review',customerId:c.id,outcome:'allowed'});let reviewed:OwnerTransactionReview|null=null;try{if(proxy&&status==='not-confirmed'&&deps.ownerReview&&receipt.draft.requestedBy===operator.id&&operator.requesterActors?.[c.id]===receipt.draft.manifest.actorId)reviewed=deps.ownerReview(c,receipt);}catch{deps.audit({operatorId:operator.id,action:'review',customerId:c.id,outcome:'failed'});}return send(200,receiptReviewPage(snapshot,operator,receipt,status,!!(proxy&&deps.approvalHandoff),reviewed,!!(proxy&&deps.ownerBrokerEnabled)));}finally{busy=false;}
+    try{const started=Date.now(),snapshot=await deps.inspect(c);let status:RequestStatus='unavailable';try{if(Date.now()-started<2000)status=(await deps.statuses(c,[receipt])).get(receipt.id)??'unavailable';}catch{deps.audit({operatorId:operator.id,action:'review',customerId:c.id,outcome:'failed'});}deps.audit({operatorId:operator.id,action:'review',customerId:c.id,outcome:'allowed'});let reviewed:OwnerTransactionReview|null=null;try{if(proxy&&status==='not-confirmed'&&deps.ownerReview&&receipt.draft.requestedBy===operator.id&&operator.requesterActors?.[c.id]===receipt.draft.manifest.actorId)reviewed=deps.ownerReview(c,receipt);}catch{deps.audit({operatorId:operator.id,action:'review',customerId:c.id,outcome:'failed'});}return send(200,receiptReviewPage(snapshot,operator,receipt,status,!!(proxy&&deps.approvalHandoff),reviewed,!!(proxy&&deps.ownerBrokerEnabled),!!gatewayIdentity));}finally{busy=false;}
    }
    const requests=/^\/customer\/([a-zA-Z0-9_-]{1,63})\/requests(?:\/([a-f0-9]{64}))?$/.exec(req.url??'');
    if(requests){const customer=canInspectCustomer(operator,requests[1])&&mayReadRequests(operator,requests[1])?deps.list().find(c=>c.id===requests[1]):undefined;

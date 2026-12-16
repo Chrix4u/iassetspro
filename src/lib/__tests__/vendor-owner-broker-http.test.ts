@@ -41,7 +41,7 @@ describe('independent broker HTTP to protected worker delivery',()=>{
   const server=createServer(handler);
   try{
    await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const port=(server.address() as AddressInfo).port;
-   const call=(h:Record<string,string>,method='GET',data?:string,requestPath=path)=>new Promise<{status:number|undefined;headers:IncomingMessage['headers'];body:string}>((resolve,reject)=>{const req=request({hostname:'127.0.0.1',port,path:requestPath,method,headers:h},res=>{let body='';res.setEncoding('utf8');res.on('data',c=>body+=c);res.on('end',()=>resolve({status:res.statusCode,headers:res.headers,body}));});req.on('error',reject);req.end(data);});
+   const call=(h:Record<string,string>,method='GET',data?:string,requestPath=path)=>new Promise<{status:number|undefined;headers:IncomingMessage['headers'];body:string}>((resolve,reject)=>{const req=request({hostname:'127.0.0.1',port,path:requestPath,method,agent:false,headers:{...h,connection:'close'}},res=>{let body='';res.setEncoding('utf8');res.on('data',c=>body+=c);res.on('end',()=>resolve({status:res.statusCode,headers:res.headers,body}));});req.on('error',reject);req.end(data);});
    expect((await call({host:ownerBrokerHost})).status).toBe(403);
    expect((await call({...headers,cookie:'__Host-iassetspro_owner='+token})).body).toContain('Verify owner identity');
    const tagged=await call(headers,'GET',undefined,path+'?utm_source=chatgpt.com');expect(tagged.status).toBe(200);expect(tagged.headers['referrer-policy']).toBe('same-origin');
@@ -62,8 +62,8 @@ describe('independent broker HTTP to protected worker delivery',()=>{
    expect(()=>deliverOwnerAuthorization(outbox,uid,receipt.id,{receipt,review,envelope:job.envelope})).toThrow();
    expect((await call(authenticated,'POST',body)).status).toBe(403);expect(mfa.verify).toHaveBeenCalledTimes(2);expect(verifyOwnerPassword).toHaveBeenCalledTimes(2);
    expect(pendingOwnerDeliveries(outbox,uid,customer.id,new Date(now.getTime()+300000))).toHaveLength(0);
-  }finally{await new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve()));rmSync(root,{recursive:true,force:true});}
- });
+  }finally{await new Promise<void>((resolve,reject)=>{server.close(e=>e?reject(e):resolve());server.closeAllConnections();});rmSync(root,{recursive:true,force:true});}
+ },15000);
  it('exposes the broker link only for an explicitly enabled scoped protected review',()=>{
   const projection=readOwnerReviewArtifact(review,receipt,customer,target,now);
   const snapshot={customer,companyName:'Fixture',observedAt:now.toISOString(),modules:[]};

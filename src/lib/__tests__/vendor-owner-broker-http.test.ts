@@ -41,13 +41,14 @@ describe('independent broker HTTP to protected worker delivery',()=>{
   const server=createServer(handler);
   try{
    await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const port=(server.address() as AddressInfo).port;
-   const call=(h:Record<string,string>,method='GET',data?:string)=>new Promise<{status:number|undefined;headers:IncomingMessage['headers'];body:string}>((resolve,reject)=>{const req=request({hostname:'127.0.0.1',port,path,method,headers:h},res=>{let body='';res.setEncoding('utf8');res.on('data',c=>body+=c);res.on('end',()=>resolve({status:res.statusCode,headers:res.headers,body}));});req.on('error',reject);req.end(data);});
+   const call=(h:Record<string,string>,method='GET',data?:string,requestPath=path)=>new Promise<{status:number|undefined;headers:IncomingMessage['headers'];body:string}>((resolve,reject)=>{const req=request({hostname:'127.0.0.1',port,path:requestPath,method,headers:h},res=>{let body='';res.setEncoding('utf8');res.on('data',c=>body+=c);res.on('end',()=>resolve({status:res.statusCode,headers:res.headers,body}));});req.on('error',reject);req.end(data);});
    expect((await call({host:ownerBrokerHost})).status).toBe(403);
    expect((await call({...headers,cookie:'__Host-iassetspro_owner='+token})).body).toContain('Verify owner identity');
+   const tagged=await call(headers,'GET',undefined,path+'?utm_source=chatgpt.com');expect(tagged.status).toBe(200);expect(tagged.headers['referrer-policy']).toBe('same-origin');
    const post={...headers,origin:'https://'+ownerBrokerHost,'content-type':'application/x-www-form-urlencoded'};
    const login='action=login&username='+operator.id+'&password=fixture&factor=123456';
    expect((await call({...post,origin:'https://foreign.example'},'POST',login)).status).toBe(403);
-   const signed=await call(post,'POST',login);expect(signed.status).toBe(303);
+   const signed=await call(post,'POST',login,path+'?utm_source=chatgpt.com');expect(signed.status).toBe(303);expect(signed.headers.location).toBe(path);
    const cookie=signed.headers['set-cookie']![0];expect(cookie).toContain('__Host-iassetspro_broker=');expect(cookie).toContain('Secure; HttpOnly; SameSite=Strict');
    const authenticated={...post,cookie:cookie.split(';')[0]};
    const screen=await call(authenticated);expect(screen.status).toBe(200);expect(screen.body).toContain('Authorize transaction');expect(screen.body).toContain(receipt.draft.manifest.reference);

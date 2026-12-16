@@ -45,7 +45,7 @@ export function createOwnerAuthorizationBroker(deps:Dependencies){
    const expected=binding(c,input.expiresAt);
    const challenge=deps.challenges.consume(input.challengeId,expected,c.t);
    const operator=c.ctx.operator;
-   if(typeof input.password!=='string'||!verifyOwnerPassword(operator,input.password)||!deps.mfa.verify(operator.id,operator.mfaGeneration!,'login',input.factor,c.t.getTime()))throw new Error('Fresh owner verification failed');
+   if(typeof input.password!=='string'||!verifyOwnerPassword(operator,input.password,8)||!deps.mfa.verify(operator.id,operator.mfaGeneration!,'login',input.factor,c.t.getTime()))throw new Error('Fresh owner verification failed');
    const verified=checked();
    if(JSON.stringify(binding(verified,input.expiresAt))!==JSON.stringify(expected)||verified.ctx.policy.brokerId!==c.ctx.policy.brokerId||verified.t.getTime()>=Date.parse(challenge.expiresAt))throw new Error('Owner or transaction changed during confirmation');
    const confirmedAt=c.t.toISOString(),issuedAt=verified.t.toISOString(),expiresAt=new Date(Math.min(c.t.getTime()+300000,Date.parse(verified.review.expiresAt),Date.parse(verified.ctx.session.expiresAt))).toISOString();

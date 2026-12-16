@@ -1,8 +1,8 @@
 /** Separate HTTPS origin; never trust a console cookie or browser-supplied scope. */
-import {createHash,randomBytes,timingSafeEqual,type KeyObject} from 'node:crypto';
+import {timingSafeEqual,type KeyObject} from 'node:crypto';
 import type {IncomingMessage,ServerResponse} from 'node:http';
-import {brokerCredentialRevision,createOwnerAuthorizationBroker} from './vendor-owner-broker';
-import {verifyOwnerPassword} from './vendor-owner-password-store';
+import {createOwnerAuthorizationBroker} from './vendor-owner-broker';
+import {createOwnerIdentityAuthority} from './vendor-owner-identity';
 import type {OwnerMfaStore} from './vendor-owner-mfa-store';
 import type {OwnerChallengeStore} from './vendor-owner-challenges';
 import type {VendorConsoleOperator} from './vendor-console-operators';
@@ -11,11 +11,9 @@ import type {VendorCustomer} from './vendor-customer-registry';
 import type {InspectionEndpoint} from './vendor-inspection-target';
 export const ownerBrokerHost='iassetsproauth.lightworldtech.com';
 const origin='https://'+ownerBrokerHost,cookieName='__Host-iassetspro_broker';
-const hash=(v:string)=>createHash('sha256').update(v).digest('hex');
 const sha=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 const esc=(v:unknown)=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 const page=(title:string,body:string)=>`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · iAssetsPro</title><style>body{font:16px system-ui;background:#eef2f6;color:#17283c;margin:0}main{max-width:860px;margin:5vh auto;padding:28px;background:white;border-radius:16px;box-shadow:0 8px 32px #182c4614}label{display:block;margin:12px 0}input:not([type=checkbox]){display:block;padding:10px;width:100%;box-sizing:border-box;border:1px solid #bac6d4;border-radius:8px}button{padding:12px 20px;color:white;background:#174b75;border:0;border-radius:8px;font:inherit}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px;border-bottom:1px solid #dae2eb}.scroll{overflow:auto}code{overflow-wrap:anywhere}small{color:#516174}</style><main><small>Lightworld · iAssetsPro / Independent owner authorization</small><h1>${esc(title)}</h1>${body}</main></html>`;
-type Session={ownerId:string;binding:string;credentialRevision:string;authentication:'login';expiresAt:string};
 type Target={customer:VendorCustomer;target:InspectionEndpoint;receipt:unknown;review:unknown};
 type Deps={proxyToken:string;operator:()=>VendorConsoleOperator;policy:()=>OwnerAuthorizationPolicy;mfa:Pick<OwnerMfaStore,'status'|'verify'>;challenges:OwnerChallengeStore;signingKey:KeyObject;load:(customerId:string,requestId:string)=>Target;deliver:(data:{receipt:unknown;review:unknown;envelope:unknown},requestId:string)=>void;audit:(event:{action:'login'|'begin'|'confirm'|'logout';outcome:'allowed'|'denied'|'failed';requestId?:string})=>void;now?:()=>Date};
 async function form(req:IncomingMessage){
@@ -28,10 +26,9 @@ async function form(req:IncomingMessage){
 }
 export function createOwnerBrokerHandler(deps:Deps){
  if(!sha(deps.proxyToken))throw new Error('Trusted broker HTTPS proxy required');
- const now=deps.now??(()=>new Date()),sessions=new Map<string,Session>();
- let loginSlot=0,attempts=0;
- const getKey=(req:IncomingMessage)=>{const c=(req.headers.cookie??'').split(';').map(v=>v.trim()).filter(v=>v.startsWith(cookieName+'='));const v=c.length===1?c[0].slice(cookieName.length+1):'';return sha(v)?hash(v):null;};
- const getSession=(req:IncomingMessage)=>{const k=getKey(req),s=k?sessions.get(k):undefined;if(!s)return null;const o=deps.operator();if(Date.parse(s.expiresAt)<=now().getTime()||s.ownerId!==o.id||s.credentialRevision!==brokerCredentialRevision(o)||deps.policy().credentialRevision!==s.credentialRevision||deps.mfa.status(o.id,o.mfaGeneration!).status!=='active'){sessions.delete(k!);return null;}return s;};
+ const now=deps.now??(()=>new Date()),identity=createOwnerIdentityAuthority({...deps,now});
+ const getSecret=(req:IncomingMessage)=>{const c=(req.headers.cookie??'').split(';').map(v=>v.trim()).filter(v=>v.startsWith(cookieName+'='));const v=c.length===1?c[0].slice(cookieName.length+1):'';return sha(v)?v:null;};
+ const getSession=(req:IncomingMessage)=>identity.get(getSecret(req));
  const cookie=(v:string,n:number)=>cookieName+'='+v+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age='+n;
  return async(req:IncomingMessage,res:ServerResponse)=>{
   res.setHeader('Cache-Control','private, no-store');res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");res.setHeader('Referrer-Policy','same-origin');res.setHeader('X-Frame-Options','DENY');res.setHeader('X-Content-Type-Options','nosniff');
@@ -54,23 +51,18 @@ export function createOwnerBrokerHandler(deps:Deps){
    }
    const p=await form(req);
    if(p.action==='login'){
-    const slot=Math.floor(now().getTime()/60000);if(slot!==loginSlot){loginSlot=slot;attempts=0;}
-    if(++attempts>5)throw new Error('Sign-in limit');
-    const operator=deps.operator(),policy=deps.policy(),revision=brokerCredentialRevision(operator);
-    if(p.username!==operator.id||operator.id!==policy.ownerId||revision!==policy.credentialRevision||!/^\d{6}$/.test(p.factor)||!verifyOwnerPassword(operator,p.password,8)||deps.mfa.status(operator.id,operator.mfaGeneration!).status!=='active'||!deps.mfa.verify(operator.id,operator.mfaGeneration!,'login',p.factor,now().getTime())){deps.audit({action:'login',outcome:'denied',requestId});return send(401,'Verification failed','<p>Sign-in verification failed. Reopen the protected transaction and try again.</p>');}
-    const current=deps.operator();if(brokerCredentialRevision(current)!==revision||deps.policy().credentialRevision!==revision)throw new Error('Owner authority changed');
-    sessions.clear();const secret=randomBytes(32).toString('hex'),binding=hash('iassetspro-broker-session-v1\n'+secret);
-    sessions.set(hash(secret),{ownerId:operator.id,binding,credentialRevision:revision,authentication:'login',expiresAt:new Date(now().getTime()+600000).toISOString()});
+    const secret=identity.signIn({username:p.username,password:p.password,factor:p.factor});
+    if(!secret){deps.audit({action:'login',outcome:'denied',requestId});return send(401,'Verification failed','<p>Sign-in verification failed. Reopen the protected transaction and try again.</p>');}
     res.setHeader('Set-Cookie',cookie(secret,600));deps.audit({action:'login',outcome:'allowed',requestId});
     res.statusCode=303;res.setHeader('Location',routePath);return res.end();
    }
    const session=getSession(req);if(!session)throw new Error('Independent session required');
-   if(p.action==='logout'){const k=getKey(req);if(k)sessions.delete(k);res.setHeader('Set-Cookie',cookie('',0));deps.audit({action:'logout',outcome:'allowed',requestId});return send(200,'Signed out','<p>Your independent authorization session has ended.</p>');}
+   if(p.action==='logout'){identity.revoke(getSecret(req));res.setHeader('Set-Cookie',cookie('',0));deps.audit({action:'logout',outcome:'allowed',requestId});return send(200,'Signed out','<p>Your independent authorization session has ended.</p>');}
    const current=()=>{const active=getSession(req);if(!active||active.binding!==session.binding)throw new Error('Session ended');return {policy:deps.policy(),operator:deps.operator(),session:active,...deps.load(customerId,requestId)};};
    const broker=createOwnerAuthorizationBroker({current,mfa:deps.mfa,challenges:deps.challenges,signingKey:deps.signingKey,now});
    const envelope=broker.confirm({challengeId:p.challengeId,expiresAt:p.expiresAt,reviewFingerprint:p.reviewFingerprint,password:p.password,factor:p.factor,confirmed:p.confirmed==='yes'});
    const c=current();deps.deliver({receipt:c.receipt,review:c.review,envelope},requestId);
-   const k=getKey(req);if(k)sessions.delete(k);res.setHeader('Set-Cookie',cookie('',0));
+   identity.revoke(getSecret(req));res.setHeader('Set-Cookie',cookie('',0));
    deps.audit({action:'confirm',outcome:'allowed',requestId});
    return send(200,'Authorization submitted','<p>The signed authorization was delivered for protected worker verification. Licensing is not confirmed until the customer audit records completion.</p><p><a href="https://iassetsproadmin.lightworldtech.com/customer/'+esc(customerId)+'/requests/'+esc(requestId)+'/review">Return to request status</a></p>');
 

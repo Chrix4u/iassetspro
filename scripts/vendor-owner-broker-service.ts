@@ -21,7 +21,7 @@ function main(){
  const file=(n:string,max:number)=>readBrokerFile(config,n,0,0o750,0o640,max,gid);
  const json=(n:string,max:number)=>JSON.parse(file(n,max).toString('utf8')) as unknown;
  const policy=()=>parseOwnerAuthorizationPolicy(json('policy.json',262144));
- const passwords=createOwnerPasswordStore(join(state,'passwords'),uid,()=>parseConsoleOperators(json('operators.json',262144)));
+ const passwords=createOwnerPasswordStore(join(state,'passwords'),uid,()=>parseConsoleOperators(json('operators.json',262144)),8);
  const operator=()=>{const operators=passwords.operators(),p=policy();if(operators.length!==1||operators[0].id!==p.ownerId||brokerCredentialRevision(operators[0])!==p.credentialRevision)throw new Error('Commissioned broker owner mismatch');return operators[0];};
  const owner=operator();
  const mfa=createOwnerMfaStore(join(state,'mfa'),uid,readPrivateMfaFile(join(state,'mfa-master.key'),uid,32));

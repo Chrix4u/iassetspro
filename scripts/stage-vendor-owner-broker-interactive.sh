@@ -8,7 +8,7 @@ mode=${1:-}; root=${2:-}; scope=${3:-}
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 trap 'unset password confirmation factor' EXIT
 if [[ $mode == prepare && $# == 3 ]]; then
-  read -r -s -p 'New independent authorization password (16+ characters): ' password; printf '\n'
+  read -r -s -p 'New independent authorization password (8+ characters, at least 8 distinct): ' password; printf '\n'
   read -r -s -p 'Confirm independent authorization password: ' confirmation; printf '\n'
   printf '%s\0%s' "$password" "$confirmation" | /usr/local/bin/bun --no-env-file scripts/stage-vendor-owner-broker.ts prepare "$root" "$scope"
 elif [[ $mode == activate && $# == 2 ]]; then

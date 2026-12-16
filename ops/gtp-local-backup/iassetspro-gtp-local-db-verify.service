@@ -1,0 +1,23 @@
+[Unit]
+Description=iAssetsPro GTP independent local backup integrity verification
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+ExecStart=/usr/bin/python3 -B /opt/iassetspro-gtp-backup/verify.py
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ReadWritePaths=/run/lock/iassetspro-deploy.lock
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=5min
+Restart=no

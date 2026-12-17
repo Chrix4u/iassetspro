@@ -10,6 +10,10 @@ mkdir -p "$OUT/scripts" "$OUT/node_modules/@prisma" "$OUT/node_modules/.prisma" 
 # Bundle only the private console and its source dependency graph. Keep the generated
 # Prisma runtime external because it loads local query-compiler assets at runtime.
 bun --no-env-file build scripts/vendor-console.ts --target=bun --external @prisma/client --outfile "$OUT/scripts/vendor-console.js"
+for service in issuer dispatch; do
+  bun --no-env-file build "scripts/vendor-portal-$service.ts" --target=bun --external @prisma/client --outfile "$OUT/scripts/vendor-portal-$service.js"
+done
+cp ops/vendor-console/iassetspro-portal-* "$OUT/ops/"
 for name in client client-runtime-utils; do
   cp -aL "node_modules/@prisma/$name" "$OUT/node_modules/@prisma/$name"
 done

@@ -5,6 +5,7 @@
     "src/lib/vendor-*.ts",
     "src/lib/__tests__/vendor-*.test.ts",
     "scripts/vendor-console.ts",
+    "scripts/vendor-portal-*.ts",
     "scripts/vendor-execute-receipt.ts",
     "scripts/vendor-execute-protected.ts",
     "scripts/vendor-execute-owner-protected.ts",

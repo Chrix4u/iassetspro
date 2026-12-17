@@ -9,3 +9,52 @@ Run the configuration check as the dedicated account before accepting the servic
 After the integrated CI gate and actual configuration check succeed, install the reviewed unit and verify its service state, listen address, authorized and unauthorized browser access, request storage, journal retention and backup/restore. Enable automatic startup only after successful acceptance. The account, runtime, registry, access path, backup and real customer contract remain explicit commissioning inputs. Do not start a live service with fabricated credentials or a production owner's DSN.
 
 The build workflow produces a separate `vendor-console-runtime` artifact with SHA-256 checksum and `RELEASE_SHA`. Only use an artifact from a successful reviewed main-branch build. The packaged `scripts/vendor-console.js` is the unit entry point; the existing CI subprocess acceptance now invokes that bundle outside the source checkout. Verify the artifact checksum and release identity before installing it. The package does not include a registry, credentials, customer application environment or database contents.
+
+## GTP licensing in Super Admin
+
+The opt-in configuration for GTP uses one normal HTTPS Super Admin session.
+Prepare a change, review its current and proposed settings, and approve with
+a fresh code from the same authenticator. A sign-in code cannot be reused.
+Enrollment and account recovery sessions must sign in normally first.
+The customer audit determines completion. Activation remains a separate
+customer action. No local PC, archive download or second owner account is
+part of the license change.
+
+The trusted gateway on loopback port 8789 owns the Super Admin login,
+enrollment, recovery, profile, security, review and confirmation routes.
+It uses the existing portal enrollment under a dedicated service account.
+The private console on loopback port 18789 receives a single-use signed
+identity proof limited to the requested method and path. It cannot read
+the gateway cookie, password verifier, MFA store or authorization key.
+The gateway strips browser identity headers, rejects cross-origin forms,
+restricts scripts to the reviewed enhancements, and prevents the delegated
+console setting cookies. Treat all same-origin HTML as security sensitive.
+Two distinct signing keys are loaded using systemd credentials. The gateway
+can inspect the customer and preview a change but has no mutation credentials.
+The worker reads an independently stored, root-owned policy and receipt,
+checks the signature, current password and MFA generation, exact installation,
+freshness, plan digest, and a current, integrity-checked local database archive.
+It holds the deployment lock, claims each request durably and uses the
+serializable entitlement transaction. The customer application remains online.
+A local archive decode check does not attest to a restore or off-site custody.
+Full disaster recovery exercises remain separate. The earlier independent
+authorization path retains its own policy, outbox and recovery requirements.
+
+The fixed GTP units require root-owned configuration in
+`/etc/iassetspro-portal-owner/gtp` with registry, inspection endpoints and
+policy JSON (mode 0640, read group iassetspro-portal-auth). Only enable the portal
+flag after checking the issuer, worker, local backup, deployment lock, narrowly
+scoped database grants, loopback access and the path watcher. Keep the web
+drop-in installed and never supply worker credentials to the web process.
+The trusted gateway and dispatch programs are separate entry points. A browser cannot
+submit an authorization envelope. The dispatch program's `--check` mode
+checks its DB identity and reads backup evidence without applying a change.
+
+If a result stays unconfirmed, compare the exact request ID with the customer
+completion event, systemd dispatch log and root execution claim. Do not retry
+an uncertain write or delete its claim. For rollback stop new confirmations
+and check outstanding deliveries before stopping the watcher. Stop the gateway, remove the enable flag and web drop-in, and transfer the
+current owner password, MFA counters and profile back under the original
+private account with the same strict modes. Never restore stale MFA counters.
+Restore the prior console release and restart the console.
+Return the worker role to NOLOGIN when idle. Retain receipts and claims.

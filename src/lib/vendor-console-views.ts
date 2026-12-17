@@ -126,7 +126,7 @@ export function portalReviewPage(s:Snapshot,o:VendorConsoleOperator,r:RequestRec
  <div class="field" style="max-width:26rem;margin:16px 0"><label for="factor">Super Admin authenticator code</label>
  <input id="factor" name="factor" type="text" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="one-time-code" required>
  <small>Use a fresh six-digit code from the same authenticator you use to sign in. If you just signed in, wait for the next code.</small></div>
- <button class="btn" type="submit">Confirm and apply</button> <a class="btn secondary" href="${url}/license-draft">Cancel</a>
+ <button class="btn" type="submit" id="run-license-change">Run — Confirm and apply</button> <a class="btn secondary" href="${url}/license-draft">Cancel</a>
  <p class="sub">Confirm by ${esc(item.expiresAt.slice(11,19))} UTC or refresh for a new review.</p></form>`:
  `<section class="panel"><div class="notice" role="status">${message}</div><ul>${changes}</ul>${status==='completed'?'':`<a class="btn" href="${base}/review">Refresh status</a>`} <a class="btn secondary" href="${url}/requests">Request history</a></section>`}
  <details style="margin-top:16px;overflow-wrap:anywhere"><summary>Request details</summary><code>${esc(r.id)}</code>${item?`<p>Plan digest</p><code>${esc(item.review.planDigest)}</code>`:''}</details>`);

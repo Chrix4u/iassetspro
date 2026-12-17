@@ -23,14 +23,14 @@ async function checkBackup(){
  "r=verify.verify_record(verify.select_latest(capture.ROOT),now,verify.decode)",
  "if r['status']!='local_archive_decode_verified' or r['customerId']!='gtp' or r['releaseSha']!=capture.release() or verify.timestamp(r['capturedAt'])>now: raise RuntimeError('Current local backup required')"
  ].join('\n');
- execFileSync('/usr/bin/python3',['-I','-B','-c',code],{env:{PATH:'/usr/bin:/bin'},stdio:'ignore',timeout:130000});
+ execFileSync('/usr/bin/python3',['-I','-B','-c',code],{env:{PATH:'/usr/bin:/bin',NODE_ENV:'production'},stdio:'ignore',timeout:130000});
 }
 async function main(){
  const mode=process.argv[2];
  if(process.getuid?.()!==0||process.argv.length!==3||(mode!=='--check'&&mode!=='--dispatch'))throw Error('Explicit service mode required');
- const uid=Number(command('/usr/bin/id',['-u','iassetspro-vendor']));
+ const uid=Number(command('/usr/bin/id',['-u','iassetspro-portal-auth']));
  await withDeploymentLock(async()=>{
-  const cfg=portalConfiguration(uid),{customer,target}=cfg;
+  const cfg=portalConfiguration(uid,Number(command('/usr/bin/id',['-u','iassetspro-vendor']))),{customer,target}=cfg;
   const attempts=createExecutionAttempts('/var/lib/iassetspro-vendor-worker/gtp/execution-attempts');
   const jobs=pendingOwnerDeliveries(portalOutboxRoot,uid,customer.id).filter(j=>!attempts.has(j.receipt.id));
   const user='iassetspro_gtp_license_executor';

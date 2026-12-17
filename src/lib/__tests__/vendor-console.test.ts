@@ -390,3 +390,44 @@ it('keeps owner MFA and live completion in the portal and rejects foreign or dup
   expect(JSON.stringify(audit.mock.calls)).not.toContain('654321');
  }finally{handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses});}
 });
+
+it('keeps credentials and confirmation at the gateway, verifies the signed view request, and revokes on a policy change',async()=>{
+ const {createPortalGateway}=await import('../vendor-portal-gateway');
+ const {createOwnerGatewayProofVerifier}=await import('../vendor-owner-gateway-proof');
+ const key=generateKeyPairSync('ed25519');
+ const proxy={host:'iassetsproadmin.lightworldtech.com',token:'c'.repeat(64)};
+ const transport={host:proxy.host,token:'b'.repeat(64)};
+ const op={...records[0],mfaGeneration:'f'.repeat(32)};
+ const policy={key:generateKeyPairSync('ed25519').publicKey,ownerId:op.id,brokerId:'fixture',credentialRevision:'e'.repeat(64),revision:'f'.repeat(64),customers:{pilot:'fixture-actor'}};
+ const downstream=createVendorConsoleHandler({host,httpsProxy:transport,gatewayIdentity:createOwnerGatewayProofVerifier(key.publicKey),operators:()=>records,audit,list,inspect,ledger,statuses});
+ const seen:IncomingMessage[]=[];
+ const view=createServer((req,res)=>{seen.push(req);void downstream(req,res);});
+ await new Promise<void>(resolve=>view.listen(0,'127.0.0.1',resolve));
+ const gateway=createPortalGateway(key.privateKey,()=>policy,{port:(view.address() as AddressInfo).port,proxyToken:transport.token});
+ const mfa={verify:vi.fn(()=>true),status:()=>({status:'active',recoveryRemaining:1})} as unknown as NonNullable<ConsoleDependencies['mfa']>;
+ const send=vi.fn<NonNullable<ConsoleDependencies['portal']>['send']>().mockResolvedValue({state:'pending'});
+ handler=createVendorConsoleHandler({gateway,host,httpsProxy:proxy,operators:()=>[op],audit,list,inspect,ledger,statuses,mfa,portal:{customerId:customer.id,send}});
+ const headers={host:proxy.host,'x-iassetspro-console-proxy':proxy.token,'content-type':'application/x-www-form-urlencoded',origin:'https://'+proxy.host};
+ try{
+  const login=await call('/login',headers,'POST','username=vendor&password='+token+'&factor=123456');
+  expect(seen).toHaveLength(0);
+  const session={...headers,cookie:login.headers['set-cookie']![0].split(';')[0],'x-iassetspro-owner-proof':'forged'};
+  const loaded=await call('/customer/pilot/license-draft',session);
+  expect(loaded.status).toBe(200);expect(loaded.headers['content-security-policy']).toContain('sha256-');
+  expect(seen[0].headers.cookie).toBeUndefined();expect(seen[0].headers['x-iassetspro-owner-proof']).not.toBe('forged');
+  const saved=await call('/customer/pilot/license-draft?review=1',session,'POST','module=repairs&action=revoke&reference=gateway-test');
+  expect(saved.status).toBe(303);
+  const path=saved.headers.location!,id=path.split('/')[4];
+  statuses.mockResolvedValue(new Map([[id,'not-confirmed']]));
+  expect((await call(path,session)).body).toContain('Applying license change');
+  expect(send.mock.calls[0][1].id).toEqual(id);
+  expect(seen.at(-1)?.url).toBe('/customer/pilot/requests/'+id);
+  const count=seen.length;
+  expect((await call('/security',session)).status).toBe(200);
+  expect((await call('/customer/pilot/license-draft',session,'POST','factor=123456')).status).toBe(503);
+  expect(seen.length).toBe(count);
+  policy.revision='4'.repeat(64);
+  expect((await call('/overview',session)).body).toContain('Welcome back');
+  expect(seen.length).toBe(count);
+ }finally{handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses});view.closeAllConnections();await new Promise<void>(resolve=>view.close(()=>resolve()));}
+});

@@ -129,5 +129,5 @@ export function portalReviewPage(s:Snapshot,o:VendorConsoleOperator,r:RequestRec
  <button class="btn" type="submit">Confirm and apply</button> <a class="btn secondary" href="${url}/license-draft">Cancel</a>
  <p class="sub">Confirm by ${esc(item.expiresAt.slice(11,19))} UTC or refresh for a new review.</p></form>`:
  `<section class="panel"><div class="notice" role="status">${message}</div><ul>${changes}</ul>${status==='completed'?'':`<a class="btn" href="${base}/review">Refresh status</a>`} <a class="btn secondary" href="${url}/requests">Request history</a></section>`}
- <details style="margin-top:16px;overflow-wrap:anywhere"><summary>Request details</summary><code>${esc(r.id)}</code></details>`);
+ <details style="margin-top:16px;overflow-wrap:anywhere"><summary>Request details</summary><code>${esc(r.id)}</code>${item?`<p>Plan digest</p><code>${esc(item.review.planDigest)}</code>`:''}</details>`);
 }

@@ -146,7 +146,7 @@ async function main(){
  // database change and audit path. No production credentials or backup access.
  {
   const r=ledger.submit({draftOnly:true,customerId:customer.id,environment:customer.environment,requestedBy:'ci-owner',manifest:{...payload.manifest,reference:'ci-portal-license-contract'}});
-  const op={id:'ci-owner',tokenHash:'1'.repeat(64),passwordManagement:true,passwordVerifier:{salt:'synthetic',verifier:'synthetic'},mfaGeneration:'c'.repeat(32),customers:[customer.id],requesterActors:{fixture:r.draft.manifest.actorId}};
+  const op={id:'ci-owner',tokenHash:'1'.repeat(64),passwordManagement:true as const,passwordVerifier:{salt:'synthetic',verifier:'synthetic'},mfaGeneration:'c'.repeat(32),customers:[customer.id],requesterActors:{fixture:r.draft.manifest.actorId}};
   const portalKey=generateKeyPairSync('ed25519');
   const policy=parsePortalOwnerPolicy({version:2,brokerId:'portal-fixture',ownerId:op.id,revision:'9'.repeat(64),publicKey:portalKey.publicKey.export({format:'der',type:'spki'}).toString('base64'),customers:op.requesterActors},op);
   const endpoint={...ownerTarget,user:'fixture-reader'};

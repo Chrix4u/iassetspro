@@ -20,11 +20,17 @@ The customer audit determines completion. Activation remains a separate
 customer action. No local PC, archive download or second owner account is
 part of the license change.
 
-The portal trusts its authenticated session and sends only request identity,
-session binding and form fields over a private Unix socket. The issuer runs
-as the vendor account to share its locked MFA counter. Its isolated service
-receives an Ed25519 signing key via systemd credentials and a read-only
-preview database connection. Its trust boundary includes the portal account.
+The trusted gateway on loopback port 8789 owns the Super Admin login,
+enrollment, recovery, profile, security, review and confirmation routes.
+It uses the existing portal enrollment under a dedicated service account.
+The private console on loopback port 18789 receives a single-use signed
+identity proof limited to the requested method and path. It cannot read
+the gateway cookie, password verifier, MFA store or authorization key.
+The gateway strips browser identity headers, rejects cross-origin forms,
+restricts scripts to the reviewed enhancements, and prevents the delegated
+console setting cookies. Treat all same-origin HTML as security sensitive.
+Two distinct signing keys are loaded using systemd credentials. The gateway
+can inspect the customer and preview a change but has no mutation credentials.
 The worker reads an independently stored, root-owned policy and receipt,
 checks the signature, current password and MFA generation, exact installation,
 freshness, plan digest, and a current, integrity-checked local database archive.
@@ -36,17 +42,19 @@ authorization path retains its own policy, outbox and recovery requirements.
 
 The fixed GTP units require root-owned configuration in
 `/etc/iassetspro-portal-owner/gtp` with registry, inspection endpoints and
-policy JSON (mode 0640, read group iassetspro-vendor). Only enable the portal
+policy JSON (mode 0640, read group iassetspro-portal-auth). Only enable the portal
 flag after checking the issuer, worker, local backup, deployment lock, narrowly
 scoped database grants, loopback access and the path watcher. Keep the web
 drop-in installed and never supply worker credentials to the web process.
-The issuer and dispatch programs are separate entry points. A browser cannot
+The trusted gateway and dispatch programs are separate entry points. A browser cannot
 submit an authorization envelope. The dispatch program's `--check` mode
 checks its DB identity and reads backup evidence without applying a change.
 
 If a result stays unconfirmed, compare the exact request ID with the customer
 completion event, systemd dispatch log and root execution claim. Do not retry
 an uncertain write or delete its claim. For rollback stop new confirmations
-and check outstanding deliveries before stopping the watcher. Remove the
-enable flag, restore the prior console release and restart the console.
+and check outstanding deliveries before stopping the watcher. Stop the gateway, remove the enable flag and web drop-in, and transfer the
+current owner password, MFA counters and profile back under the original
+private account with the same strict modes. Never restore stale MFA counters.
+Restore the prior console release and restart the console.
 Return the worker role to NOLOGIN when idle. Retain receipts and claims.

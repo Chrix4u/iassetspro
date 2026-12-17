@@ -9,7 +9,7 @@ import {parseRequestReceipt,type RequestReceipt} from './vendor-request-ledger';
 import type {OwnerMfaStore} from './vendor-owner-mfa-store';
 import type {VendorCustomer} from './vendor-customer-registry';
 import type {InspectionEndpoint} from './vendor-inspection-target';
-export const portalOutboxRoot='/var/lib/iassetspro-vendor-console/portal-owner-outbox';
+export const portalOutboxRoot='/var/lib/iassetspro-portal-auth/portal-owner-outbox';
 export const portalPolicyRoot='/etc/iassetspro-portal-owner';
 const sha=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 export function parsePortalOwnerPolicy(raw:unknown,operator:VendorConsoleOperator):OwnerAuthorizationPolicy{

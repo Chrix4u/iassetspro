@@ -1,3 +1,4 @@
+import {privatePortalRoute,type PortalGateway} from './vendor-portal-gateway';
 import {ownerProfileForm,type OwnerProfileStore} from './vendor-owner-profile';
 import {reviewCommercialRequest,type CommercialRequestRegister} from './vendor-commercial-requests';
 import {commercialRequestsPage,commercialRequestPage} from './vendor-commercial-request-views';
@@ -27,7 +28,7 @@ import type { VendorCustomer } from './vendor-customer-registry';
 import type { inspectVendorCustomer } from './vendor-customer-inspection';
 
 type Snapshot = Awaited<ReturnType<typeof inspectVendorCustomer>>;
-export type ConsoleDependencies = { portal?:import('./vendor-portal-client').PortalClient; host: string; httpsProxy?: {host:string; token:string}; operators: () => VendorConsoleOperator[]; mfa?:OwnerMfaStore; passwords?:OwnerPasswordStore; profiles?:OwnerProfileStore; audit: (event: {operatorId:string;action:'list'|'inspect'|'draft'|'requests'|'overview'|'sessions-revoked'|'login'|'logout'|'review'|'commercial'|'commercial-draft'|'mfa-enroll'|'mfa-recovery'|'approval-handoff'|'execution-queue'|'password-change'|'profile-update'|'license-confirm';customerId?:string;outcome:'allowed'|'denied'|'failed'}) => void; commercialJournal?:()=>unknown; commercialRequests?:CommercialRequestRegister; contracts?:()=>ContractReference[]; ownerReview?:(customer:VendorCustomer,receipt:RequestReceipt)=>OwnerTransactionReview|null; ownerBrokerEnabled?:boolean; executionQueue?:ExecutionQueue; approvalHandoff?:{store:ApprovalHandoffStore;authorities:()=>ApprovalAuthority[];target:(customer:VendorCustomer)=>{host:string;port:number;database:string}}; ledger: RequestLedger; statuses: (customer:VendorCustomer,receipts:RequestReceipt[])=>Promise<Map<string,RequestStatus>>; list: () => VendorCustomer[]; inspect: (customer: VendorCustomer) => Promise<Snapshot> };
+export type ConsoleDependencies = { gateway?:PortalGateway; gatewayIdentity?:(proof:unknown,method:string,target:string)=>string|null; portal?:import('./vendor-portal-client').PortalClient; host: string; httpsProxy?: {host:string; token:string}; operators: () => VendorConsoleOperator[]; mfa?:OwnerMfaStore; passwords?:OwnerPasswordStore; profiles?:OwnerProfileStore; audit: (event: {operatorId:string;action:'list'|'inspect'|'draft'|'requests'|'overview'|'sessions-revoked'|'login'|'logout'|'review'|'commercial'|'commercial-draft'|'mfa-enroll'|'mfa-recovery'|'approval-handoff'|'execution-queue'|'password-change'|'profile-update'|'license-confirm';customerId?:string;outcome:'allowed'|'denied'|'failed'}) => void; commercialJournal?:()=>unknown; commercialRequests?:CommercialRequestRegister; contracts?:()=>ContractReference[]; ownerReview?:(customer:VendorCustomer,receipt:RequestReceipt)=>OwnerTransactionReview|null; ownerBrokerEnabled?:boolean; executionQueue?:ExecutionQueue; approvalHandoff?:{store:ApprovalHandoffStore;authorities:()=>ApprovalAuthority[];target:(customer:VendorCustomer)=>{host:string;port:number;database:string}}; ledger: RequestLedger; statuses: (customer:VendorCustomer,receipts:RequestReceipt[])=>Promise<Map<string,RequestStatus>>; list: () => VendorCustomer[]; inspect: (customer: VendorCustomer) => Promise<Snapshot> };
 function sendReceipt(res:ServerResponse,receipt:RequestReceipt){res.setHeader('Content-Type','application/json; charset=utf-8');res.setHeader('Content-Disposition','attachment; filename=license-request-'+receipt.id+'.json');res.statusCode=200;res.end(JSON.stringify(receipt,null,2));}
 async function readDraftForm(req:IncomingMessage,limit=16384){let size=0;const parts:Buffer[]=[];for await(const chunk of req){const b=Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk);size+=b.length;if(size>limit)throw new Error('Request too large');parts.push(b);}return new URLSearchParams(Buffer.concat(parts).toString('utf8'));}
 export function createVendorConsoleHandler(deps:ConsoleDependencies){
@@ -36,7 +37,8 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
  if(proxy&&(!/^iassetsproadmin\.lightworldtech\.com$/.test(proxy.host)||! /^[a-f0-9]{64}$/.test(proxy.token)))throw new Error('Invalid HTTPS proxy configuration');
  const expectedOrigin=proxy?'https://'+proxy.host:'http://'+deps.host;
  const trustedProxy=(req:IncomingMessage)=>{const value=req.headers['x-iassetspro-console-proxy'];return !!proxy&&req.headers.host===proxy.host&&typeof value==='string'&&/^[a-f0-9]{64}$/.test(value)&&timingSafeEqual(Buffer.from(value),Buffer.from(proxy.token));};
- const sessions=createOwnerSessions();
+ if((deps.gateway||deps.gatewayIdentity)&&!proxy||deps.gatewayIdentity&&(deps.gateway||deps.portal||deps.passwords||deps.mfa))throw Error('Separate gateway and view services required');
+ const sessions=createOwnerSessions(Date.now,deps.gateway?.revision);
  let loginWindow=Date.now(),failedLogins=0;
  let busy=false;
  return async(req:IncomingMessage,res:ServerResponse)=>{
@@ -56,7 +58,13 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
   let operator:VendorConsoleOperator|null;
   try{
    const operators=deps.operators();
-   if(proxy){
+   if(deps.gatewayIdentity){
+    if(req.headers.cookie||req.headers.authorization||privatePortalRoute(req.url??''))return send(403,page('Forbidden','<h1>Protected gateway route</h1>'));
+    const id=deps.gatewayIdentity(req.headers['x-iassetspro-owner-proof'],req.method??'',req.url??'');
+    operator=id?operators.find(o=>o.id===id)??null:null;
+    if(!operator)return send(401,page('Unauthorized','<h1>Gateway identity required</h1>'));
+    webOperator=operator;
+   }else if(proxy){
     if((authPath==='/login'||mode!=='login')&&req.method==='POST'){
      if(req.headers.origin!==expectedOrigin||req.headers['content-type']!=='application/x-www-form-urlencoded')return send(403,page('Forbidden','<h1>Same-origin form required</h1>'));
      if(Date.now()-loginWindow>=60000){loginWindow=Date.now();failedLogins=0;}
@@ -83,6 +91,13 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
     if(operator.mfaGeneration&&deps.mfa?.status(operator.id,operator.mfaGeneration).status!=='active'){res.setHeader('Set-Cookie',sessions.revoke(req.headers.cookie));return login(401,'Your session requires authenticator verification.');}
     if(req.method==='GET'&&(authPath==='/login'||mode!=='login'))return redirect(mode==='login'?'/overview':'/security');
     webOperator=operator;
+    if(deps.gateway&&!privatePortalRoute(req.url??'')){
+     const binding=sessions.binding(req.headers.cookie);
+     if(!binding)return redirect('/security');
+     try{await deps.gateway.forward(req,res,operator.id,binding);}
+     catch{if(!res.headersSent)return send(503,page('Unavailable','<h1>Customer information is unavailable</h1>'));res.destroy();}
+     return;
+    }
     if(req.url==='/profile'||req.url==='/profile?saved=1'){
      const current=operator;
      if(req.method==='GET'){
@@ -125,7 +140,7 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
    if(confirmPath){
     const id=confirmPath[1],requestId=confirmPath[2],client=deps.portal;
     const c=client?.customerId===id&&canInspectCustomer(operator,id)&&mayReadRequests(operator,id)?deps.list().find(x=>x.id===id):undefined;
-    const r=c?deps.ledger.get(requestId,c,operator):null;
+    const r=c?deps.gateway?await deps.gateway.receipt(requestId,c,operator,sessions.binding(req.headers.cookie)??''):deps.ledger.get(requestId,c,operator):null;
     const binding=sessions.binding(req.headers.cookie);
     if(req.method!=='POST'||!client||!c||c.profile!=='full'||!binding||!operator.mfaGeneration||!r||r.draft.requestedBy!==operator.id||operator.requesterActors?.[id]!==r.draft.manifest.actorId){
      deps.audit({operatorId:operator.id,action:'license-confirm',customerId:id,outcome:'denied'});
@@ -137,7 +152,7 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
      const challengeId=form.get('challengeId')??'',reviewFingerprint=form.get('reviewFingerprint')??'',factor=form.get('factor')??'';
      if([...form.keys()].sort().join(',')!=='challengeId,confirmed,factor,reviewFingerprint'||form.get('confirmed')!=='yes'||! /^[a-f0-9]{64}$/.test(challengeId)||! /^[a-f0-9]{64}$/.test(reviewFingerprint)||! /^\d{6}$/.test(factor))throw Error('Exact confirmation required');
      if((await deps.statuses(c,[r])).get(r.id)!=='not-confirmed'||sessions.get(req.headers.cookie,deps.operators())?.id!==operator.id||sessions.binding(req.headers.cookie)!==binding)throw Error('Review no longer current');
-     const result=await client.send({action:'confirm',customerId:id,requestId,ownerId:operator.id,sessionBinding:binding,challengeId,reviewFingerprint,factor,confirmed:true});
+     const result=await client.send({action:'confirm',customerId:id,requestId,ownerId:operator.id,sessionBinding:binding,challengeId,reviewFingerprint,factor,confirmed:true},r);
      if(result.state!=='pending')throw Error('Confirmation unavailable');
      deps.audit({operatorId:operator.id,action:'license-confirm',customerId:id,outcome:'allowed'});
      return redirect(path);
@@ -249,14 +264,14 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
    if(draftPath){if(draftPath[4]&&req.method!=='POST')return send(405,page('Method not allowed','<h1>Submit the licensing form to review a request</h1>'));const customer=canInspectCustomer(operator,draftPath[1])&&Object.hasOwn(operator.requesterActors??{},draftPath[1])?deps.list().find(c=>c.id===draftPath[1]):undefined;
     if(!customer||customer.profile!=='full'){deps.audit({operatorId:operator.id,action:'draft',customerId:draftPath[1],outcome:'denied'});return send(404,page('Not found','<h1>License request unavailable</h1>'));}
     if(busy)return send(503,page('Busy','<h1>Another inspection is in progress</h1>'));busy=true;
-    try{const snapshot=await deps.inspect(customer),registry=deps.contracts?.()??[],options=contractOptions(customer,registry,deps.ledger.list(customer,operator));if(req.method==='GET'){res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");const preset=draftPath[2]?new URLSearchParams({action:'renew',module:draftPath[2]}):draftPath[3]?new URLSearchParams({reference:draftPath[3]}):undefined;if(draftPath[3]&&!options.some(o=>o.code===draftPath[3]))return send(404,page('Not found','<h1>Contract reference unavailable</h1>'));if(draftPath[2]&&!snapshot.modules.some(m=>m.code===draftPath[2]&&!m.core&&m.allowed&&!m.requiresReview&&m.validFrom&&m.validUntil))return send(404,page('Not found','<h1>Renewal unavailable</h1>'));return send(200,draftPage(snapshot,operator,preset,false,options,!!proxy&&deps.portal?.customerId===customer.id));}
-      let draft,form:URLSearchParams|undefined;try{if(draftPath[2]||draftPath[3])throw new Error('Post to canonical request form');form=await readDraftForm(req);validateContractReference(form.get('reference'),customer,registry);draft=createLicenseDraft(customer,operator,snapshot,form);}catch{deps.audit({operatorId:operator.id,action:'draft',customerId:customer.id,outcome:'denied'});return send(400,draftPage(snapshot,operator,form,true,options,!!proxy&&deps.portal?.customerId===customer.id));}
+    try{const snapshot=await deps.inspect(customer),registry=deps.contracts?.()??[],options=contractOptions(customer,registry,deps.ledger.list(customer,operator));if(req.method==='GET'){res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");const preset=draftPath[2]?new URLSearchParams({action:'renew',module:draftPath[2]}):draftPath[3]?new URLSearchParams({reference:draftPath[3]}):undefined;if(draftPath[3]&&!options.some(o=>o.code===draftPath[3]))return send(404,page('Not found','<h1>Contract reference unavailable</h1>'));if(draftPath[2]&&!snapshot.modules.some(m=>m.code===draftPath[2]&&!m.core&&m.allowed&&!m.requiresReview&&m.validFrom&&m.validUntil))return send(404,page('Not found','<h1>Renewal unavailable</h1>'));return send(200,draftPage(snapshot,operator,preset,false,options,!!proxy&&(deps.portal?.customerId===customer.id||!!deps.gatewayIdentity&&customer.id==='gtp')));}
+      let draft,form:URLSearchParams|undefined;try{if(draftPath[2]||draftPath[3])throw new Error('Post to canonical request form');form=await readDraftForm(req);validateContractReference(form.get('reference'),customer,registry);draft=createLicenseDraft(customer,operator,snapshot,form);}catch{deps.audit({operatorId:operator.id,action:'draft',customerId:customer.id,outcome:'denied'});return send(400,draftPage(snapshot,operator,form,true,options,!!proxy&&(deps.portal?.customerId===customer.id||!!deps.gatewayIdentity&&customer.id==='gtp')));}
       const receipt=deps.ledger.submit(draft);deps.audit({operatorId:operator.id,action:'draft',customerId:customer.id,outcome:'allowed'});return draftPath[4]?redirect('/customer/'+encodeURIComponent(customer.id)+'/requests/'+receipt.id+'/review'):sendReceipt(res,receipt);
     }finally{busy=false;}}
    const review=/^\/customer\/([a-zA-Z0-9_-]{1,63})\/requests\/([a-f0-9]{64})\/review$/.exec(req.url??'');
    if(review){
     const c=canInspectCustomer(operator,review[1])&&mayReadRequests(operator,review[1])?deps.list().find(c=>c.id===review[1]):undefined;
-    const receipt=c?deps.ledger.get(review[2],c,operator):null;
+    const receipt=c?deps.gateway?await deps.gateway.receipt(review[2],c,operator,sessions.binding(req.headers.cookie)??''):deps.ledger.get(review[2],c,operator):null;
     if(!c||!receipt){deps.audit({operatorId:operator.id,action:'review',customerId:review[1],outcome:'denied'});return send(404,page('Not found','<h1>Request unavailable</h1>'));}
     if(busy)return send(503,page('Busy','<h1>Another inspection is in progress</h1>'));busy=true;
     try{const started=Date.now(),snapshot=await deps.inspect(c);let status:RequestStatus='unavailable';try{if(Date.now()-started<2000)status=(await deps.statuses(c,[receipt])).get(receipt.id)??'unavailable';}catch{deps.audit({operatorId:operator.id,action:'review',customerId:c.id,outcome:'failed'});}deps.audit({operatorId:operator.id,action:'review',customerId:c.id,outcome:'allowed'});if(proxy&&deps.portal?.customerId===c.id){
@@ -264,7 +279,7 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
       let result:import('./vendor-portal-client').PortalResult|undefined;
       if(status==='not-confirmed'&&binding&&operator.mfaGeneration&&receipt.draft.requestedBy===operator.id&&operator.requesterActors?.[c.id]===receipt.draft.manifest.actorId&&sessions.get(req.headers.cookie,deps.operators())?.id===operator.id){
        try{
-        result=await deps.portal.send({action:'begin',customerId:c.id,requestId:receipt.id,ownerId:operator.id,sessionBinding:binding});
+        result=await deps.portal.send({action:'begin',customerId:c.id,requestId:receipt.id,ownerId:operator.id,sessionBinding:binding},receipt);
         if(result.state==='pending')res.setHeader('Refresh','4');
        }catch{deps.audit({operatorId:operator.id,action:'review',customerId:c.id,outcome:'failed'});}
       }

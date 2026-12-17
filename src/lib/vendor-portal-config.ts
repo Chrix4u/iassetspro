@@ -6,9 +6,9 @@ import {createOwnerPasswordStore} from './vendor-owner-password-store';
 import {parseConsoleOperators,canInspectCustomer} from './vendor-console-operators';
 import {readProtectedReceipt} from './vendor-protected-receipt';
 
-export const consoleRoot='/var/lib/iassetspro-vendor-console';
+export const consoleRoot='/var/lib/iassetspro-portal-auth';
 export const portalCustomer='gtp';
-export function portalConfiguration(uid:number){
+export function portalConfiguration(uid:number,viewUid?:number){
  if(!Number.isSafeInteger(uid)||uid<=0)throw Error('Dedicated operator uid required');
  const read=(name:string)=>JSON.parse(readBrokerFile(portalPolicyRoot+'/'+portalCustomer,name,0,0o750,0o640,262144).toString('utf8'));
  const customers=parseVendorRegistry(read('registry.json')),customer=customers.find(x=>x.id===portalCustomer);
@@ -23,5 +23,5 @@ export function portalConfiguration(uid:number){
   return {operator,policy};
  }
  current();
- return {customer,target,current,receipt:(id:string)=>readProtectedReceipt(consoleRoot+'/requests',uid,id)};
+ return {customer,target,current,passwords,receipt:(id:string)=>readProtectedReceipt('/var/lib/iassetspro-vendor-console/requests',viewUid??0,id)};
 }

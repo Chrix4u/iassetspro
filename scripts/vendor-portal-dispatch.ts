@@ -5,7 +5,9 @@ import {PrismaClient} from '@prisma/client';
 import {PrismaPg} from '@prisma/adapter-pg';
 import {command,withDeploymentLock} from './customer-commissioning-inputs';
 import {portalConfiguration} from '../src/lib/vendor-portal-config';
-import {portalOutboxRoot} from '../src/lib/vendor-integrated-owner';
+import {portalOutboxRoot,verifyPortalOwnerAuthorization} from '../src/lib/vendor-integrated-owner';
+import {withExecutorLifecycle} from '../src/lib/vendor-executor-lifecycle';
+import {executorWindow} from './vendor-portal-executor-window';
 import {pendingOwnerDeliveries} from '../src/lib/vendor-owner-broker-files';
 import {dispatchPortalLicense} from '../src/lib/vendor-portal-dispatch';
 import {ownerExecutionDependencies} from '../src/lib/vendor-owner-execution';
@@ -33,14 +35,28 @@ async function main(){
   const cfg=portalConfiguration(uid,Number(command('/usr/bin/id',['-u','iassetspro-vendor']))),{customer,target}=cfg;
   const attempts=createExecutionAttempts('/var/lib/iassetspro-vendor-worker/gtp/execution-attempts');
   const jobs=pendingOwnerDeliveries(portalOutboxRoot,uid,customer.id).filter(j=>!attempts.has(j.receipt.id));
+  // Reject unverified envelopes before opening the restricted DB role.
+  const eligible=mode==='--check'?jobs:jobs.filter(job=>{
+   try{
+    const receipt=cfg.receipt(job.receipt.id);
+    if(JSON.stringify(receipt)!==JSON.stringify(job.receipt))throw Error('Receipt changed');
+    verifyPortalOwnerAuthorization(job.envelope,cfg.current().policy,receipt,job.review,customer,target);
+    return true;
+   }catch{
+    console.error(JSON.stringify({status:'review-required',customerId:customer.id,requestId:job.receipt.id}));
+    process.exitCode=1;return false;
+   }
+  });
+  if(mode==='--dispatch'&&!eligible.length){console.log(JSON.stringify({status:'no-eligible-authorizations'}));return;}
   const user='iassetspro_gtp_license_executor';
   const connectionString=verifyPreviewConnection(process.env.DATABASE_URL??'',target,user);
+  await withExecutorLifecycle(executorWindow(),async()=>{
   const db=new PrismaClient({adapter:new PrismaPg({connectionString,connectionTimeoutMillis:5000,max:1})});
   try{
    const [role]=await db.$queryRaw<{ok:boolean}[]>`SELECT current_database()=${customer.database} AND current_user=${user} AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls) AND NOT EXISTS (SELECT 1 FROM pg_auth_members WHERE member=r.oid) AS ok FROM pg_roles r WHERE rolname=current_user`;
    if(!role?.ok)throw Error('Restricted executor required');
    if(mode==='--check'){await checkBackup();console.log(JSON.stringify({status:'checked',pending:jobs.length}));return;}
-   for(const job of jobs){
+   for(const job of eligible){
     const receipt=()=>cfg.receipt(job.receipt.id);
     try{
      const status=await dispatchPortalLicense(job,{customer,target,receipt,policy:()=>cfg.current().policy,
@@ -49,6 +65,7 @@ async function main(){
     }catch{console.error(JSON.stringify({status:'review-required',customerId:customer.id,requestId:job.receipt.id}));process.exitCode=1;}
    }
   }finally{await db.$disconnect();}
+  });
  });
 }
 main().catch(()=>{console.error('Portal dispatch unavailable. Check credentials, installation, backup and deployment lock.');process.exitCode=1;});

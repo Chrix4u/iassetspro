@@ -1,6 +1,7 @@
 [Unit]
 Description=Verify and apply a signed GTP Super Admin license change
-After=network.target
+After=network.target iassetspro-portal-executor.socket iassetspro-portal-executor-recovery.timer
+Requires=iassetspro-portal-executor.socket iassetspro-portal-executor-recovery.timer
 ConditionPathExists=/etc/iassetspro-portal-owner/gtp/enabled
 
 [Service]
@@ -9,6 +10,8 @@ WorkingDirectory=/opt/iassetspro-vendor-console/current
 EnvironmentFile=/etc/iassetspro-vendor-worker/gtp/operator.env
 Environment=NODE_ENV=production
 ExecStart=/usr/local/bin/bun --no-env-file scripts/vendor-portal-dispatch.js --dispatch
+StateDirectory=iassetspro-gtp-executor-window
+StateDirectoryMode=0700
 UMask=0077
 TimeoutStartSec=210
 PrivateTmp=yes

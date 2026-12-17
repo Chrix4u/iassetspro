@@ -58,3 +58,22 @@ current owner password, MFA counters and profile back under the original
 private account with the same strict modes. Never restore stale MFA counters.
 Restore the prior console release and restart the console.
 Return the worker role to NOLOGIN when idle. Retain receipts and claims.
+
+### Automatic GTP executor control
+
+Install the root-only `iassetspro-portal-executor.socket`, its instance
+service, and the independent recovery service/timer from the verified
+runtime. The role controller runs as the already commissioned GTP
+PostgreSQL OS administrator and accepts only the fixed OPEN/CLOSE protocol
+from a root peer. The dispatch process retains its original capabilities
+and holds the deployment lock throughout the lease. Signed receipts are
+checked before a dispatch opens the role, and again at execution. The
+root dispatch state directory records a durable recovery obligation before
+opening; the controller closes and checks the role and any sessions before
+acknowledging CLOSE. A second controller lock prevents concurrent leases.
+The recovery timer also closes an idle role independently of requests,
+including after process death/reboot; it defers while dispatch or deployment
+holds the lock. Inspect recovery/instance failures in the journal before
+enabling the portal. The timer and socket must be enabled and verified
+before enabling the path watcher. No administrator credentials or extra
+capabilities are supplied to the web gateway or dispatch process.

@@ -1,0 +1,25 @@
+[Unit]
+Description=Bounded GTP executor authorization lease
+After=iassetspro-customer-gtp-postgres.service
+
+[Service]
+User=iap-9bad28e41d56ae4e19a8
+Group=iap-9bad28e41d56ae4e19a8
+ExecStart=/usr/bin/python3 -I -B /opt/iassetspro-vendor-console/current/ops/iassetspro-portal-executor.py --serve
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+StateDirectory=iassetspro-gtp-executor-control
+StateDirectoryMode=0700
+UMask=0077
+RuntimeMaxSec=240
+TimeoutStopSec=30
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX
+InaccessiblePaths=-/etc/lightworld -/etc/iassetspro-vendor-worker -/var/lib/iassetspro-portal-auth -/var/lib/iassetspro-vendor-console
+LimitCORE=0

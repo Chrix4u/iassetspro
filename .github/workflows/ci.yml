@@ -138,6 +138,19 @@ jobs:
       - name: Run unit tests
         run: bun run test
 
+      - name: Verify GTP executor isolation in a disposable PostgreSQL cluster
+        shell: bash
+        run: |
+          set -euo pipefail
+          pg_bin="$(find /usr/lib/postgresql -path '*/bin/initdb' -print 2>/dev/null | sort -V | tail -1 | xargs -r dirname || true)"
+          if [[ -z "$pg_bin" ]]; then
+            sudo apt-get update
+            sudo apt-get install -y postgresql
+            pg_bin="$(find /usr/lib/postgresql -path '*/bin/initdb' -print 2>/dev/null | sort -V | tail -1 | xargs -r dirname || true)"
+          fi
+          test -x "$pg_bin/initdb"
+          sudo python3 scripts/verify-vendor-executor-lifecycle.py "$pg_bin" postgres
+
   inventory-migration-preflight:
     name: Inventory Migration Preflight
     runs-on: ubuntu-24.04

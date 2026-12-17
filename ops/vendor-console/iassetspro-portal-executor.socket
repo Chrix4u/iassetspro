@@ -1,0 +1,14 @@
+[Unit]
+Description=Root-only GTP license executor control socket
+
+[Socket]
+ListenStream=/run/iassetspro-gtp-executor.sock
+SocketMode=0600
+SocketUser=root
+SocketGroup=root
+Accept=yes
+MaxConnections=1
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

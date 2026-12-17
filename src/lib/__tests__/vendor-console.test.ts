@@ -374,7 +374,7 @@ it('keeps owner MFA and live completion in the portal and rejects foreign or dup
   const time=new Date().toISOString();
   send.mockResolvedValueOnce({state:'review',item:{challengeId,expiresAt:time,review:{kind:'owner_transaction_preview',requestId:id,customerId:customer.id,observedAt:time,expiresAt:time,planDigest:'a'.repeat(64),reviewFingerprint,modules:[{code:'repairs',currentLicensed:true,currentActivated:true,currentFrom:null,currentUntil:null,nextLicensed:false,nextActivated:false,nextFrom:null,nextUntil:null,companyLicense:'revoke'}]}}});
   const ui=await call(review,session);
-  expect(ui.body).toContain('Confirm and apply');expect(ui.body).toContain('Super Admin authenticator code');
+  expect(ui.body).toContain('id="run-license-change">Run — Confirm and apply');expect(ui.body).toContain('Super Admin authenticator code');
   expect(ui.body).not.toContain('iassetsproauth.');expect(ui.body).not.toContain('<script>unsafe');
   const body=new URLSearchParams({challengeId,reviewFingerprint,factor:'654321',confirmed:'yes'}).toString();
   expect((await call(confirm,{...session,origin:'https://other.example'},'POST',body)).status).toBe(403);
@@ -383,7 +383,7 @@ it('keeps owner MFA and live completion in the portal and rejects foreign or dup
   send.mockResolvedValue({state:'pending'});
   expect((await call(confirm,session,'POST',body)).headers.location).toBe(review);
   expect(send.mock.calls[1][0].sessionBinding).toEqual(send.mock.calls[0][0].sessionBinding);
-  const pending=await call(review,session);expect(pending.headers.refresh).toBe('4');expect(pending.body).not.toContain('License change recorded');
+  const pending=await call(review,session);expect(pending.headers.refresh).toBe('4');expect(pending.body).not.toContain('License change recorded');expect(pending.body).not.toContain('id="run-license-change"');
   statuses.mockResolvedValue(new Map([[id,'completed']]));
   expect((await call(review,session)).body).toContain('License change recorded');
   expect((await call(confirm,session,'POST',body)).status).toBe(409);

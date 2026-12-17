@@ -1,0 +1,40 @@
+[Unit]
+Description=iAssetsPro GTP Super Admin MFA and read-only license preview
+After=network.target
+ConditionPathExists=/etc/iassetspro-portal-owner/gtp/policy.json
+
+[Service]
+Type=simple
+User=iassetspro-vendor
+Group=iassetspro-vendor
+WorkingDirectory=/opt/iassetspro-vendor-console/current
+RuntimeDirectory=iassetspro-portal-issuer-gtp
+RuntimeDirectoryMode=0700
+UMask=0077
+LoadCredential=issuer.key:/etc/iassetspro-vendor-worker/gtp/portal-issuer.key
+EnvironmentFile=/etc/iassetspro-vendor-worker/gtp/preview.env
+Environment=NODE_ENV=production
+ExecStart=/usr/local/bin/bun --no-env-file scripts/vendor-portal-issuer.js
+Restart=on-failure
+RestartSec=5
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectProc=invisible
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+InaccessiblePaths=-/etc/lightworld -/etc/iassetspro-vendor-worker -/var/lib/iassetspro-vendor-worker
+ReadWritePaths=/var/lib/iassetspro-vendor-console/mfa /var/lib/iassetspro-vendor-console/portal-owner-outbox
+LimitCORE=0
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

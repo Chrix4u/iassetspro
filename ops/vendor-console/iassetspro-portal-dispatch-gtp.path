@@ -1,0 +1,9 @@
+[Unit]
+Description=Monitor newly confirmed GTP Super Admin license changes
+
+[Path]
+PathChanged=/var/lib/iassetspro-vendor-console/portal-owner-outbox
+Unit=iassetspro-portal-dispatch-gtp.service
+
+[Install]
+WantedBy=multi-user.target

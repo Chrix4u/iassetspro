@@ -1,3 +1,4 @@
+import {createPortalClient} from '../src/lib/vendor-portal-client';
 import {createOwnerProfileStore} from '../src/lib/vendor-owner-profile';
 import {createCommercialRequestRegister} from '../src/lib/vendor-commercial-requests';
 import {createOwnerReviewReader} from '../src/lib/vendor-owner-review-store';
@@ -49,13 +50,19 @@ async function main(){
  if(requiredMfa.length&&!httpsProxy)throw new Error('Enrolled owner requires HTTPS console');
  const mfa=requiredMfa.length?createOwnerMfaStore(join(root,'mfa'),uid,readPrivateMfaFile(join(root,'mfa-master.key'),uid,32)):undefined;
  for(const o of requiredMfa)mfa!.status(o.id,o.mfaGeneration!);
+ let portal:ReturnType<typeof createPortalClient>|undefined;
+ try{
+  const flag=lstatSync('/etc/iassetspro-portal-owner/gtp/enabled');
+  if(!flag.isFile()||flag.uid!==0||(flag.mode&0o022)||!httpsProxy||!passwords||!mfa||!configured.find(c=>c.id==='gtp'&&c.profile==='full'))throw Error('Uncommissioned portal');
+  portal=createPortalClient();
+ }catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}
  const withCustomer=async<T>(customer:ReturnType<typeof list>[number],fn:(db:PrismaClient,endpoint:InspectionEndpoint)=>Promise<T>)=>{
    const endpoint=endpoints().get(customer.id);if(!endpoint||endpoint.database!==customer.database)throw new Error('Target mismatch');
    const url=verifyInspectionConnection(file(customer.id+'.dsn',8192).trim(),endpoint);
    const db=new PrismaClient({adapter:new PrismaPg({connectionString:url,connectionTimeoutMillis:5000,max:1})});try{return await fn(db,endpoint);}finally{await db.$disconnect();}
  };
  if(mode==='--check'){if(!configured.length)throw new Error('No installation configured');for(const customer of configured)await withCustomer(customer,(db,endpoint)=>inspectVendorCustomer(db,customer,endpoint));console.log(JSON.stringify({checked:configured.length,status:'configuration-verified',listener:false}));return;}
- const server=createServer({maxHeaderSize:8192,requestTimeout:15000,headersTimeout:10000},createVendorConsoleHandler({host,httpsProxy,operators,mfa,passwords,profiles,list,ledger,contracts,approvalHandoff,executionQueue,ownerReview,ownerBrokerEnabled,commercialRequests,commercialJournal:()=>JSON.parse(file('commercial-journal.json',16*1024*1024)),audit:event=>console.log(JSON.stringify({type:'vendor_console_access',at:new Date().toISOString(),...event})),inspect:customer=>withCustomer(customer,(db,endpoint)=>inspectVendorCustomer(db,customer,endpoint)),statuses:(customer,receipts)=>withCustomer(customer,(db,endpoint)=>inspectRequestStatuses(db,customer,receipts,endpoint))}));server.maxConnections=20;server.keepAliveTimeout=2000;server.listen(port,'127.0.0.1',()=>console.log('Private read-only vendor console listening on '+host));
+ const server=createServer({maxHeaderSize:8192,requestTimeout:15000,headersTimeout:10000},createVendorConsoleHandler({host,httpsProxy,portal,operators,mfa,passwords,profiles,list,ledger,contracts,approvalHandoff,executionQueue,ownerReview,ownerBrokerEnabled,commercialRequests,commercialJournal:()=>JSON.parse(file('commercial-journal.json',16*1024*1024)),audit:event=>console.log(JSON.stringify({type:'vendor_console_access',at:new Date().toISOString(),...event})),inspect:customer=>withCustomer(customer,(db,endpoint)=>inspectVendorCustomer(db,customer,endpoint)),statuses:(customer,receipts)=>withCustomer(customer,(db,endpoint)=>inspectRequestStatuses(db,customer,receipts,endpoint))}));server.maxConnections=20;server.keepAliveTimeout=2000;server.listen(port,'127.0.0.1',()=>console.log('Private read-only vendor console listening on '+host));
  server.on('error',()=>{console.error('Private vendor console could not bind');process.exitCode=1;});
 }
 main().catch(()=>{console.error('Vendor console refused: verify dedicated operator account, private registry, connection permissions and port.');process.exitCode=1;});

@@ -352,3 +352,41 @@ describe('private vendor browser console HTTP boundary',()=>{
  });
 
 });
+
+it('keeps owner MFA and live completion in the portal and rejects foreign or duplicate confirmation fields',async()=>{
+ const proxy={host:'iassetsproadmin.lightworldtech.com',token:'c'.repeat(64)};
+ const headers={host:proxy.host,'x-iassetspro-console-proxy':proxy.token,'content-type':'application/x-www-form-urlencoded',origin:'https://'+proxy.host};
+ const op={...records[0],mfaGeneration:'f'.repeat(32)};
+ const send=vi.fn<NonNullable<ConsoleDependencies['portal']>['send']>();
+ const mfa={verify:vi.fn(()=>true),status:()=>({status:'active',recoveryRemaining:1})} as unknown as NonNullable<ConsoleDependencies['mfa']>;
+ handler=createVendorConsoleHandler({host,httpsProxy:proxy,operators:()=>[op],audit,list,inspect,ledger,statuses,mfa,portal:{customerId:customer.id,send}});
+ try{
+  const login=await call('/login',headers,'POST','username=vendor&password='+token+'&factor=123456');
+  const session={...headers,cookie:login.headers['set-cookie']![0].split(';')[0]};
+  const path='/customer/pilot/license-draft';
+  const draft=await call(path,session);
+  expect(draft.body).toContain('Review changes');expect(draft.body).not.toContain('Separate privileged operation');
+  const saved=await call(path+'?review=1',session,'POST','module=repairs&action=revoke&reference=portal-test');
+  expect(saved.status).toBe(303);
+  const review=saved.headers.location!,id=review.split('/')[4],confirm=review.replace(/review$/,'confirm');
+  statuses.mockResolvedValue(new Map([[id,'not-confirmed']]));
+  const challengeId='1'.repeat(64),reviewFingerprint='2'.repeat(64);
+  const time=new Date().toISOString();
+  send.mockResolvedValueOnce({state:'review',item:{challengeId,expiresAt:time,review:{kind:'owner_transaction_preview',requestId:id,customerId:customer.id,observedAt:time,expiresAt:time,planDigest:'a'.repeat(64),reviewFingerprint,modules:[{code:'repairs',currentLicensed:true,currentActivated:true,currentFrom:null,currentUntil:null,nextLicensed:false,nextActivated:false,nextFrom:null,nextUntil:null,companyLicense:'revoke'}]}}});
+  const ui=await call(review,session);
+  expect(ui.body).toContain('Confirm and apply');expect(ui.body).toContain('Super Admin authenticator code');
+  expect(ui.body).not.toContain('iassetsproauth.');expect(ui.body).not.toContain('<script>unsafe');
+  const body=new URLSearchParams({challengeId,reviewFingerprint,factor:'654321',confirmed:'yes'}).toString();
+  expect((await call(confirm,{...session,origin:'https://other.example'},'POST',body)).status).toBe(403);
+  expect((await call(confirm,session,'POST',body+'&factor=654321')).status).toBe(409);
+  expect(send).toHaveBeenCalledTimes(1);
+  send.mockResolvedValue({state:'pending'});
+  expect((await call(confirm,session,'POST',body)).headers.location).toBe(review);
+  expect(send.mock.calls[1][0].sessionBinding).toEqual(send.mock.calls[0][0].sessionBinding);
+  const pending=await call(review,session);expect(pending.headers.refresh).toBe('4');expect(pending.body).not.toContain('License change recorded');
+  statuses.mockResolvedValue(new Map([[id,'completed']]));
+  expect((await call(review,session)).body).toContain('License change recorded');
+  expect((await call(confirm,session,'POST',body)).status).toBe(409);
+  expect(JSON.stringify(audit.mock.calls)).not.toContain('654321');
+ }finally{handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses});}
+});

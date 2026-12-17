@@ -1,3 +1,5 @@
+import {dispatchPortalLicense} from '../src/lib/vendor-portal-dispatch';
+import {createIntegratedOwnerAuthority,parsePortalOwnerPolicy} from '../src/lib/vendor-integrated-owner';
 import {buildOwnerReviewArtifact,readOwnerReviewArtifact} from '../src/lib/vendor-owner-review';
 import {ownerAuthorizationSigningBytes,parseOwnerAuthorizationPolicy,verifyOwnerLicenseAuthorization} from '../src/lib/vendor-owner-authorization';
 import {ownerExecutionDependencies} from '../src/lib/vendor-owner-execution';
@@ -139,6 +141,29 @@ async function main(){
  console.log('Owner authorization audit and stale replay denial verified in disposable PostgreSQL; privileged fixture DB owner rejected by the independent fence checker.');
 
 
+
+ // Use the disposable CI customer for the full Super Admin signature, dispatch,
+ // database change and audit path. No production credentials or backup access.
+ {
+  const r=ledger.submit({draftOnly:true,customerId:customer.id,environment:customer.environment,requestedBy:'ci-owner',manifest:{...payload.manifest,reference:'ci-portal-license-contract'}});
+  const op={id:'ci-owner',tokenHash:'1'.repeat(64),passwordManagement:true,passwordVerifier:{salt:'synthetic',verifier:'synthetic'},mfaGeneration:'c'.repeat(32),customers:[customer.id],requesterActors:{fixture:r.draft.manifest.actorId}};
+  const portalKey=generateKeyPairSync('ed25519');
+  const policy=parsePortalOwnerPolicy({version:2,brokerId:'portal-fixture',ownerId:op.id,revision:'9'.repeat(64),publicKey:portalKey.publicKey.export({format:'der',type:'spki'}).toString('base64'),customers:op.requesterActors},op);
+  const endpoint={...ownerTarget,user:'fixture-reader'};
+  const jobs:Parameters<typeof dispatchPortalLicense>[0][]=[];
+  const issuer=createIntegratedOwnerAuthority({policy:()=>policy,key:portalKey.privateKey,mfa:{status:()=>({status:'active',recoveryRemaining:1}),verify:(_id,_g,mode,code)=>mode==='login'&&code==='123456'},target:()=>endpoint,preview:async()=>ownerExecutor.preview(parseVendorManifest(r.draft.manifest)),deliver:(receipt,review,envelope)=>jobs.push({receipt,review,envelope}),pending:()=>jobs.length>0});
+  const ctx={operator:op,receipt:r,customer,sessionBinding:'8'.repeat(64)};
+  const item=await issuer.begin(ctx);
+  issuer.confirm(ctx,{challengeId:item.challengeId,reviewFingerprint:item.review.reviewFingerprint,factor:'123456',confirmed:true});
+  assert.equal(jobs.length,1);
+  let claims=0;
+  const deps={customer,target:endpoint,policy:()=>policy,receipt:()=>r,executor:ownerExecutor,checkBackup:async()=>{},claimed:()=>claims>0,claim:()=>{claims++;}};
+  assert.equal(await dispatchPortalLicense(jobs[0],deps),'completed');
+  assert.equal(await dispatchPortalLicense(jobs[0],deps),'already-completed');
+  assert.equal(claims,1);
+  assert.equal(await db.auditLog.count({where:{entityType:'vendor_license_request_completion',entityId:r.id}}),1);
+  console.log('Super Admin signature, protected execution, exact completion and replay check passed.');
+ }
  await assert.rejects(preflightInspectionRole(db,{customerId:customer.id,host:target.hostname,port:Number(target.port||5432),database:customer.database,user:decodeURIComponent(target.username)}),/least-privilege/);
  console.log('Dedicated inspection preflight refused the privileged CI database owner.');
  const snapshot=await inspectVendorCustomer(db,customer);

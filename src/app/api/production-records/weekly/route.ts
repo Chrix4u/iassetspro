@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { loadEngineeringOutages } from '@/services/engineeringOutageSource.service';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
@@ -62,7 +63,7 @@ export async function GET(request: NextRequest) {
     const limit = Math.min(Math.max(1, Number(searchParams.get('limit') ?? 200)), 500);
 
     // Machine register (scoped) — page window for large registers (§4/P1.7).
-    const where: Record<string, unknown> = {
+    const where: Prisma.AssetWhereInput = {
       isActive: true,
       status: { notIn: ['decommissioned', 'disposed'] },
       ...(departmentId ? { departmentId } : {}),
@@ -77,7 +78,9 @@ export async function GET(request: NextRequest) {
     void applyPlantScope;
 
     const { area: _areaFilter, ...areaWhere } = where;
-    const [total, assets, areas] = await Promise.all([
+    const filteredView = Boolean(statusFilter || discrepancyOnly);
+    const recordScope: Prisma.WeeklyMachineOperatingRecordWhereInput = { year, week, asset: where };
+    const [total, assets, areas, submittedCount, approvedCount, completeCount] = await Promise.all([
       db.asset.count({ where }),
       db.asset.findMany({
         where,
@@ -87,10 +90,14 @@ export async function GET(request: NextRequest) {
           department: { select: { id: true, name: true } },
         },
         orderBy: { assetTag: 'asc' },
-        skip: offset,
-        take: limit,
+        ...(filteredView ? {} : { skip: offset, take: limit }),
       }),
       db.asset.findMany({ where: { ...areaWhere, area: { not: null } }, distinct: ['area'], select: { area: true }, orderBy: { area: 'asc' } }),
+      db.weeklyMachineOperatingRecord.count({ where: { ...recordScope, status: { in: ['submitted', 'approved', 'reconciled'] } } }),
+      db.weeklyMachineOperatingRecord.count({ where: { ...recordScope, status: { in: ['approved','reconciled'] } } }),
+      db.weeklyMachineOperatingRecord.count({ where: { ...recordScope,
+        availableMinutes: { not: null }, totalStoppageMinutes: { not: null }, productionRepairDowntimeMinutes: { not: null },
+      } }),
     ]);
 
     const assetIds = assets.map((a) => a.id);
@@ -107,9 +114,6 @@ export async function GET(request: NextRequest) {
       g.push(o);
       outagesByAsset.set(o.assetId, g);
     }
-
-    let submittedCount = 0;
-    let approvedCount = 0;
 
     const rows = assets.map((asset) => {
       const record = byAsset.get(asset.id) ?? null;
@@ -148,8 +152,6 @@ export async function GET(request: NextRequest) {
         DEFAULT_TOLERANCE,
       );
 
-      if (record && record.status !== 'draft' && record.status !== 'missing') submittedCount += 1;
-      if (record && ['approved', 'reconciled'].includes(record.status)) approvedCount += 1;
 
       return {
         assetId: asset.id,
@@ -189,13 +191,13 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Completion measured against the page-window AND the scoped register total.
+    // Completion counts the complete scoped register, not the visible page.
     const completion = {
       expected: total,
       submitted: submittedCount,
       approved: approvedCount,
-      incomplete: rows.filter((r) => r.inputs.at == null || r.inputs.st == null || r.inputs.dt == null).length,
-      outstanding: rows.filter((r) => r.recordStatus === 'missing' || r.recordStatus === 'draft').length,
+      incomplete: Math.max(0, total - completeCount),
+      outstanding: Math.max(0, total - submittedCount),
     };
 
     return json({
@@ -207,10 +209,10 @@ export async function GET(request: NextRequest) {
         currentIsoWeek: isoWeekOf(new Date()),
         timezone: 'Africa/Accra',
         tolerance: DEFAULT_TOLERANCE,
-        rows: filtered,
+        rows: filteredView ? filtered.slice(offset, offset + limit) : filtered,
         areaOptions: areas.flatMap(a => a.area ? [{ id: a.area, name: a.area }] : []),
         completion,
-        page: { offset, limit, total, filtered: filtered.length },
+        page: { offset, limit, total, filtered: filteredView ? filtered.length : total },
       },
     });
   } catch {

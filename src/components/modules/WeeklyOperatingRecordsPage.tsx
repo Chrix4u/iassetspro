@@ -885,7 +885,7 @@ export function WeeklyOperatingRecordsPage() {
       {/* Server-side pagination footer (P1.7) */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
         <span>
-          Showing rows {pageInfo.offset + 1}–{Math.min(pageInfo.offset + rows.length, pageInfo.total)} of {pageInfo.total}
+          Showing rows {rows.length ? pageInfo.offset + 1 : 0}–{Math.min(pageInfo.offset + rows.length, pageInfo.filtered)} of {pageInfo.filtered}
           {pageInfo.filtered !== pageInfo.total && ` (filtered: ${pageInfo.filtered})`} · virtualized window {firstIdx + 1}–{lastIdx} of {rows.length} · {columns.length} columns · {density} density
         </span>
         <span className="flex items-center gap-1">
@@ -893,7 +893,7 @@ export function WeeklyOperatingRecordsPage() {
             <ChevronLeft className="h-3 w-3" /> Prev page
           </Button>
           <span className="tabular-nums">{Math.floor(pageInfo.offset / pageInfo.limit) + 1}</span>
-          <Button variant="outline" size="sm" className="h-6 px-2 text-xs" disabled={pageInfo.offset + rows.length >= pageInfo.total} onClick={() => setPageInfo((p) => ({ ...p, offset: p.offset + p.limit }))}>
+          <Button variant="outline" size="sm" className="h-6 px-2 text-xs" disabled={pageInfo.offset + rows.length >= pageInfo.filtered} onClick={() => setPageInfo((p) => ({ ...p, offset: p.offset + p.limit }))}>
             Next page <ChevronRight className="h-3 w-3" /></Button>
           <span className="ml-2">Bulk Total Available Time (AT): <Button variant="outline" size="sm" className="h-6 px-2 text-xs" onClick={() => setBulkAtOpen(true)}>Apply to {selectedCount} selected</Button></span>
         </span>

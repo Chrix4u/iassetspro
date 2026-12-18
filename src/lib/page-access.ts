@@ -89,6 +89,8 @@ export const PAGE_PERMISSIONS: Record<string, string[]> = {
   'production-bottlenecks': ['production.view'],
   'production-orders': ['production.view'],
   'production-batches': ['production_batches.view'],
+  'weekly-records': ['production_records.view'],
+  'weekly-reports': ['production_records.view'],
   // Quality
   'quality-inspections': ['quality_inspections.view'],
   'quality-ncr': ['quality_ncr.view'],
@@ -226,6 +228,8 @@ export const PAGE_MODULES: Record<string, string | string[]> = {
   'production-bottlenecks': 'production',
   'production-orders': 'production',
   'production-batches': 'production',
+  'weekly-records': 'repairs',
+  'weekly-reports': 'repairs',
   'quality-inspections': 'quality',
   'quality-ncr': 'quality',
   'quality-audits': 'quality',

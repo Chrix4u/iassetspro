@@ -137,6 +137,7 @@ const modulePermissions: Record<string, string[]> = {
   work_centers: ['view', 'create', 'update'],
   production_targets: ['view', 'create', 'update'],
   production_batches: ['view', 'create', 'update', 'delete'],
+  production_records: ['view', 'create', 'update', 'approve', 'export', 'reconcile'],
 
   // ── UMBRELLA / DOMAIN-LEVEL (for sidebar menu visibility) ──
   iot: ['view'],
@@ -186,6 +187,7 @@ const roleDefinitions = [
   { name: 'Maintenance Supervisor', slug: 'maintenance_supervisor', description: 'Supervise and manage work order execution', level: 70, isSystem: false },
   { name: 'Maintenance Technician', slug: 'maintenance_technician', description: 'Execute assigned maintenance work orders', level: 50, isSystem: false },
   { name: 'Production Manager', slug: 'production_manager', description: 'Full production management and OEE oversight', level: 90, isSystem: false },
+  { name: 'Production Planner', slug: 'production_planner', description: 'Records and submits weekly machine operating information for each reporting week; reconciliation participant', level: 60, isSystem: false },
   { name: 'Production Operator', slug: 'production_operator', description: 'Production data entry and survey completion', level: 30, isSystem: false },
   { name: 'Inventory Manager', slug: 'inventory_manager', description: 'Full inventory, parts, and procurement management', level: 85, isSystem: false },
   { name: 'Store Keeper', slug: 'store_keeper', description: 'Day-to-day store operations and stock management', level: 45, isSystem: false },
@@ -204,6 +206,15 @@ const roleDefinitions = [
 
 const rolePermissionBundles: Record<string, string[]> = {
   // ── 1. ADMIN: all permissions (handled programmatically) ──
+
+  // ── PRODUCTION PLANNER (weekly machine operating records §4) ──
+  production_planner: [
+    'dashboard.view', 'assets.view', 'assets.view_own',
+    'production_records.view', 'production_records.create', 'production_records.update', 'production_records.export',
+    'production.view', 'production_surveys.view',
+    'maintenance_requests.view',
+    'reports.view', 'notifications.view',
+  ],
 
   // ── 2. PLANT MANAGER ──
   plant_manager: [

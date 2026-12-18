@@ -663,6 +663,8 @@ export type PageName =
   | 'production-bottlenecks'
   | 'production-orders'
   | 'production-batches'
+  | 'weekly-records'
+  | 'weekly-reports'
   // Quality (6 subpages)
   | 'quality-inspections'
   | 'quality-ncr'

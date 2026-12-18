@@ -1,3 +1,4 @@
+import { productionMachineWhere } from '@/lib/production-machine-scope';
 import { weekStartsInPeriod } from '@/lib/period-analytics';
 import { loadEngineeringOutages } from '@/services/engineeringOutageSource.service';
 import { NextRequest, NextResponse } from 'next/server';
@@ -91,8 +92,7 @@ export async function GET(request: NextRequest) {
   try {
     // Expected register: active machines in scope (NOT existing records).
     const machineWhere: Record<string, unknown> = {
-      isActive: true,
-      status: { notIn: ['decommissioned', 'disposed'] },
+      ...productionMachineWhere,
     };
     if (plantScope?.plantId) machineWhere.plantId = plantScope.plantId;
     else if (!plantScope.isSystemWide) machineWhere.plantId = { in: plantScope.accessiblePlantIds ?? [] };

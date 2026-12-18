@@ -39,7 +39,7 @@ const session = {
 const ctx = { session, accessiblePlantIds: null };
 const scopedCtx = { session, accessiblePlantIds: ['plant-a'] };
 
-const asset = { id: 'a1', plantId: 'plant-a', departmentId: null, isActive: true };
+const asset = { id: 'a1', plantId: 'plant-a', departmentId: null, isActive: true, parentId: null, status: 'active' };
 
 beforeEach(() => {
   vi.clearAllMocks();

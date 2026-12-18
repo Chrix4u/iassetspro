@@ -1,3 +1,4 @@
+import { isProductionMachine } from '@/lib/production-machine-scope';
 /**
  * P0.1 — Shared weekly-record WRITE service (supplemental corrections).
  *
@@ -95,9 +96,9 @@ export async function writeWeeklyRecord(
 
   const asset = await db.asset.findUnique({
     where: { id: params.assetId },
-    select: { id: true, plantId: true, departmentId: true, area: true, isActive: true },
+    select: { id: true, plantId: true, departmentId: true, area: true, isActive: true, parentId: true, status: true },
   });
-  if (!asset) return { ok: false, failure: { code: 'not_found' } };
+  if (!asset || !isProductionMachine(asset)) return { ok: false, failure: { code: 'not_found' } };
 
   // Tenant isolation: the asset's plant must be inside the actor's scope.
   if (ctx.accessiblePlantIds != null && !ctx.accessiblePlantIds.includes(asset.plantId)) {

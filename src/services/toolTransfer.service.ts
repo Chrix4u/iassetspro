@@ -37,8 +37,7 @@ const transferInclude = {
 async function resolveOriginatingRequestItem(tx: Tx, toolId: string, fromUserId: string, toolPlantId: string) {
   const requests = await tx.repairToolRequest.findMany({
     where: {
-      requestedById: fromUserId,
-      status: 'issued',
+      status: { in: ['issued', 'pending_return'] },
       OR: [{ toolId }, { items: { some: { toolId } } }],
     },
     include: { items: true, workOrder: { select: { plantId: true } } },
@@ -64,6 +63,10 @@ async function resolveOriginatingRequestItem(tx: Tx, toolId: string, fromUserId:
     throw new ToolTransferConflictError('Ambiguous originating tool request; transfer cannot be completed safely');
   }
   const origin = matches[0];
+  if (origin.request.requestedById !== fromUserId || origin.request.status !== 'issued' ||
+      (origin.item && origin.item.quantityIssued - origin.item.quantityReturned - origin.item.quantityTransferred !== 1)) {
+    throw new ToolTransferConflictError('Transfer requires one unambiguous issued unit in sender custody; return pooled or pending-return tools to stores for reissue');
+  }
   if (origin.request.workOrder?.plantId !== toolPlantId ||
       (origin.request.plantId && origin.request.plantId !== toolPlantId)) {
     throw new ToolTransferConflictError('Originating tool custody belongs to a different or unassigned plant');

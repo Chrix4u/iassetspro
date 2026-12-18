@@ -153,7 +153,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const end = parseDate(body.downtimeEnd);
     if (!start) return NextResponse.json({ success: false, error: 'Invalid downtime start' }, { status: 400 });
     if (body.downtimeEnd && !end) return NextResponse.json({ success: false, error: 'Invalid downtime end' }, { status: 400 });
-    if (end && end < start) return NextResponse.json({ success: false, error: 'Downtime end cannot be before start' }, { status: 400 });
+    if (end && end <= start) return NextResponse.json({ success: false, error: 'Downtime end cannot be before start' }, { status: 400 });
+
+    if (start.getTime() > Date.now() || (end && end.getTime() > Date.now())) return NextResponse.json({ success: false, error: 'Downtime timestamps cannot be in the future' }, { status: 400 });
 
     const rawLoss = body.productionLoss == null || body.productionLoss === '' ? null : Number(body.productionLoss);
     if (rawLoss != null && (!Number.isFinite(rawLoss) || rawLoss < 0)) {
@@ -232,8 +234,9 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
     const end = parseDate(body.downtimeEnd, new Date());
     if (!end) return NextResponse.json({ success: false, error: 'Invalid downtime end' }, { status: 400 });
-    if (end < existing.downtimeStart) return NextResponse.json({ success: false, error: 'Downtime end cannot be before start' }, { status: 400 });
+    if (end <= existing.downtimeStart) return NextResponse.json({ success: false, error: 'Downtime end cannot be before start' }, { status: 400 });
 
+    if (end.getTime() > Date.now()) return NextResponse.json({ success: false, error: 'Downtime end cannot be in the future' }, { status: 400 });
     const updated = await db.$transaction(async (tx) => {
       const row = await tx.workOrderDowntime.update({
         where: { id: recordId },

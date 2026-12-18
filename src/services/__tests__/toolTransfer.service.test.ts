@@ -163,6 +163,22 @@ describe('completeToolTransfer', () => {
     expect(tx.tool.updateMany).not.toHaveBeenCalled();
   });
 
+  it('does not reassign a pooled quantity to one recipient', async () => {
+    tx.toolTransferRequest.findUnique.mockResolvedValue(transfer());
+    tx.repairToolRequest.findMany.mockResolvedValue([sourceRequest({quantityIssued:2})]);
+    await expect(completeToolTransfer('xfer-1')).rejects.toThrow('one unambiguous issued unit');
+    expect(tx.tool.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('refuses custody that is pending return or belongs to another holder', async () => {
+    tx.toolTransferRequest.findUnique.mockResolvedValue(transfer());
+    for (const source of [{...sourceRequest(),status:'pending_return'},{...sourceRequest(),requestedById:'other'}]) {
+      tx.repairToolRequest.findMany.mockResolvedValue([source]);
+      await expect(completeToolTransfer('xfer-1')).rejects.toBeInstanceOf(ToolTransferConflictError);
+    }
+    expect(tx.tool.updateMany).not.toHaveBeenCalled();
+  });
+
   it('completes legacy single-tool custody by closing the originating request', async () => {
     tx.toolTransferRequest.findUnique.mockResolvedValue(transfer());
     tx.repairToolRequest.findMany.mockResolvedValue([{

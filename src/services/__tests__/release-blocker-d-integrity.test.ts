@@ -41,7 +41,7 @@ const session = {
   createdAt: new Date(),
 };
 
-const asset = { id: 'a1', plantId: 'plant-a', departmentId: null, isActive: true };
+const asset = { id: 'a1', plantId: 'plant-a', departmentId: null, isActive: true, parentId: null, status: 'active' };
 
 beforeEach(() => {
   vi.clearAllMocks();

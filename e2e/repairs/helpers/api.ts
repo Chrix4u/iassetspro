@@ -21,6 +21,7 @@ const USERS: Record<string, string> = {
   inventory_manager: 'uat_inventory_manager',
   tools_shop_attendant: 'uat_tools_shop_attendant',
   production_manager: 'uat_production_manager',
+  plant_manager: 'uat_plant_manager',
   plant_a_user: 'uat_plant_a_user',
   plant_b_user: 'uat_plant_b_user',
   supervisor_plant_a: 'uat_supervisor_plant_a',

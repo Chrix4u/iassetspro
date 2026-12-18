@@ -50,7 +50,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     const existing = await db.workOrderDowntime.findUnique({
       where: { id },
       include: {
-        workOrder: { select: { plantId: true, assignedSupervisorId: true } },
+        workOrder: { select: { plantId: true, assignedSupervisorId: true, status: true, isLocked: true } },
       },
     });
     if (!existing) return NextResponse.json({ success: false, error: 'Not found' }, { status: 404 });
@@ -70,10 +70,13 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       return NextResponse.json({ success: false, error: 'You can only edit your own downtime records or records you supervise' }, { status: 403 });
     }
 
+    if (existing.workOrder?.isLocked || ['completed','verified','closed','cancelled'].includes(existing.workOrder?.status ?? '')) return NextResponse.json({ success: false, error: 'Finalized repair downtime is locked; use an authorized correction workflow' }, { status: 409 });
+
     const data: Record<string, unknown> = {};
     if (downtimeEnd !== undefined) {
       const end = new Date(downtimeEnd);
       const start = new Date(existing.downtimeStart);
+      if (!Number.isFinite(end.getTime()) || end <= start || end.getTime() > Date.now()) return NextResponse.json({ success: false, error: 'Restoration must be after breakdown and not in the future' }, { status: 400 });
       data.downtimeEnd = end;
       data.durationMinutes = Math.max(0, (end.getTime() - start.getTime()) / 60000);
     }
@@ -106,7 +109,7 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
     const existing = await db.workOrderDowntime.findUnique({
       where: { id },
       include: {
-        workOrder: { select: { plantId: true, assignedSupervisorId: true } },
+        workOrder: { select: { plantId: true, assignedSupervisorId: true, status: true, isLocked: true } },
       },
     });
     if (!existing) return NextResponse.json({ success: false, error: 'Not found' }, { status: 404 });
@@ -124,6 +127,7 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
       return NextResponse.json({ success: false, error: 'You can only delete your own downtime records or records you supervise' }, { status: 403 });
     }
 
+    if (existing.workOrder?.isLocked || ['completed','verified','closed','cancelled'].includes(existing.workOrder?.status ?? '')) return NextResponse.json({ success: false, error: 'Finalized repair downtime cannot be deleted' }, { status: 409 });
     await db.workOrderDowntime.delete({ where: { id } });
 
     await db.auditLog.create({

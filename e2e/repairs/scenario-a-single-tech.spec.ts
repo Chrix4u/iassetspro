@@ -29,6 +29,7 @@ import {
 const BASE = (process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:3000').replace(/\/$/, '');
 
 test('UAT-01: Scenario A — Single-Tech Full Lifecycle', async ({ browser }) => {
+  test.setTimeout(150_000);
   const context: BrowserContext = await browser.newContext();
 
   let mrId = '';
@@ -328,7 +329,7 @@ test('UAT-01: Scenario A — Single-Tech Full Lifecycle', async ({ browser }) =>
       expect(reading.parameterKey).toBe('vibration');
     });
 
-    await test.step('A9: Tool returned and material usage reconciled 2 = 1 consumed + 1 returned', async () => {
+    await test.step('A9: Dual-confirmed tool transfer, recipient return and material reconciliation', async () => {
       const techToken = await getToken('tech_single');
       const storeToken = await getToken('storekeeper');
 
@@ -362,19 +363,48 @@ test('UAT-01: Scenario A — Single-Tech Full Lifecycle', async ({ browser }) =>
       expect(blockedTransfer.status).toBe(403);
       expect(String(blockedTransfer.data.error)).toContain('current tool custodian');
 
-      expect((await apiCall(techToken, 'POST', `/api/repairs/tool-requests/${toolRequestId}`, {
-        action: 'return',
-        returnedItems: [{ itemId: toolLineId, quantityReturned: 1, conditionAtReturn: 'good' }],
-      })).status).toBe(200);
+      const transfer = await apiCall(techToken, 'POST', '/api/repairs/tool-transfers', {
+        toolId: realToolId, toUserId: techAssistantUserId, reason: 'UAT physical custody handover',
+      });
+      expect(transfer.status, JSON.stringify(transfer.data)).toBe(201);
+      const transferId = transfer.data.data.id;
+      const transferPath = `/api/repairs/tool-transfers/${transferId}`;
+      const action = (token: string, action: string, extra = {}) => apiCall(token, 'POST', transferPath, { action, ...extra });
+      expect((await action(otherTechToken, 'storekeeper_approve')).status).toBe(403);
+      const approved = await action(storeToken, 'storekeeper_approve', { toolConditionAtTransfer: 'good' });
+      expect(approved.status).toBe(200);
+      expect(approved.data.data.status).toBe('awaiting_handover');
+      const handed = await action(techToken, 'from_user_accept');
+      expect(handed.status).toBe(200);
+      expect(handed.data.data.status).toBe('awaiting_handover');
+      expect((await apiCall(techToken, 'GET', `/api/repairs/tool-requests/${toolRequestId}`)).data.data.items[0].quantityTransferred).toBe(0);
+      const received = await action(otherTechToken, 'to_user_accept');
+      expect(received.status, JSON.stringify(received.data)).toBe(200);
+      expect(received.data.data.status).toBe('transferred');
+      const original = (await apiCall(techToken, 'GET', `/api/repairs/tool-requests/${toolRequestId}`)).data.data;
+      expect(original.status).toBe('transferred');
+      expect(original.items[0].quantityTransferred).toBe(1);
+      const custodyList = await apiCall(storeToken, 'GET', `/api/repairs/tool-requests?workOrderId=${woId}&limit=100`);
+      expect(custodyList.status).toBe(200);
+      const custody = custodyList.data.data.find((r: any) => r.requestedById === techAssistantUserId && r.source === 'technician_transfer_custody');
+      expect(custody).toBeTruthy();
+      expect(custody.status).toBe('issued');
+      expect(custody.items[0].quantityIssued).toBe(1);
+      expect(custody.items[0].quantityReturned).toBe(0);
+      const blockedCompletion=await expectFailure(techToken,'POST',`/api/work-orders/${woId}/complete`,{notes:'Cannot close while receiver retains the transferred tool'});
+      expect(blockedCompletion.status).toBe(422);
+      expect(blockedCompletion.data.blockers.some((b:{code:string})=>b.code==='TOOLS_ISSUED')).toBe(true);
 
-      const { status: confirmStatus, data: confirmData } = await apiCall(
-        storeToken,
-        'POST',
-        `/api/repairs/tool-requests/${toolRequestId}`,
-        { action: 'storekeeper_confirm_return' },
-      );
+      expect((await apiCall(techToken, 'POST', `/api/repairs/tool-requests/${custody.id}`, { action: 'return', returnedItems: [{ itemId: custody.items[0].id, quantityReturned: 1, conditionAtReturn: 'good' }] })).status).toBe(403);
+      const returnResult = await apiCall(otherTechToken, 'POST', `/api/repairs/tool-requests/${custody.id}`, {
+        action: 'return', returnedItems: [{ itemId: custody.items[0].id, quantityReturned: 1, conditionAtReturn: 'good' }],
+      });
+      expect(returnResult.status, JSON.stringify(returnResult.data)).toBe(200);
+      expect(returnResult.data.data.status).toBe('pending_return');
+      const { status: confirmStatus, data: confirmData } = await apiCall(storeToken, 'POST', `/api/repairs/tool-requests/${custody.id}`, { action: 'storekeeper_confirm_return' });
       expect(confirmStatus).toBe(200);
       expect(confirmData.data.status).toBe('returned');
+      expect((await apiCall(storeToken, 'GET', `/api/repairs/tool-requests/${custody.id}`)).data.data.items[0].quantityReturned).toBe(1);
 
       const { status: consumeStatus } = await apiCall(
         techToken,
@@ -410,6 +440,22 @@ test('UAT-01: Scenario A — Single-Tech Full Lifecycle', async ({ browser }) =>
       expect(Number(materialReq.data.consumedQty)).toBe(1);
       expect(Number(materialReq.data.wastedQty ?? 0)).toBe(0);
       expect(Number(materialReq.data.quantityReturned)).toBe(1);
+    });
+
+    await test.step('A9b: Capture three completed engineering outages and reject invalid or duration-only records', async () => {
+      const token = await getToken('tech_single');
+      const path = `/api/work-orders/${woId}/downtime`;
+      const missingTimes = await apiCall(token, 'POST', '/api/repairs/downtime', { workOrderId: woId, reason: 'Invalid duration-only fixture', durationMinutes: 60 });
+      expect(missingTimes.status).toBe(400);
+      for (const hour of [7, 9, 11]) {
+        const start = new Date(Date.UTC(2025,2,3,hour)).toISOString();
+        const end = new Date(Date.UTC(2025,2,3,hour+1)).toISOString();
+        const logged = await apiCall(token, 'POST', path, { downtimeStart:start, downtimeEnd:end, category:'unplanned', reason:'UAT engineering breakdown and restoration' });
+        expect(logged.status, JSON.stringify(logged.data)).toBe(201);
+        expect(logged.data.data).toMatchObject({ durationMinutes:60, assetId, plantId, downtimeStart:start, downtimeEnd:end });
+      }
+      const invalid = await apiCall(token, 'POST', path, { downtimeStart:'2025-03-03T10:00:00Z',downtimeEnd:'2025-03-03T09:00:00Z',reason:'Invalid reversed interval' });
+      expect(invalid.status).toBe(400);
     });
 
     await test.step('A10: Technician completes WO with authoritative cost snapshot', async () => {
@@ -487,6 +533,59 @@ test('UAT-01: Scenario A — Single-Tech Full Lifecycle', async ({ browser }) =>
       const bytes = new Uint8Array(await res.arrayBuffer());
       expect(bytes.length).toBeGreaterThan(100);
       expect(String.fromCharCode(...bytes.slice(0, 2))).toBe('PK');
+    });
+    await test.step('A16: Real weekly entry, independent review and management reports reconcile with engineering outages', async () => {
+      const production = await getToken('production_manager');
+      const reviewer = await getToken('plant_manager');
+      const path = '/api/production-records/weekly';
+      const period = { assetId, year:2025, week:10 };
+      const record = { at:1440, st:480, dt:180 };
+      const submission = await apiCall(production,'POST',path,{...period,action:'submit',record});
+      expect(submission.status,JSON.stringify(submission.data)).toBe(200);
+      expect(submission.data.data.status).toBe('submitted');
+      const read = await apiCall(production,'GET',path+'?year=2025&week=10&search=UAT-PUMP-001');
+      expect(read.status,JSON.stringify(read.data)).toBe(200);
+      const row = read.data.data.rows.find((r:any)=>r.assetId===assetId);
+      expect(row).toBeTruthy();
+      expect(row.inputs).toEqual(record);
+      expect(row.engineering).toMatchObject({downtimeMinutes:180,failures:3,provisional:false});
+      expect(row.metrics.mtbf.value).toBe(320);
+      expect(row.metrics.mttr.value).toBe(60);
+      expect(row.metrics.availabilityPct.value).toBeCloseTo(84.21,2);
+      expect(row.metrics.utilizationPct.value).toBeCloseTo(66.67,2);
+      expect((await apiCall(production,'POST',path+'/review',{...period,decision:'approve'})).status).toBe(403);
+      const approval=await apiCall(reviewer,'POST',path+'/review',{...period,decision:'approve'});
+      expect(approval.status,JSON.stringify(approval.data)).toBe(200);
+      expect(approval.data.data.status).toBe('approved');
+      expect((await apiCall(production,'POST',path,{...period,action:'save',record:{...record,dt:120}})).status).toBe(409);
+      for(const kind of ['week','month','quarter','year']){
+        const report=await apiCall(production,'GET','/api/production-records/analytics?groupBy=machine&at=2025-03-03&period='+kind);
+        expect(report.status,JSON.stringify(report.data)).toBe(200);
+        const machine=report.data.data.groups.find((g:any)=>g.group==='UAT-PUMP-001');
+        expect(machine).toMatchObject({atTotal:1440,stTotal:480,otTotal:960,dtPTotal:180,dtETotal:180,nfTotal:3,mtbf:320,mttr:60});
+      }
+      const headers={Authorization:'Bearer '+production};
+      const workbook=await fetch(BASE+path+'/excel?mode=reliability&year=2025&week=10&search=UAT-PUMP-001',{headers});
+      expect(workbook.status).toBe(200);
+      const bytes=new Uint8Array(await workbook.arrayBuffer());
+      expect(String.fromCharCode(...bytes.slice(0,2))).toBe('PK');
+      const printable=await fetch(BASE+path+'/report?year=2025&week=10',{headers});
+      expect(printable.status).toBe(200);
+      const html=await printable.text();
+      expect(html).toContain('UAT-PUMP-001');
+      expect(html).toContain('Engineering Downtime (DT-E)');
+      expect(html).toContain('84.21');
+    });
+
+    await test.step('A17: Actual management exports include labor, downtime, costs and resource custody', async () => {
+      const token=await getToken('planner');
+      for(const reportType of ['labor','downtime','cost','asset-history','material-reconciliation','tool-custody','closure-audit']){
+        const response=await fetch(BASE+'/api/repairs/reports/xlsx',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({reportType,filters:{plantId}})});
+        expect(response.status,reportType+' export').toBe(200);
+        const bytes=new Uint8Array(await response.arrayBuffer());
+        expect(bytes.length).toBeGreaterThan(100);
+        expect(String.fromCharCode(...bytes.slice(0,2))).toBe('PK');
+      }
     });
   } finally {
     await context.close();

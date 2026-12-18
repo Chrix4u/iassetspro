@@ -51,6 +51,11 @@ const ROLE_PERMISSIONS: Record<string, string[]> = {
     'time_logs.view', 'time_logs.create',
   ],
 
+  plant_manager: [
+    'production_records.view', 'production_records.approve', 'production_records.reconcile', 'production_records.export',
+    'dashboard.view', 'assets.view', 'reports.view', 'reports.export',
+  ],
+
   production_manager: [
     'production_records.view', 'production_records.create', 'production_records.update', 'production_records.export',
     'dashboard.view', 'dashboard.stats', 'chat.view',

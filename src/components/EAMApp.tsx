@@ -118,6 +118,8 @@ const PAGE_TITLES: Record<string, string> = {
   'production-bottlenecks': 'Bottleneck Analysis',
   'production-orders': 'Production Orders',
   'production-batches': 'Batch Management',
+  'weekly-records': 'Weekly Production Records',
+  'weekly-reports': 'Machine Performance Reports',
   // Quality
   'quality-inspections': 'Inspections',
   'quality-ncr': 'Non-Conformance Reports',
@@ -285,6 +287,9 @@ const pageLoaders: Record<string, () => Promise<PageComponent>> = {
   'production-bottlenecks': () => import('./modules/ProductionPages').then(m => m.ProductionBottlenecksPage),
   'production-orders': () => import('./modules/ProductionPages').then(m => m.ProductionOrdersPage),
   'production-batches': () => import('./modules/ProductionPages').then(m => m.ProductionBatchesPage),
+  // GTP weekly production reporting (Repairs pilot)
+  'weekly-records': () => import('./modules/WeeklyOperatingRecordsPage').then(m => m.default),
+  'weekly-reports': () => import('./modules/WeeklyReportingReportsPage').then(m => m.default),
   // Quality
   'quality-inspections': () => import('./modules/QualityPages').then(m => m.QualityInspectionsPage),
   'quality-ncr': () => import('./modules/QualityPages').then(m => m.QualityNcrPage),

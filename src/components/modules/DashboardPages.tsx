@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState, useMemo } from 'react';
 import { format, subDays } from 'date-fns';
+import { WeeklyProductionAnalyticsSection } from '@/components/modules/WeeklyProductionAnalyticsSection';
 import { useAuthStore } from '@/stores/authStore';
 import { useNavigationStore } from '@/stores/navigationStore';
 import { MODULE_CODES } from '@/hooks/useModuleEnabled';
@@ -91,7 +92,7 @@ function KPICard({ label, value, sublabel, color, bgColor, borderColor, iconBg, 
   borderColor: string;
   iconBg: string;
   iconColor: string;
-  icon: React.ElementType;
+  icon: React.ElementType<{ className?: string }>;
   barData?: number[];
   showRing?: boolean;
   ringValue?: number;
@@ -295,7 +296,7 @@ export function DashboardPage() {
   // ===== Role-Based Personal KPI Cards =====
   const myKPIs = stats?.myKPIs || { activeWorkOrders: 0, pendingTasks: 0, completedThisWeek: 0, toolsCheckedOut: 0, unreadNotifications: 0 };
   const supervisorKPIs = stats?.supervisorKPIs || { pendingApprovals: 0, teamActiveWOs: 0 };
-  const plannerKPIs = stats?.plannerKPIs || { planningQueue: 0, pmSchedulesDue: 0, pendingTeamRequests: 0 };
+  const plannerKPIs = { planningQueue: stats?.plannerKPIs?.planningQueue ?? 0, pmSchedulesDue: stats?.plannerKPIs?.pmSchedulesDue ?? 0, pendingTeamRequests: stats?.plannerKPIs?.pendingTeamRequests ?? 0 };
   const pendingTeamRequestsDetail = stats?.pendingTeamRequestsDetail || [];
   const maintenanceKPIs = stats?.maintenanceKPIs || { mtbf: 0, mttr: 0, plannedRatio: 0, preventiveCount: 0, reactiveCount: 0 };
   const pmAlerts = stats?.pmScheduleAlerts || { dueSoon: 0, overdue: 0 };
@@ -423,7 +424,7 @@ export function DashboardPage() {
       </div>
 
       {/* ===== My Personal KPIs (Role-Based) ===== */}
-      <div className="grid gap-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
+      <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr))]">
         {/* Work-order cards render only when the module is licensed/enabled and routable. */}
         {workOrdersEnabled && <button onClick={() => navigate('maintenance-work-orders', { assignedTo: 'me' })} className="flex items-center gap-3 px-4 py-3.5 rounded-xl border border-emerald-100 dark:border-emerald-900/40 bg-emerald-50 dark:bg-emerald-950/30 transition-all hover:shadow-sm cursor-pointer text-left hover:scale-[1.02] active:scale-[0.98] w-full">
           <div className="h-9 w-9 rounded-lg bg-emerald-100 dark:bg-emerald-900/50 flex items-center justify-center shrink-0">
@@ -630,7 +631,7 @@ export function DashboardPage() {
 
       {/* ===== Primary KPI Cards Row ===== */}
       {visiblePrimaryKPIs.length > 0 && (
-        <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 items-stretch">
+        <div className="grid gap-4 items-stretch [grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))]">
           {visiblePrimaryKPIs.map((card) => (
             <KPICard key={card.label} {...card} />
           ))}
@@ -644,7 +645,7 @@ export function DashboardPage() {
             <Activity className="h-4 w-4 text-primary" />
             <h3 className="text-sm font-semibold text-foreground">Cross-Module Overview</h3>
           </div>
-          <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-6">
+          <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr))]">
             {filteredCrossModuleData.map((mod) => (
               <button
                 key={mod.label}
@@ -666,7 +667,7 @@ export function DashboardPage() {
 
       {/* ===== Enhanced KPIs Row (Manager/Admin only or all) ===== */}
       {(isManager || isPlanner || isSupervisor) && (() => {
-        const enhancedCards = [];
+        const enhancedCards: React.ReactNode[] = [];
         if (analyticsEnabled) {
           enhancedCards.push(
             <KPICard
@@ -734,7 +735,7 @@ export function DashboardPage() {
           );
         }
         return enhancedCards.length > 0 ? (
-          <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 items-stretch">
+          <div className="grid gap-4 items-stretch [grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))]">
             {enhancedCards}
           </div>
         ) : null;
@@ -742,7 +743,7 @@ export function DashboardPage() {
 
       {/* ===== PM Alerts & Compliance Row ===== */}
       {(isManager || isPlanner) && (() => {
-        const pmComplianceCards = [];
+        const pmComplianceCards: React.ReactNode[] = [];
         if (pmEnabled) {
           pmComplianceCards.push(
             <KPICard
@@ -806,7 +807,7 @@ export function DashboardPage() {
           );
         }
         return pmComplianceCards.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
+          <div className="grid gap-4 items-stretch [grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))]">
             {pmComplianceCards}
           </div>
         ) : null;
@@ -844,9 +845,9 @@ export function DashboardPage() {
       )}
 
       {/* ===== Charts Row ===== */}
-      {workOrdersEnabled && <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
+      {workOrdersEnabled && <div className="grid gap-6 items-stretch [grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))]">
         {/* WO Status Bar Chart */}
-        <Card className="border lg:col-span-2 h-full flex flex-col">
+        <Card className="border h-full flex flex-col">
           <CardHeader className="pb-2">
             <div className="flex items-center gap-3">
               <div className="h-8 w-8 rounded-lg bg-emerald-100 dark:bg-emerald-900/50 flex items-center justify-center">
@@ -914,7 +915,7 @@ export function DashboardPage() {
       </div>}
 
       {/* ===== Second Charts Row ===== */}
-      {(requestsEnabled || workOrdersEnabled) && <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+      {(requestsEnabled || workOrdersEnabled) && <div className="grid gap-6 items-stretch [grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))]">
         {/* MR Status + Priority */}
         {requestsEnabled && <Card className="border h-full flex flex-col">
           <CardHeader className="pb-2">
@@ -978,7 +979,7 @@ export function DashboardPage() {
             </div>
           </CardHeader>
           <CardContent className="pt-0 space-y-5">
-            {requestsEnabled && <div className="grid grid-cols-2 gap-3">
+            {requestsEnabled && <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr))]">
               {[
                 { label: 'Pending Approvals', value: pendingApprovals, color: 'text-orange-600 dark:text-orange-400', bg: 'bg-orange-50 dark:bg-orange-950/30', border: 'border-orange-100 dark:border-orange-900/40', page: 'maintenance-requests' as PageName, params: { status: 'pending,in_progress' } },
                 { label: 'Total Requests', value: stats?.totalRequests || 0, color: 'text-sky-600 dark:text-sky-400', bg: 'bg-sky-50 dark:bg-sky-950/30', border: 'border-sky-100 dark:border-sky-900/40', page: 'maintenance-requests' as PageName },
@@ -1016,7 +1017,7 @@ export function DashboardPage() {
 
       {/* ===== Asset Health + Cost Breakdown Row (Manager/Admin) ===== */}
       {(isManager || isPlanner) && (assetsEnabled || financialReportsEnabled) && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="grid gap-6 [grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))]">
           {/* Asset Health Distribution */}
           {assetsEnabled && <Card className="border">
             <CardHeader className="pb-2">
@@ -1072,7 +1073,7 @@ export function DashboardPage() {
               </div>
             </CardHeader>
             <CardContent className="pt-0 space-y-4">
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr))]">
                 <div className="px-3 py-3 rounded-xl border border-sky-100 dark:border-sky-900/40 bg-sky-50 dark:bg-sky-950/30 text-center">
                   <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Labor</p>
                   <p className="text-lg font-bold text-sky-600 dark:text-sky-400">{formatCurrency(costAnalysis.thisMonthLabor)}</p>
@@ -1125,7 +1126,7 @@ export function DashboardPage() {
             <Zap className="h-4 w-4 text-primary" />
             Quick Actions
           </h3>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
+          <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))]">
             {visibleQuickActions.map(action => {
               const Icon = action.icon;
               return (
@@ -1146,7 +1147,7 @@ export function DashboardPage() {
       )}
 
       {/* ===== Recent Activity Panels ===== */}
-      {(requestsEnabled || workOrdersEnabled) && <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-stretch">
+      {(requestsEnabled || workOrdersEnabled) && <div className="grid gap-6 items-stretch [grid-template-columns:repeat(auto-fit,minmax(min(100%,480px),1fr))]">
         {requestsEnabled && (
           <Card className="border shadow-sm hover:shadow-md transition-shadow h-full flex flex-col">
             <CardHeader className="pb-4">
@@ -1238,8 +1239,10 @@ export function DashboardPage() {
         )}
       </div>}
 
+      {/* ===== §9 Weekly Production & Engineering Analytics (Repairs pilot) ===== */}
+      {pageHasPermission('weekly-reports', hasPermission, isAdmin()) && pageModuleIsEnabled('weekly-reports', enabledModules) && <WeeklyProductionAnalyticsSection />}
       {/* ===== System Health Footer ===== */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))]">
         <Card className="border bg-gradient-to-br from-emerald-50/80 to-teal-50/30 dark:from-emerald-950/30 dark:to-teal-950/10 border-emerald-100 dark:border-emerald-900/40">
           <CardContent className="p-4 flex items-center gap-3">
             <div className="h-10 w-10 rounded-xl bg-emerald-100 dark:bg-emerald-900/50 flex items-center justify-center shrink-0">

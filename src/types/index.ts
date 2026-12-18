@@ -429,6 +429,7 @@ export interface DashboardStats {
   completedWorkOrders: number;
   overdueWorkOrders: number;
   createdTodayMR: number;
+  newTodayPending?: number;
   createdTodayWO: number;
   completedTodayWO: number;
   pendingMR: number;
@@ -454,7 +455,7 @@ export interface DashboardStats {
   recentRequests: MaintenanceRequest[];
   recentWorkOrders: WorkOrder[];
   // Cross-module KPIs
-  assetHealth: { poor: number; critical: number; total: number; byCondition: Record<string, number> };
+  assetHealth: { atRisk?: number; poor: number; critical: number; total: number; byCondition: Record<string, number> };
   safetyAlerts: { openIncidents: number; overdueInspections: number };
   production: { activeOrders: number; overdueOrders: number; completionRate: number };
   iotStatus: { totalDevices: number; offlineCount: number; alertCount: number };
@@ -501,7 +502,9 @@ export interface DashboardStats {
   plannerKPIs: {
     planningQueue: number;
     pmSchedulesDue: number;
+    pendingTeamRequests?: number;
   };
+  pendingTeamRequestsDetail?: { id: string; requestedTrade?: string | null; workOrder: { id: string; woNumber?: string; title?: string }; requestedByUser: { fullName: string } }[];
   userRoles: string[];
 }
 
@@ -663,6 +666,8 @@ export type PageName =
   | 'production-bottlenecks'
   | 'production-orders'
   | 'production-batches'
+  | 'weekly-records'
+  | 'weekly-reports'
   // Quality (6 subpages)
   | 'quality-inspections'
   | 'quality-ncr'

@@ -38,6 +38,11 @@ const API_MODULE_RULES: ReadonlyArray<{ prefix: string; modules: string[] }> = [
   { prefix: '/api/repairs/reports', modules: ['repairs', 'reports'] },
   { prefix: '/api/repairs', modules: ['repairs'] },
 
+  // Production operating records + reliability reporting — part of the
+  // GTP Repairs pilot (P0.6: entitlement enforced server-side; the PM
+  // module is NOT required for these surfaces).
+  { prefix: '/api/production-records', modules: ['repairs'] },
+
   // Composite reporting endpoints.
   { prefix: '/api/reports/maintenance', modules: ['reports', 'work_orders', 'maintenance_requests'] },
   { prefix: '/api/reports/machine-availability', modules: ['reports', 'assets'] },

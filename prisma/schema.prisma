@@ -58,26 +58,30 @@ model RolePermission {
 }
 
 model User {
-  productionShiftEntries    ProductionShiftRecord[]     @relation("ProductionShiftRecorder")
-  productionShiftReviews    ProductionShiftRecord[]     @relation("ProductionShiftReviewer")
-  productionCrewAssignments ProductionShiftAssignment[]
-  id                        String                      @id @default(cuid())
-  username                  String                      @unique
-  email                     String                      @unique
-  passwordHash              String
-  fullName                  String
-  staffId                   String?                     @unique
-  phone                     String?
-  avatar                    String?
-  department                String?
-  status                    String                      @default("active") // active, inactive
-  isVendorAdmin             Boolean                     @default(false)
-  resetToken                String?
-  resetTokenExpires         DateTime?
-  notificationPreferences   Json? // notification preferences (channels, types, quiet hours)
-  preferences               Json? // user display/notification/datetime preferences
-  createdAt                 DateTime                    @default(now())
-  updatedAt                 DateTime                    @updatedAt
+  productionShiftEntries         ProductionShiftRecord[]     @relation("ProductionShiftRecorder")
+  productionShiftReviews         ProductionShiftRecord[]     @relation("ProductionShiftReviewer")
+  productionCrewAssignments      ProductionShiftAssignment[]
+  outageRevisionsSubmitted       MachineOutageRevision[]     @relation("OutageRevisionSubmittedBy")
+  outageRevisionsApproved        MachineOutageRevision[]     @relation("OutageRevisionApprovedBy")
+  weeklyRecordRevisionsSubmitted WeeklyRecordRevision[]      @relation("WeeklyRecordRevisionSubmittedBy")
+  weeklyRecordRevisionsApproved  WeeklyRecordRevision[]      @relation("WeeklyRecordRevisionApprovedBy")
+  id                             String                      @id @default(cuid())
+  username                       String                      @unique
+  email                          String                      @unique
+  passwordHash                   String
+  fullName                       String
+  staffId                        String?                     @unique
+  phone                          String?
+  avatar                         String?
+  department                     String?
+  status                         String                      @default("active") // active, inactive
+  isVendorAdmin                  Boolean                     @default(false)
+  resetToken                     String?
+  resetTokenExpires              DateTime?
+  notificationPreferences        Json? // notification preferences (channels, types, quiet hours)
+  preferences                    Json? // user display/notification/datetime preferences
+  createdAt                      DateTime                    @default(now())
+  updatedAt                      DateTime                    @updatedAt
 
   // RBAC relations
   userRoles   UserRole[]
@@ -392,6 +396,7 @@ model Plant {
   productionShiftRecords    ProductionShiftRecord[]
   productionShiftPlans      ProductionShiftPlan[]
   productionMachineProducts ProductionMachineProduct[]
+  outageEvents              MachineOutageEvent[]       @relation("OutagePlant")
   departments               Department[]
   plantAccess               UserPlant[]
   assets                    Asset[]
@@ -430,12 +435,13 @@ model Department {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  plant       Plant        @relation(fields: [plantId], references: [id], onDelete: Cascade)
-  parent      Department?  @relation("DeptHierarchy", fields: [parentId], references: [id])
-  children    Department[] @relation("DeptHierarchy")
-  supervisor  User?        @relation("DeptSupervisor", fields: [supervisorId], references: [id])
-  assets      Asset[]
-  pmSchedules PmSchedule[]
+  plant        Plant                @relation(fields: [plantId], references: [id], onDelete: Cascade)
+  parent       Department?          @relation("DeptHierarchy", fields: [parentId], references: [id])
+  children     Department[]         @relation("DeptHierarchy")
+  supervisor   User?                @relation("DeptSupervisor", fields: [supervisorId], references: [id])
+  assets       Asset[]
+  pmSchedules  PmSchedule[]
+  outageEvents MachineOutageEvent[] @relation("OutageDepartment")
 
   @@map("departments")
 }
@@ -509,6 +515,8 @@ model MaintenanceRequest {
 
   // Comments
   comments MaintenanceRequestComment[]
+
+  outageEvents MachineOutageEvent[] @relation("OutageRequest")
 
   @@index([plantId])
   @@index([status])
@@ -636,8 +644,11 @@ model WorkOrder {
   // Work Order - Component tracking
   workOrderComponents WorkOrderComponent[]
 
+  // Machine outage event (canonical breakdown; multiple WOs may share one outage)
+  outageEventId    String? // → MachineOutageEvent
+  outageEvent      MachineOutageEvent? @relation("OutageWorkOrders", fields: [outageEventId], references: [id])
   shiftHandovers   ShiftHandover[]
-  toolTransactions ToolTransaction[] @relation("WOToolTransaction")
+  toolTransactions ToolTransaction[]   @relation("WOToolTransaction")
 
   // Labor rate snapshot (applied on WO close/completion)
   laborRateApplied Float?
@@ -1149,6 +1160,10 @@ model Asset {
   // Reliability Engineering relations (Phase D)
   rcmAnalyses      RcmAnalysis[]
   downtimeAnalyses DowntimeAnalysis[]
+
+  // Machine outage events and weekly operating records (Repairs pilot)
+  outageEvents           MachineOutageEvent[]           @relation("OutageAsset")
+  weeklyOperatingRecords WeeklyMachineOperatingRecord[] @relation("WeeklyRecordAsset")
 
   @@index([plantId])
   @@index([status])
@@ -5914,4 +5929,167 @@ model InventoryTransitLossRequest {
 
   @@index([transferId, status])
   @@map("inventory_transit_loss_requests")
+}
+
+// ============================================================================
+// Machine Outage Events — canonical machine failure/outage model (Repairs pilot §5)
+// One breakdown = one outage event. Multiple work orders may reference the same
+// event without multiplying downtime or failure counts. Downtime is derived from
+// outage intervals (occurrence → restoration), never from WO creation → closure.
+// ============================================================================
+
+model MachineOutageEvent {
+  id           String  @id @default(cuid())
+  assetId      String
+  plantId      String
+  departmentId String?
+
+  // Canonical lifecycle timestamps (§5) — each captured separately
+  occurredAt             DateTime // breakdown occurrence
+  reportedAt             DateTime? // breakdown reporting
+  acknowledgedAt         DateTime? // supervisor acknowledgement
+  maintenanceRespondedAt DateTime? // maintenance response
+  workOrderCreatedAt     DateTime? // first work order creation
+  technicianAssignedAt   DateTime? // first technician assignment
+  repairStartedAt        DateTime? // repair commencement
+  repairInterruptedAt    DateTime? // repair interruption
+  repairResumedAt        DateTime? // repair resumption
+  technicalCompletionAt  DateTime? // technical repair completion
+  restoredAt             DateTime? // machine restoration (outage end; open outage = null)
+  productionAcceptedAt   DateTime? // production acceptance
+  closedAt               DateTime? // administrative work order closure
+
+  status            String  @default("open") // open, restored_pending_acceptance, closed, cancelled, merged
+  provisional       Boolean @default(true) // true until restoration recorded (§5.1 open outages)
+  isPlanned         Boolean @default(false) // planned maintenance — excluded from failure counts
+  operationalRepair Boolean @default(false) // repair performed while machine remained operational (no outage)
+
+  title                String  @db.VarChar(255)
+  description          String? @db.Text
+  failureClassified    String? // qualifying / non_qualifying / unclassified (§7.3 failure definition)
+  classificationReason String? @db.Text
+
+  // Interval-union downtime, allocated per ISO week (minutes). Populated by the
+  // downtime allocation service; authoritative engineering downtime source (§6.1).
+  outageMinutesTotal     Int   @default(0)
+  outageMinutesScheduled Int   @default(0) // within scheduled production hours
+  outageWeeksAllocated   Json? // [{year, week, calendarMinutes, scheduledMinutes}]
+
+  createdById String
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  asset                Asset                   @relation("OutageAsset", fields: [assetId], references: [id], onDelete: Restrict)
+  plant                Plant                   @relation("OutagePlant", fields: [plantId], references: [id], onDelete: Restrict)
+  department           Department?             @relation("OutageDepartment", fields: [departmentId], references: [id])
+  workOrders           WorkOrder[]             @relation("OutageWorkOrders")
+  maintenanceRequestId String?
+  maintenanceRequest   MaintenanceRequest?     @relation("OutageRequest", fields: [maintenanceRequestId], references: [id])
+  revisions            MachineOutageRevision[]
+
+  @@index([assetId, status])
+  @@index([plantId, occurredAt])
+  @@index([status, provisional])
+  @@map("machine_outage_events")
+}
+
+// Authorized, audited outage corrections (§6.1: engineering records support
+// controlled corrections; original values retained).
+model MachineOutageRevision {
+  id            String    @id @default(cuid())
+  outageEventId String
+  revision      Int       @default(1)
+  changedFields Json // [{field, from, to}]
+  reason        String    @db.Text
+  evidence      String?   @db.Text
+  submittedById String
+  submittedAt   DateTime  @default(now())
+  approvedById  String?
+  approvedAt    DateTime?
+  status        String    @default("requested") // requested, approved, rejected
+
+  outageEvent MachineOutageEvent @relation(fields: [outageEventId], references: [id], onDelete: Cascade)
+  submittedBy User               @relation("OutageRevisionSubmittedBy", fields: [submittedById], references: [id])
+  approvedBy  User?              @relation("OutageRevisionApprovedBy", fields: [approvedById], references: [id])
+
+  @@unique([outageEventId, revision])
+  @@index([outageEventId, status])
+  @@map("machine_outage_revisions")
+}
+
+// ============================================================================
+// Weekly Machine Operating Records — production-reported weekly record per
+// machine (§4.2). Independent from engineering outage data (§6.1); never
+// silently overwritten. Durations stored in minutes (canonical unit).
+// ============================================================================
+
+model WeeklyMachineOperatingRecord {
+  id            String   @id @default(cuid())
+  year          Int
+  week          Int // ISO week
+  weekStartDate DateTime @db.Date
+  weekEndDate   DateTime @db.Date
+
+  assetId          String
+  plantId          String
+  departmentId     String?
+  productionLineId String?
+
+  // Production-entered primary inputs (§1 supplemental directive) — NULLABLE:
+  // missing stays distinguishable from an explicit zero (§6)
+  availableMinutes                Int? // Available Time (AT)
+  totalStoppageMinutes            Int? // Total Stoppage Time (ST) — INCLUDES repair downtime
+  productionRepairDowntimeMinutes Int? // Repair Downtime (DT) recorded by Production
+
+  // Optional classifications / remarks / evidence (expandable row, not routine entry)
+  productionFailureCount Int? // optional independent production-observed failure count
+
+  remarks  String? @db.Text
+  evidence String? @db.VarChar(500) // supporting document reference
+
+  status               String @default("draft") // draft, submitted, returned, approved, reconciled, reopened
+  reconciliationStatus String @default("pending") // matched, within_tolerance, discrepancy, production_missing, engineering_open, under_investigation, reconciled, approved_exception, pending, not_applicable
+
+  submittedById String?
+  submittedAt   DateTime?
+  approvedById  String?
+  approvedAt    DateTime?
+
+  // Snapshot of engineering values at reconciliation time (read-only for planner)
+  engineeringDowntimeMinutes Int?
+  engineeringFailureCount    Int?
+  downtimeVarianceMinutes    Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  asset     Asset                  @relation("WeeklyRecordAsset", fields: [assetId], references: [id], onDelete: Restrict)
+  revisions WeeklyRecordRevision[]
+
+  @@unique([assetId, year, week])
+  @@index([plantId, year, week])
+  @@index([status])
+  @@map("weekly_machine_operating_records")
+}
+
+// Corrections to approved records retain previous values and audit history (§4.4).
+model WeeklyRecordRevision {
+  id            String    @id @default(cuid())
+  recordId      String
+  revision      Int       @default(1)
+  changedFields Json
+  reason        String    @db.Text
+  status        String    @default("requested") // requested, approved, rejected
+  submittedById String
+  submittedAt   DateTime  @default(now())
+  approvedById  String?
+  approvedAt    DateTime?
+
+  record      WeeklyMachineOperatingRecord @relation(fields: [recordId], references: [id], onDelete: Cascade)
+  submittedBy User                         @relation("WeeklyRecordRevisionSubmittedBy", fields: [submittedById], references: [id])
+  approvedBy  User?                        @relation("WeeklyRecordRevisionApprovedBy", fields: [approvedById], references: [id])
+
+  @@unique([recordId, revision])
+  @@map("weekly_record_revisions")
 }

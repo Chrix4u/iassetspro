@@ -81,7 +81,7 @@ import {
 interface PaletteItem {
   id: string;
   label: string;
-  icon: React.ElementType;
+  icon: React.ElementType<{ className?: string }>;
   group: 'recent' | 'navigation' | 'reports' | 'actions' | 'settings';
   page?: PageName;
   action?: () => void;
@@ -143,6 +143,8 @@ function buildNavigationItems(): PaletteItem[] {
     { id: 'wo-reports', label: 'Work Order Reports', icon: FileBarChart, group: 'reports', page: 'wo-reports', keywords: ['work order', 'reports', 'downtime', 'man hours', 'breakdown'] },
     { id: 'repairs-spare-part-returns', label: 'Repairs - Spare Part Returns', icon: Recycle, group: 'navigation', page: 'repairs-spare-part-returns', keywords: ['spare', 'part', 'return', 'refurbish'] },
     { id: 'repairs-damaged-tools', label: 'Repairs - Damaged Tools', icon: TriangleAlert, group: 'navigation', page: 'repairs-damaged-tools', keywords: ['damage', 'tool', 'broken'] },
+    { id: 'weekly-records', label: 'Weekly Machine Records', icon: FileBarChart, group: 'navigation', page: 'weekly-records', keywords: ['production planner', 'weekly', 'stoppages', 'downtime'] },
+    { id: 'weekly-reports', label: 'Machine Performance Reports', icon: BarChart3, group: 'reports', page: 'weekly-reports', keywords: ['weekly', 'reliability', 'MTBF', 'MTTR'] },
     { id: 'repairs-reports', label: 'Repair Lifecycle', icon: Activity, group: 'reports', page: 'repairs-reports', keywords: ['repair', 'lifecycle', 'maintenance', 'report'] },
     { id: 'iot-devices', label: 'IoT Devices', icon: Smartphone, group: 'navigation', page: 'iot-devices', keywords: ['iot', 'device', 'sensor'] },
     { id: 'iot-monitoring', label: 'IoT Monitoring', icon: Monitor, group: 'navigation', page: 'iot-monitoring', keywords: ['iot', 'monitoring', 'realtime'] },
@@ -277,7 +279,7 @@ export default function CommandPalette() {
     ] : []),
   ], [hasPermission, canOpenPage]);
 
-  const settingsItems = useMemo<PaletteItem[]>(() => [
+  const settingsItems = useMemo<PaletteItem[]>(() => ([
     { id: 'settings-users', label: 'Manage Users', icon: Users, group: 'settings' as const, page: 'settings-users', keywords: ['admin', 'user'] },
     { id: 'settings-roles', label: 'Roles & Permissions', icon: Shield, group: 'settings' as const, page: 'settings-roles', keywords: ['role', 'permission', 'rbac'] },
     { id: 'settings-general', label: 'General Settings', icon: Settings, group: 'settings' as const, page: 'settings-general' },
@@ -285,7 +287,7 @@ export default function CommandPalette() {
     { id: 'settings-health', label: 'System Health', icon: HeartPulse, group: 'settings' as const, page: 'settings-health', keywords: ['health', 'status', 'system'] },
     { id: 'settings-backup', label: 'Backup & Restore', icon: Database, group: 'settings' as const, page: 'settings-backup', keywords: ['backup', 'restore'] },
     { id: 'settings-preferences', label: 'My Preferences', icon: Star, group: 'settings' as const, page: 'settings-preferences', keywords: ['preferences', 'display', 'theme'] },
-  ].filter((item) => !item.page || canOpenPage(item.page)), [canOpenPage]);
+  ] satisfies PaletteItem[]).filter((item) => !item.page || canOpenPage(item.page)), [canOpenPage]);
 
   // ---- Recent items ----
   const recentItems: PaletteItem[] = useMemo(() => {

@@ -57,7 +57,7 @@ type ReportDefinition = {
   value: ReportType;
   label: string;
   description: string;
-  icon: React.ElementType;
+  icon: React.ComponentType<{ className?: string }>;
 };
 
 const REPORT_TYPES: ReportDefinition[] = [
@@ -98,7 +98,7 @@ function buildSummary(type: ReportType, data: any): { label: string; value: stri
         { label: 'Maintenance Requests', value: String(data.totalRequests ?? 0) },
         { label: 'Converted to WO', value: String(data.convertedToWo ?? 0) },
         { label: 'Closed', value: String(data.closed ?? 0) },
-        { label: 'Avg Turnaround', value: formatHours(data.avgTurnaroundHours) },
+        { label: 'Avg Turnaround', value: data.avgTurnaroundHours == null ? 'N/A' : formatHours(data.avgTurnaroundHours) },
       ];
     case 'execution':
       return [

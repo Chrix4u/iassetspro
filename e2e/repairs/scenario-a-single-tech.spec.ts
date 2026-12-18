@@ -28,8 +28,11 @@ import {
 
 const BASE = (process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:3000').replace(/\/$/, '');
 
-test('UAT-01: Scenario A — Single-Tech Full Lifecycle', async ({ browser }) => {
+test('UAT-01: Scenario A — Single-Tech Full Lifecycle', async ({ browser }, testInfo) => {
   test.setTimeout(150_000);
+  const fixtureYear = 2025 - testInfo.retry;
+  const fixtureDay = [3,4,6][testInfo.retry] ?? 3;
+  const fixtureDate = new Date(Date.UTC(fixtureYear,2,fixtureDay)).toISOString().slice(0,10);
   const context: BrowserContext = await browser.newContext();
 
   let mrId = '';
@@ -448,8 +451,8 @@ test('UAT-01: Scenario A — Single-Tech Full Lifecycle', async ({ browser }) =>
       const missingTimes = await apiCall(token, 'POST', '/api/repairs/downtime', { workOrderId: woId, reason: 'Invalid duration-only fixture', durationMinutes: 60 });
       expect(missingTimes.status).toBe(400);
       for (const hour of [7, 9, 11]) {
-        const start = new Date(Date.UTC(2025,2,3,hour)).toISOString();
-        const end = new Date(Date.UTC(2025,2,3,hour+1)).toISOString();
+        const start = new Date(Date.UTC(fixtureYear,2,fixtureDay,hour)).toISOString();
+        const end = new Date(Date.UTC(fixtureYear,2,fixtureDay,hour+1)).toISOString();
         const logged = await apiCall(token, 'POST', path, { downtimeStart:start, downtimeEnd:end, category:'unplanned', reason:'UAT engineering breakdown and restoration' });
         expect(logged.status, JSON.stringify(logged.data)).toBe(201);
         expect(logged.data.data).toMatchObject({ durationMinutes:60, assetId, plantId, downtimeStart:start, downtimeEnd:end });
@@ -538,12 +541,12 @@ test('UAT-01: Scenario A — Single-Tech Full Lifecycle', async ({ browser }) =>
       const production = await getToken('production_manager');
       const reviewer = await getToken('plant_manager');
       const path = '/api/production-records/weekly';
-      const period = { assetId, year:2025, week:10 };
+      const period = { assetId, year:fixtureYear, week:10 };
       const record = { at:1440, st:480, dt:180 };
       const submission = await apiCall(production,'POST',path,{...period,action:'submit',record});
       expect(submission.status,JSON.stringify(submission.data)).toBe(200);
       expect(submission.data.data.status).toBe('submitted');
-      const read = await apiCall(production,'GET',path+'?year=2025&week=10&search=UAT-PUMP-001');
+      const read = await apiCall(production,'GET',path+'?year='+fixtureYear+'&week=10&search=UAT-PUMP-001');
       expect(read.status,JSON.stringify(read.data)).toBe(200);
       const row = read.data.data.rows.find((r:any)=>r.assetId===assetId);
       expect(row).toBeTruthy();
@@ -559,17 +562,17 @@ test('UAT-01: Scenario A — Single-Tech Full Lifecycle', async ({ browser }) =>
       expect(approval.data.data.status).toBe('approved');
       expect((await apiCall(production,'POST',path,{...period,action:'save',record:{...record,dt:120}})).status).toBe(409);
       for(const kind of ['week','month','quarter','year']){
-        const report=await apiCall(production,'GET','/api/production-records/analytics?groupBy=machine&at=2025-03-03&period='+kind);
+        const report=await apiCall(production,'GET','/api/production-records/analytics?groupBy=machine&at='+fixtureDate+'&period='+kind);
         expect(report.status,JSON.stringify(report.data)).toBe(200);
         const machine=report.data.data.groups.find((g:any)=>g.group==='UAT-PUMP-001');
         expect(machine).toMatchObject({atTotal:1440,stTotal:480,otTotal:960,dtPTotal:180,dtETotal:180,nfTotal:3,mtbf:320,mttr:60});
       }
       const headers={Authorization:'Bearer '+production};
-      const workbook=await fetch(BASE+path+'/excel?mode=reliability&year=2025&week=10&search=UAT-PUMP-001',{headers});
+      const workbook=await fetch(BASE+path+'/excel?mode=reliability&year='+fixtureYear+'&week=10&search=UAT-PUMP-001',{headers});
       expect(workbook.status).toBe(200);
       const bytes=new Uint8Array(await workbook.arrayBuffer());
       expect(String.fromCharCode(...bytes.slice(0,2))).toBe('PK');
-      const printable=await fetch(BASE+path+'/report?year=2025&week=10',{headers});
+      const printable=await fetch(BASE+path+'/report?year='+fixtureYear+'&week=10',{headers});
       expect(printable.status).toBe(200);
       const html=await printable.text();
       expect(html).toContain('UAT-PUMP-001');

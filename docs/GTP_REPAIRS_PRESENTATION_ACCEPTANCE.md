@@ -62,3 +62,27 @@ physical custody, physical machine identities or actual staff qualifications.
 GitHub-first review and full green CI, verified artifact and backup, separate
 shared-platform and GTP customer deployment, post-cutover health and role
 checks. No artificial acceptance records in the customer's live database.
+
+## Automatic timing and one active job per technician
+
+- Capture actual breakdown time on the registered-machine maintenance request,
+  or explicitly confirm that breakdown occurred at submission. Unknown physical
+  breakdown time is not replaced by a guessed time. The linked outage follows
+  the conversion and lifecycle milestones automatically. Confirm physical
+  restoration independently of technical completion and closeout.
+- The server preserves the first approval and planner assignment times.
+  Use status history and technician timer intervals, not request updatedAt.
+  Older approvals without a new immutable milestone may use historical
+  status-change comments; missing evidence remains unknown.
+- A technician can have multiple assigned/paused jobs but only one live
+  execution timer. Start job A; attempt B (reject); pause A; start B;
+  attempt to resume A (reject); pause B; resume A. Test concurrent starts
+  and different technicians independently. PostgreSQL enforces the rule.
+- Compare measured active execution, person-minutes, reported physical
+  downtime, resource waits and elapsed turnaround separately. Waiting
+  intervals may overlap across a team and must not be added as an exact
+  decomposition of machine downtime. A recorded request-to-issue interval
+  is not necessarily the period the machine was idle.
+- Verify actual lifecycle PDF/Excel exports and timestamps on the customer
+  installation after certification. Do not infer production acceptance from
+  work order closure or infer physical restoration from timer completion.

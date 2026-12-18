@@ -566,6 +566,8 @@ export function CreateMRForm({
   const [departmentLabel, setDepartmentLabel] = useState('');
   const [category, setCategory] = useState('');
   const [machineDown, setMachineDown] = useState(false);
+  const [breakdownOccurredAt, setBreakdownOccurredAt] = useState('');
+  const [breakdownOccurredNow, setBreakdownOccurredNow] = useState(false);
   const [location, setLocation] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -694,6 +696,10 @@ export function CreateMRForm({
         machineDownStatus: machineDown,
         location: location.trim(),
       };
+      if (machineDown && assetMode === 'registered') {
+        if (breakdownOccurredNow) payload.breakdownOccurredNow = true;
+        else if (breakdownOccurredAt) payload.breakdownOccurredAt = new Date(breakdownOccurredAt).toISOString();
+      }
       if (assetMode === 'registered') payload.assetId = assetId;
       else payload.assetName = cleanManualAssetName;
 
@@ -853,6 +859,13 @@ export function CreateMRForm({
           </Select>
         </div>
       </div>
+
+      {machineDown && assetMode === 'registered' && <div className="space-y-2 rounded-lg border p-3">
+        <Label htmlFor="confirmed-breakdown-time">Actual breakdown time (if known)</Label>
+        <Input id="confirmed-breakdown-time" type="datetime-local" value={breakdownOccurredAt} disabled={breakdownOccurredNow} onChange={e=>setBreakdownOccurredAt(e.target.value)} />
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={breakdownOccurredNow} onChange={e=>setBreakdownOccurredNow(e.target.checked)} /> Breakdown just occurred — use submission time</label>
+        <p className="text-xs text-muted-foreground">A confirmed time opens an engineering outage automatically. If unknown, the request is recorded but physical breakdown time remains unconfirmed.</p>
+      </div>}
 
       {loading && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -3459,7 +3472,8 @@ export function WODetailPage({ id, onUpdate }: { id: string; onUpdate: () => voi
   const repairsEnabled = useModuleEnabled(MODULE_CODES.REPAIRS);
   const inventoryEnabled = useModuleEnabled(MODULE_CODES.INVENTORY);
   const toolsEnabled = useModuleEnabled(MODULE_CODES.TOOLS);
-  const downtimeEnabled = useModuleEnabled(MODULE_CODES.DOWNTIME);
+  const separateDowntimeEnabled = useModuleEnabled(MODULE_CODES.DOWNTIME);
+  const downtimeEnabled = repairsEnabled || separateDowntimeEnabled;
   const woLocationDisplay = useMemo(() => formatMaintenanceLocationDisplay(wo), [wo]);
   const materialResourcesEnabled = repairsEnabled && inventoryEnabled;
   const toolResourcesEnabled = repairsEnabled && toolsEnabled;
@@ -3562,6 +3576,8 @@ export function WODetailPage({ id, onUpdate }: { id: string; onUpdate: () => voi
   const woToolOptions = useRef<Array<{ value: string; label: string; id: string; name: string }>>([]);
   // Downtime modal
   const [downtimeOpen, setDowntimeOpen] = useState(false);
+  const [restoreMachineOpen, setRestoreMachineOpen] = useState(false);
+  const [restoringMachine, setRestoringMachine] = useState(false);
   const [downtimeSubmitting, setDowntimeSubmitting] = useState(false);
   const [dtReason, setDtReason] = useState('');
   const [dtCategory, setDtCategory] = useState('unplanned');
@@ -6444,6 +6460,18 @@ export function WODetailPage({ id, onUpdate }: { id: string; onUpdate: () => voi
         </div>
       </ResponsiveDialog>
 
+      <ResponsiveDialog open={restoreMachineOpen} onOpenChange={setRestoreMachineOpen} title="Machine restored to production?" description="Confirm only when the machine is physically available to production. This stops engineering downtime but does not complete or close the work order." footer={<Button className="w-full" disabled={restoringMachine} onClick={async()=>{
+        setRestoringMachine(true);
+        try {
+          const r=await api.post(`/api/work-orders/${id}/restore-machine`,{});
+          if(r.success){toast.success('Machine restoration recorded');setRestoreMachineOpen(false);fetchWO();}
+          else toast.error(r.error||'Restoration failed');
+        } catch {toast.error('Restoration failed');}
+        finally{setRestoringMachine(false);}
+      }}>{restoringMachine?'Recording…':'Confirm physical restoration now'}</Button>}>
+        <p className="text-sm text-muted-foreground">The server records the current time. Tool returns, evidence, material reconciliation and repair approval continue independently.</p>
+      </ResponsiveDialog>
+
       {/* ═══════ Return Spare Part / Material Dialog ═══════ */}
       <ResponsiveDialog open={spareReturnOpen} onOpenChange={(open) => { setSpareReturnOpen(open); if (!open) resetSpareReturnForm(); }} title="Return Material" description={spareReturnLinkedMR ? `Returning material from request — ${spareReturnLinkedMR.itemName}` : 'Register a material removed from the machine for return or disposal.'} footer={<Button className="w-full bg-violet-600 hover:bg-violet-700 text-white" disabled={spareReturnSubmitting || !spareReturnItemName.trim()} onClick={handleSpareReturn}>{spareReturnSubmitting ? 'Submitting...' : spareReturnIsReusable ? 'Submit for Return & Refurbishment' : 'Record as Consumed'}</Button>}>
         <div className="space-y-4">
@@ -7318,6 +7346,9 @@ export function WODetailPage({ id, onUpdate }: { id: string; onUpdate: () => voi
                 {toolResourcesEnabled && canPerformWorkActions && <button onClick={() => { resetToolXferForm(); setToolXferOpen(true); }} disabled={isWOFinalized} className="flex flex-col items-center gap-2 p-3 rounded-lg border hover:bg-teal-50 transition-colors disabled:opacity-40 disabled:pointer-events-none">
                   <div className="h-9 w-9 rounded-lg bg-teal-100 text-teal-700 flex items-center justify-center relative"><ArrowRightLeft className="h-4 w-4" />{wo.repairToolRequests?.some((tr: any) => tr.status === 'transferred' || tr.status === 'completed') && <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-emerald-500 border-2 border-white" />}</div>
                   <span className="text-xs font-medium">Transfer Tool</span>
+                </button>}
+                {downtimeEnabled && canPerformWorkActions && (wo as WorkOrder & {outageEvent?:{status:string}}).outageEvent?.status === 'open' && <button onClick={()=>setRestoreMachineOpen(true)} className="flex flex-col items-center gap-2 p-3 rounded-lg border hover:bg-green-50">
+                  <CheckCircle2 className="h-5 w-5 text-green-600"/><span className="text-xs font-medium">Machine restored</span>
                 </button>}
                 {downtimeEnabled && canPerformWorkActions && <button onClick={() => { resetDowntimeForm(); setDowntimeOpen(true); }} disabled={isWOFinalized} className="flex flex-col items-center gap-2 p-3 rounded-lg border hover:bg-red-50 transition-colors disabled:opacity-40 disabled:pointer-events-none">
                   <div className="h-9 w-9 rounded-lg bg-red-100 text-red-700 flex items-center justify-center"><Timer className="h-4 w-4" /></div>

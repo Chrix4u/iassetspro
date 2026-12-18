@@ -1,3 +1,4 @@
+import { calculateRepairLifecycle, firstPlannerAssignment, initialAssignment } from '@/lib/repair-lifecycle-timing';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession, isAdmin, hasPermission } from '@/lib/auth';
@@ -81,7 +82,7 @@ export async function GET(request: NextRequest) {
 
     let result: NextResponse;
     switch (type) {
-      case 'lifecycle': result = await handleLifecycleReport(plantId, from, to, priority, department, dateFilter, assetId); break;
+      case 'lifecycle': result = await handleLifecycleReport(plantId, from, to, priority, department, dateFilter, assetId, assignee, trade, searchParams.get('supervisor') || undefined, searchParams.get('planner') || undefined); break;
       case 'execution': result = await handleExecutionReport(plantId, from, to, priority, assignee, dateFilter, assetId); break;
       case 'technician_performance': result = await handleTechnicianPerformanceReport(plantId, from, to, department, dateFilter, assetId); break;
       case 'materials': result = await handleMaterialsReport(plantId, from, to, dateFilter, assetId); break;
@@ -132,21 +133,29 @@ async function handleLifecycleReport(
   from: Date | undefined,
   to: Date | undefined,
   priority: string | undefined,
-  _department: string | undefined,
+  department: string | undefined,
   dateFilter: Record<string, unknown>,
-  assetId?: string,
+  assetId?: string, assignee?: string, trade?: string, supervisor?: string, planner?: string,
 ) {
   const mrWhere: Record<string, unknown> = { plantId: plantId || undefined };
   if(assetId)mrWhere.assetId=assetId;
   if (priority) mrWhere.priority = priority;
+  if (department) mrWhere.departmentId = department;
+  if (supervisor) mrWhere.supervisorId = supervisor;
+  if (planner) mrWhere.assignedPlannerId = planner;
+  if (assignee || trade) mrWhere.workOrder = { is: { ...(assignee ? { OR: [{ assignedTo:assignee }, { teamLeaderId:assignee }, { teamMembers:{some:{userId:assignee}} }] } : {}), ...(trade?{tradeActivity:trade}:{}) } };
   if (Object.keys(dateFilter).length > 0) mrWhere.createdAt = dateFilter;
 
   const mrs = await db.maintenanceRequest.findMany({
     where: mrWhere,
     include: {
+      comments: { where: { content: { startsWith: '[Status Change]' } }, orderBy: { createdAt: 'asc' } },
+      outageEvents: true,
       workOrder: {
         include: {
           statusHistory: { orderBy: { createdAt: 'asc' } },
+          timeLogs: true, workOrderDowntimes: true, outageEvent: true,
+          repairMaterialRequests: true, repairToolRequests: true, teamMemberRequests: true,
         },
       },
       requester: { select: { id: true, fullName: true } },
@@ -157,44 +166,38 @@ async function handleLifecycleReport(
     orderBy: { createdAt: 'desc' },
   });
 
+  const audits = mrs.length ? await db.auditLog.findMany({
+    where: { entityType: 'maintenance_request', entityId: { in: mrs.map(m => m.id) } },
+    select: { entityId: true, createdAt: true, newValues: true }, orderBy: { createdAt: 'asc' },
+  }) : [];
   const lifecycleEntries = mrs.map((mr) => {
-    const stages: Record<string, { timestamp: Date | null; durationHours: number | null }> = {};
-    let previousTimestamp: Date | null = mr.createdAt;
-
-    stages.mr_created = { timestamp: mr.createdAt, durationHours: null };
-
-    if (mr.workflowStatus === 'supervisor_review' || mr.supervisorId) {
-      const nextStage: Date | null = mr.updatedAt;
-      stages.mr_supervisor_review = { timestamp: nextStage, durationHours: previousTimestamp && nextStage ? (nextStage.getTime() - previousTimestamp.getTime()) / (1000 * 3600) : null };
-      previousTimestamp = nextStage;
-    }
-
-    if (mr.status === 'approved' || mr.status === 'converted') {
-      const approvalTime = mr.updatedAt;
-      stages.mr_approved = { timestamp: approvalTime, durationHours: previousTimestamp && approvalTime ? (approvalTime.getTime() - previousTimestamp.getTime()) / (1000 * 3600) : null };
-      previousTimestamp = approvalTime;
-    }
-
-    if (mr.assignedPlannerId) {
-      stages.mr_planner_assigned = { timestamp: mr.updatedAt, durationHours: previousTimestamp ? (mr.updatedAt.getTime() - previousTimestamp.getTime()) / (1000 * 3600) : null };
-      previousTimestamp = mr.updatedAt;
-    }
-
     const wo = mr.workOrder;
-    if (wo) {
-      stages.wo_created = { timestamp: wo.createdAt, durationHours: previousTimestamp ? (wo.createdAt.getTime() - previousTimestamp.getTime()) / (1000 * 3600) : null };
-      previousTimestamp = wo.createdAt;
-
-      for (const sh of wo.statusHistory) {
-        const duration = previousTimestamp ? (sh.createdAt.getTime() - previousTimestamp.getTime()) / (1000 * 3600) : null;
-        stages[`wo_${sh.toStatus}`] = { timestamp: sh.createdAt, durationHours: duration };
-        previousTimestamp = sh.createdAt;
-      }
-    }
-
-    const totalTurnaround = mr.createdAt && wo?.actualEnd
-      ? (wo.actualEnd.getTime() - mr.createdAt.getTime()) / (1000 * 3600)
-      : null;
+    const evidence = audits.filter(a => a.entityId === mr.id);
+    const approved = mr.comments.find(c => /^\[Status Change\].* → approved(?:$| \|)/.test(c.content))?.createdAt ?? null;
+    const timing = calculateRepairLifecycle({
+      requestedAt: mr.createdAt, approvedAt: mr.firstApprovedAt ?? approved, plannerAssignedAt: mr.firstPlannerAssignedAt ?? firstPlannerAssignment(evidence),
+      createdAt: wo?.createdAt, initiallyAssignedAt: initialAssignment(evidence),
+      actualStart: wo?.actualStart, actualEnd: wo?.actualEnd, status: wo?.status ?? null,
+      history: wo?.statusHistory ?? [], timers: wo?.timeLogs ?? [],
+      outages: [...mr.outageEvents, ...(wo?.outageEvent ? [wo.outageEvent] : [])],
+      downtime: wo?.workOrderDowntimes ?? [], materialRequests: wo?.repairMaterialRequests ?? [],
+      toolRequests: wo?.repairToolRequests ?? [], skillRequests: wo?.teamMemberRequests ?? [],
+    });
+    const t = timing.timestamps;
+    const hours = (n: number|null) => n===null?null:n/60;
+    const stages = {
+      mr_created: {timestamp:t.requested,durationHours:null},
+      mr_approved: {timestamp:t.approved,durationHours:hours(timing.approvalMinutes)},
+      mr_planner_assigned: {timestamp:t.plannerAssigned,durationHours:hours(timing.plannerAssignmentMinutes)},
+      wo_created: {timestamp:t.converted,durationHours:hours(timing.conversionMinutes)},
+      wo_assigned: {timestamp:t.assigned,durationHours:hours(timing.assignmentMinutes)},
+      wo_in_progress: {timestamp:t.started,durationHours:hours(timing.assignmentToStartMinutes)},
+      machine_restored: {timestamp:t.restored,durationHours:hours(timing.engineeringDowntimeMinutes)},
+      wo_completed: {timestamp:t.completed,durationHours:hours(timing.executionElapsedMinutes)},
+      wo_verified: {timestamp:t.verified,durationHours:hours(timing.verificationMinutes)},
+      wo_closed: {timestamp:t.closed,durationHours:hours(timing.closureMinutes)},
+    };
+    const totalTurnaround = hours(timing.turnaroundMinutes);
 
     return {
       mrId: mr.id,
@@ -207,6 +210,7 @@ async function handleLifecycleReport(
       woNumber: wo?.woNumber || null,
       woStatus: wo?.status || null,
       stages,
+      timing,
       totalTurnaroundHours: totalTurnaround,
       requester: mr.requester,
       supervisor: mr.supervisor,
@@ -215,9 +219,10 @@ async function handleLifecycleReport(
     };
   });
 
-  const completedWithWo = lifecycleEntries.filter((e) => e.woStatus === 'closed' && e.totalTurnaroundHours !== null);
-  const avgTurnaround = completedWithWo.length > 0
-    ? completedWithWo.reduce((sum, e) => sum + (e.totalTurnaroundHours || 0), 0) / completedWithWo.length
+  const completedWithWo = lifecycleEntries.filter((e) => e.woStatus === 'closed');
+  const measuredClosed = completedWithWo.filter(e=>e.totalTurnaroundHours!==null);
+  const avgTurnaround = measuredClosed.length > 0
+    ? measuredClosed.reduce((sum, e) => sum + (e.totalTurnaroundHours || 0), 0) / measuredClosed.length
     : null;
 
   const stageDurations: Record<string, number[]> = {};
@@ -240,7 +245,8 @@ async function handleLifecycleReport(
       totalRequests: mrs.length,
       convertedToWo: mrs.filter((m) => m.workOrder).length,
       closed: completedWithWo.length,
-      avgTurnaroundHours: Math.round((avgTurnaround || 0) * 100) / 100,
+      avgTurnaroundHours: avgTurnaround === null ? null : Math.round(avgTurnaround * 100) / 100,
+      measuredClosed: measuredClosed.length,
       avgStageDurations,
       entries: lifecycleEntries,
     },
@@ -747,6 +753,7 @@ async function handleBreakdownKpiReport(
     where,
     include: {
       workOrderDowntimes: true,
+      outageEvent: true, timeLogs: true, statusHistory: true,
       maintenanceRequest: { select: { createdAt: true, machineDownStatus: true } },
     },
     orderBy: { createdAt: 'asc' },
@@ -757,6 +764,7 @@ async function handleBreakdownKpiReport(
     wo.type === 'breakdown'
     || wo.type === 'emergency'
     || wo.maintenanceRequest?.machineDownStatus === true
+    || !!wo.outageEvent
     || (wo.workOrderDowntimes || []).length > 0
   );
 
@@ -787,10 +795,15 @@ async function handleBreakdownKpiReport(
   const detail = breakdownOrders.map((wo) => {
     const asset = wo.assetId ? assetMap.get(wo.assetId) : undefined;
     const reportedAt = wo.maintenanceRequest?.createdAt || wo.createdAt;
-    const responseMinutes = minutesBetween(reportedAt, wo.actualStart);
-    const repairMinutes = minutesBetween(wo.actualStart, wo.actualEnd);
-    const restorationMinutes = minutesBetween(reportedAt, wo.actualEnd);
-    const downtimeMinutes = (wo.workOrderDowntimes || []).reduce((sum, row) => sum + (row.durationMinutes || 0), 0);
+    const timing = calculateRepairLifecycle({
+      requestedAt:reportedAt,approvedAt:null,plannerAssignedAt:null,createdAt:wo.createdAt,initiallyAssignedAt:null,
+      actualStart:wo.actualStart,actualEnd:wo.actualEnd,status:wo.status,history:wo.statusHistory,timers:wo.timeLogs,
+      outages:wo.outageEvent?[wo.outageEvent]:[],downtime:wo.workOrderDowntimes,materialRequests:[],toolRequests:[],skillRequests:[],
+    });
+    const responseMinutes = timing.responseMinutes;
+    const repairMinutes = timing.activeBeforeRestorationMinutes ?? timing.activeRepairMinutes;
+    const restorationMinutes = minutesBetween(reportedAt,timing.timestamps.restored);
+    const downtimeMinutes = timing.engineeringDowntimeMinutes ?? 0;
     return {
       id: wo.id,
       woNumber: wo.woNumber,
@@ -807,6 +820,9 @@ async function handleBreakdownKpiReport(
       repairMinutes,
       restorationMinutes,
       downtimeMinutes,
+      downtimeEvidenceAvailable: timing.engineeringDowntimeMinutes !== null,
+      downtimeProvisional: timing.downtimeProvisional,
+      restoredAt: timing.timestamps.restored?.toISOString() ?? null,
       totalCost: wo.totalCost || 0,
     };
   });
@@ -901,7 +917,9 @@ async function handleBreakdownKpiReport(
         avgRestorationMinutes: Math.round(avg(restorationValues) * 100) / 100,
         totalDowntimeMinutes: Math.round(totalDowntimeMinutes * 100) / 100,
         missingStart: detail.filter((row) => row.responseMinutes === null).length,
-        missingCompletion: detail.filter((row) => row.repairMinutes === null).length,
+        missingCompletion: detail.filter((row) => row.completedAt === null).length,
+        missingRestoration: detail.filter(row=>row.restoredAt===null).length,
+        missingDowntimeEvidence: detail.filter(row=>!row.downtimeEvidenceAvailable).length,
       },
       weekly,
       byAsset,
@@ -959,8 +977,12 @@ function buildRepairPdfParams(
           { label: 'Total MRs', value: data.totalRequests },
           { label: 'Converted to WO', value: data.convertedToWo },
           { label: 'Closed', value: data.closed },
-          { label: 'Avg Turnaround', value: `${data.avgTurnaroundHours}h` },
+          { label: 'Avg Turnaround', value: data.avgTurnaroundHours == null ? 'N/A' : `${data.avgTurnaroundHours}h` },
         ]},
+        { title: 'Measured lifecycle per repair (minutes)', type: 'table', data: {
+          headers: ['MR / WO','Approval','Response','Active','Labor','Parts wait','Tool wait','Skill wait','Downtime','Turnaround'],
+          rows: (data.entries as any[]).map(e=>[e.mrNumber+' / '+(e.woNumber??'—'), ...['approvalMinutes','responseMinutes','activeRepairMinutes','laborMinutes','materialWaitingMinutes','toolWaitingMinutes','skillWaitingMinutes','engineeringDowntimeMinutes','turnaroundMinutes'].map(k=>String(e.timing?.[k]??'N/A'))]),
+        }},
         { title: 'Average Stage Durations', type: 'table', data: {
           headers: ['Stage', 'Avg Hours'],
           rows: Object.entries(data.avgStageDurations as Record<string, number>).map(([stage, hours]) => [

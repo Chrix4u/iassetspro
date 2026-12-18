@@ -74,6 +74,7 @@ export async function POST(
     return NextResponse.json({ success: true, data });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to resume work order';
+    if (message.includes('ACTIVE_SESSION_CONFLICT') || message.includes('one_active_technician_session')) return NextResponse.json({ success: false, reason: 'ACTIVE_SESSION_CONFLICT', error: 'Pause or complete your active work order before starting or resuming another.' }, { status: 409 });
     return NextResponse.json({ success: false, error: message }, { status: 500 });
   }
 }

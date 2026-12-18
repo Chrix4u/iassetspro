@@ -81,13 +81,8 @@ export function formatDate(val: unknown): string | number {
   if (val == null || val === '') return '';
   const d = val instanceof Date ? val : new Date(String(val));
   if (isNaN(d.getTime())) return String(val);
-  // Return an Excel serial date number so Excel recognises it as a date
-  return XLSX.SSF.parse_date_code(
-    XLSX.SSF.format_date(
-      'yyyy\\-mm\\-dd',
-      { D: d.getDate(), T: d.getHours(), Y: d.getFullYear(), H: 0, M: d.getMonth() + 1, S: 0 },
-    ),
-  ) ? XLSX.SSF.format('yyyy-mm-dd', d) : String(val);
+  // Excel's 1900-date system; report dates use UTC.
+  return Math.floor(d.getTime() / 86400000) + 25569;
 }
 
 /**
@@ -439,7 +434,7 @@ function applyCellFormat(
       if (raw == null || raw === '') return '';
       const d = raw instanceof Date ? raw : new Date(String(raw));
       if (isNaN(d.getTime())) return String(raw);
-      return XLSX.SSF.format('yyyy-mm-dd hh:mm:ss', d);
+      return d.getTime() / 86400000 + 25569;
     case 'number':
       return formatNumber(raw);
     case 'currency':

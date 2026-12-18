@@ -158,6 +158,21 @@ function buildTable(type: ReportType, data: any): { columns: TableColumn[]; rows
           { key: 'mrStatus', label: 'MR Status' },
           { key: 'woNumber', label: 'WO Number' },
           { key: 'woStatus', label: 'WO Status' },
+          { key: 'reportDelay', label: 'Reporting delay (min)' },
+          { key: 'approval', label: 'Approval (min)' },
+          { key: 'conversion', label: 'Approval to conversion (min)' },
+          { key: 'assignment', label: 'Assignment (min)' },
+          { key: 'response', label: 'Response (min)' },
+          { key: 'active', label: 'Active execution (min)' },
+          { key: 'labor', label: 'Labor (person-min)' },
+          { key: 'break', label: 'Measured breaks (min)' },
+          { key: 'parts', label: 'Material waits (min)' },
+          { key: 'tools', label: 'Tool waits (min)' },
+          { key: 'skills', label: 'Skill waits (min)' },
+          { key: 'skillApproval', label: 'Skill approval lead (min)' },
+          { key: 'downtime', label: 'Engineering downtime (min)' },
+          { key: 'verification', label: 'Verification (min)' },
+          { key: 'closure', label: 'Closure (min)' },
           { key: 'turnaround', label: 'Turnaround' },
         ],
         rows: (data.entries || []).map((entry: any) => ({
@@ -167,6 +182,21 @@ function buildTable(type: ReportType, data: any): { columns: TableColumn[]; rows
           mrStatus: humanize(entry.status || 'unknown'),
           woNumber: entry.woNumber || '—',
           woStatus: entry.woStatus ? humanize(entry.woStatus) : '—',
+          reportDelay: entry.timing?.reportingDelayMinutes ?? '—',
+          approval: entry.timing?.approvalMinutes ?? '—',
+          conversion: entry.timing?.conversionMinutes ?? '—',
+          assignment: entry.timing?.assignmentMinutes ?? '—',
+          response: entry.timing?.responseMinutes ?? '—',
+          active: entry.timing?.activeRepairMinutes ?? '—',
+          labor: entry.timing?.laborMinutes ?? '—',
+          break: entry.timing?.breakMinutes ?? '—',
+          parts: entry.timing?.materialWaitingMinutes ?? '—',
+          tools: entry.timing?.toolWaitingMinutes ?? '—',
+          skills: entry.timing?.skillWaitingMinutes ?? '—',
+          skillApproval: entry.timing?.skillApprovalLead?.minutes ?? '—',
+          downtime: entry.timing?.engineeringDowntimeMinutes == null ? '—' : entry.timing.engineeringDowntimeMinutes + (entry.timing.downtimeProvisional ? ' (open)' : ''),
+          verification: entry.timing?.verificationMinutes ?? '—',
+          closure: entry.timing?.closureMinutes ?? '—',
           turnaround: entry.totalTurnaroundHours == null ? 'Open' : formatHours(entry.totalTurnaroundHours),
         })),
       };
@@ -376,8 +406,8 @@ export function RepairReportsPage() {
 
   const currentDefinition = REPORT_TYPES.find((item) => item.value === reportType)!;
   const supportsPriority = reportType === 'lifecycle' || reportType === 'execution';
-  const supportsDepartment = reportType === 'technician_performance';
-  const supportsAssignee = reportType === 'execution';
+  const supportsDepartment = reportType === 'technician_performance' || reportType === 'lifecycle';
+  const supportsAssignee = reportType === 'execution' || reportType === 'lifecycle';
 
   const buildParams = useCallback((includeFormat?: string) => {
     const params = new URLSearchParams({ type: reportType });

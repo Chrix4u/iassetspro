@@ -23,6 +23,7 @@ const M = {
   1: `${REPO}/prisma/migrations/20261218050000_weekly_reporting_initial_creation/migration.sql`,
   2: `${REPO}/prisma/migrations/20261218055000_weekly_records_legacy_migration/migration.sql`,
   3: `${REPO}/prisma/migrations/20261218060000_weekly_records_atst_dt_schema/migration.sql`,
+  4: `${REPO}/prisma/migrations/20261218130000_weekly_reporting_role_grants/migration.sql`,
 };
 
 
@@ -91,6 +92,49 @@ async function checkFinalShape(client, tag) {
     JSON.stringify(defs));
 }
 
+async function checkRoleGrants(c) {
+  // Use the actual baseline DDL for the three permission tables plus their
+  // unique indexes. No production connection or real principal is involved.
+  const baseline = fs.readFileSync(path.join(REPO, 'prisma/migrations/00000000000000_postgresql_baseline/migration.sql'), 'utf8');
+  for (const table of ['roles', 'permissions', 'role_permissions']) {
+    const start = baseline.indexOf('CREATE TABLE "' + table + '"');
+    if (start < 0) throw new Error('Baseline role table missing: ' + table);
+    await c.query(baseline.slice(start, baseline.indexOf(';', start) + 1));
+  }
+  await c.query(`
+    CREATE UNIQUE INDEX roles_slug_key ON roles(slug);
+    CREATE UNIQUE INDEX permissions_slug_key ON permissions(slug);
+    CREATE UNIQUE INDEX role_permissions_pair_key ON role_permissions("roleId","permissionId");
+    INSERT INTO roles(id,slug,name,"updatedAt") VALUES
+      ('pm','production_manager','Production Manager',now()),('plant','plant_manager','Plant Manager',now()),
+      ('admin','admin','Admin',now()),('op','production_operator','Operator',now()),('custom','custom','Custom',now());
+    INSERT INTO permissions(id,slug,name,module,action,"updatedAt") VALUES
+      ('d','dashboard.view','Dashboard','dashboard','view',now()),
+      ('w','production_records.view','Existing weekly label','production_records','view',now());
+    INSERT INTO role_permissions(id,"roleId","permissionId") VALUES ('existing-custom','custom','d'),('existing-manager','pm','d');
+  `);
+  await runSqlFile(c, M[4]);
+  const before = await q(c, 'SELECT * FROM role_permissions ORDER BY id');
+  await runSqlFile(c, M[4]);
+  const after = await q(c, 'SELECT * FROM role_permissions ORDER BY id');
+  check('C: role grant migration is idempotent', JSON.stringify(before) === JSON.stringify(after));
+  const rows = await q(c, `
+    SELECT r.slug, array_agg(p.action ORDER BY p.action) AS actions
+    FROM role_permissions rp JOIN roles r ON r.id=rp."roleId" JOIN permissions p ON p.id=rp."permissionId"
+    WHERE p.module='production_records' GROUP BY r.slug ORDER BY r.slug
+  `);
+  const grants = Object.fromEntries(rows.map(r => [r.slug,r.actions]));
+  check('C: production manager and planner can enter and export but not approve',
+    ['production_manager','production_planner'].every(r => JSON.stringify(grants[r]) === JSON.stringify(['create','export','update','view'])));
+  check('C: plant manager review and export, not entry',
+    JSON.stringify(grants.plant_manager) === JSON.stringify(['approve','export','reconcile','view']));
+  check('C: administrator receives all six; operator receives none',
+    grants.admin?.length === 6 && !grants.production_operator);
+  check('C: unrelated grants and existing permission metadata preserved',
+    after.some(r => r.id === 'existing-custom') && after.some(r => r.id === 'existing-manager')
+    && (await q(c, "SELECT name FROM permissions WHERE id='w'"))[0]?.name === 'Existing weekly label');
+}
+
 async function pathA(uri) {
   console.log('PATH A — CLEAN INSTALL');
   const c = new Client({ connectionString: uri });
@@ -102,6 +146,7 @@ async function pathA(uri) {
     await checkFinalShape(c, 'A');
     for (const m of [M[1], M[2], M[3]]) await runSqlFile(c, m);
     check('A: idempotent re-run of the whole chain', true);
+    await checkRoleGrants(c);
   } catch (e) {
     check('A: clean install chain', false, String(e).slice(0, 400));
   } finally {

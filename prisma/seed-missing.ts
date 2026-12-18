@@ -158,7 +158,15 @@ function allViews(modules: string[]): string[] {
 }
 
 const rolePermissionBundles: Record<string, string[]> = {
+  production_planner: [
+    'dashboard.view', 'assets.view', 'assets.view_own',
+    'production_records.view', 'production_records.create', 'production_records.update', 'production_records.export',
+    'production.view', 'production_surveys.view',
+    'maintenance_requests.view', 'reports.view', 'notifications.view',
+  ],
+
   plant_manager: [
+    'production_records.view', 'production_records.approve', 'production_records.reconcile', 'production_records.export',
     'dashboard.view', 'dashboard.stats', 'chat.view',
     'users.view', 'roles.view', 'permissions.view',
     'departments.view', 'departments.create', 'departments.update',
@@ -253,6 +261,7 @@ const rolePermissionBundles: Record<string, string[]> = {
   ],
 
   production_manager: [
+    'production_records.view', 'production_records.create', 'production_records.update', 'production_records.export',
     'dashboard.view', 'dashboard.stats', 'chat.view',
     'documents.view', 'notifications.view',
     'assets.view', 'assets.view_all',

@@ -119,6 +119,7 @@ const modulePermissions: Record<string, string[]> = {
 
   // ── MPMP / PRODUCTION (~27) ──
   production: ['view', 'create', 'update', 'manage'],
+  production_records: ['view', 'create', 'update', 'approve', 'export', 'reconcile'],
   production_surveys: ['view', 'create', 'update', 'manage', 'plan'],
   oee: ['view', 'manage'],
   downtime: ['view', 'create', 'manage'],
@@ -176,6 +177,7 @@ const roleDefinitions = [
   { name: 'Maintenance Supervisor', slug: 'maintenance_supervisor', description: 'Supervise and manage work order execution', level: 70, isSystem: false },
   { name: 'Maintenance Technician', slug: 'maintenance_technician', description: 'Execute assigned maintenance work orders', level: 50, isSystem: false },
   { name: 'Production Manager', slug: 'production_manager', description: 'Full production management and OEE oversight', level: 90, isSystem: false },
+  { name: 'Production Planner', slug: 'production_planner', description: 'Records and submits weekly machine operating information for each reporting week; reconciliation participant', level: 60, isSystem: false },
   { name: 'Production Operator', slug: 'production_operator', description: 'Production data entry and survey completion', level: 30, isSystem: false },
   { name: 'Inventory Manager', slug: 'inventory_manager', description: 'Full inventory, parts, and procurement management', level: 85, isSystem: false },
   { name: 'Store Keeper', slug: 'store_keeper', description: 'Day-to-day store operations and stock management', level: 45, isSystem: false },
@@ -206,7 +208,15 @@ const rolePermissionBundles: Record<string, string[]> = {
   // ── 1. ADMIN: all permissions (handled programmatically) ──
 
   // ── 2. PLANT MANAGER: broad view + limited create/update ──
+  production_planner: [
+    'dashboard.view', 'assets.view', 'assets.view_own',
+    'production_records.view', 'production_records.create', 'production_records.update', 'production_records.export',
+    'production.view', 'production_surveys.view',
+    'maintenance_requests.view', 'reports.view', 'notifications.view',
+  ],
+
   plant_manager: [
+    'production_records.view', 'production_records.approve', 'production_records.reconcile', 'production_records.export',
     'dashboard.view', 'dashboard.stats', 'chat.view',
     'users.view',
     'roles.view',
@@ -442,6 +452,7 @@ const rolePermissionBundles: Record<string, string[]> = {
 
   // ── 7. PRODUCTION MANAGER: full MPMP ──
   production_manager: [
+    'production_records.view', 'production_records.create', 'production_records.update', 'production_records.export',
     'dashboard.view', 'dashboard.stats', 'chat.view',
     'documents.view', 'documents.upload', 'documents.download',
     'notifications.view', 'notifications.manage',

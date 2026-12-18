@@ -187,10 +187,10 @@ describe('D — route permission gates', () => {
 });
 
 describe('D — proxy/pilot entitlement verification', () => {
-  it('production-records requires repairs/downtime modules (no PM dependency)', async () => {
+  it('production-records requires Repairs only (no PM or separate downtime entitlement)', async () => {
     const fs = await import('node:fs');
     const proxy = fs.readFileSync('src/proxy.ts', 'utf-8');
-    expect(proxy).toContain("{ prefix: '/api/production-records', modules: ['repairs', 'downtime'] }");
+    expect(proxy).toContain("{ prefix: '/api/production-records', modules: ['repairs'] }");
     const profile = fs.readFileSync('src/lib/installation-profile.ts', 'utf-8');
     expect(profile).toContain("'production-records'");
   });

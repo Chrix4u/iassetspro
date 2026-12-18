@@ -218,6 +218,7 @@ const rolePermissionBundles: Record<string, string[]> = {
 
   // ── 2. PLANT MANAGER ──
   plant_manager: [
+    'production_records.view', 'production_records.approve', 'production_records.reconcile', 'production_records.export',
     'dashboard.view', 'dashboard.stats', 'chat.view',
     'users.view', 'roles.view', 'permissions.view',
     'departments.view', 'departments.create', 'departments.update',

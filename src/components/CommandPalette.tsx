@@ -143,6 +143,8 @@ function buildNavigationItems(): PaletteItem[] {
     { id: 'wo-reports', label: 'Work Order Reports', icon: FileBarChart, group: 'reports', page: 'wo-reports', keywords: ['work order', 'reports', 'downtime', 'man hours', 'breakdown'] },
     { id: 'repairs-spare-part-returns', label: 'Repairs - Spare Part Returns', icon: Recycle, group: 'navigation', page: 'repairs-spare-part-returns', keywords: ['spare', 'part', 'return', 'refurbish'] },
     { id: 'repairs-damaged-tools', label: 'Repairs - Damaged Tools', icon: TriangleAlert, group: 'navigation', page: 'repairs-damaged-tools', keywords: ['damage', 'tool', 'broken'] },
+    { id: 'weekly-records', label: 'Weekly Machine Records', icon: FileBarChart, group: 'navigation', page: 'weekly-records', keywords: ['production planner', 'weekly', 'stoppages', 'downtime'] },
+    { id: 'weekly-reports', label: 'Machine Performance Reports', icon: BarChart3, group: 'reports', page: 'weekly-reports', keywords: ['weekly', 'reliability', 'MTBF', 'MTTR'] },
     { id: 'repairs-reports', label: 'Repair Lifecycle', icon: Activity, group: 'reports', page: 'repairs-reports', keywords: ['repair', 'lifecycle', 'maintenance', 'report'] },
     { id: 'iot-devices', label: 'IoT Devices', icon: Smartphone, group: 'navigation', page: 'iot-devices', keywords: ['iot', 'device', 'sensor'] },
     { id: 'iot-monitoring', label: 'IoT Monitoring', icon: Monitor, group: 'navigation', page: 'iot-monitoring', keywords: ['iot', 'monitoring', 'realtime'] },

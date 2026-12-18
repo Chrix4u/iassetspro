@@ -1240,7 +1240,7 @@ export function DashboardPage() {
       </div>}
 
       {/* ===== §9 Weekly Production & Engineering Analytics (Repairs pilot) ===== */}
-      <WeeklyProductionAnalyticsSection />
+      {pageHasPermission('weekly-reports', hasPermission, isAdmin()) && pageModuleIsEnabled('weekly-reports', enabledModules) && <WeeklyProductionAnalyticsSection />}
       {/* ===== System Health Footer ===== */}
       <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))]">
         <Card className="border bg-gradient-to-br from-emerald-50/80 to-teal-50/30 dark:from-emerald-950/30 dark:to-teal-950/10 border-emerald-100 dark:border-emerald-900/40">

@@ -80,7 +80,7 @@ export function WeeklyReportingReportsPage() {
         </div>
         <div className="flex items-center gap-1" role="group" aria-label="Consolidate by">
           {(['machine', 'line', 'department', 'site'] as GroupBy[]).map((g) => (
-            <Button key={g} size="sm" variant={groupBy === g ? 'default' : 'outline'} className="h-7 px-2 text-xs" onClick={() => setGroupBy(g)} aria-pressed={groupBy === g}>{g}</Button>
+            <Button key={g} size="sm" variant={groupBy === g ? 'default' : 'outline'} className="h-7 px-2 text-xs" onClick={() => setGroupBy(g)} aria-pressed={groupBy === g}>{g === 'line' ? 'area / line' : g}</Button>
           ))}
         </div>
         <div className="ml-auto flex gap-1.5">

@@ -171,6 +171,13 @@ function SidebarContent({ forceExpanded }: { forceExpanded?: boolean } = {}) {
       ],
     },
     {
+      label: 'Weekly Production', icon: FileBarChart, perm: 'production_records.view', moduleCode: 'repairs',
+      children: [
+        { page: 'weekly-records', label: 'Weekly Machine Records', icon: ClipboardCheck, moduleCode: 'repairs' },
+        { page: 'weekly-reports', label: 'Machine Performance Reports', icon: FileBarChart, moduleCode: 'repairs' },
+      ],
+    },
+    {
       label: 'PM Maintenance', icon: Calendar, perm: 'pm_schedules.view', moduleCode: 'pm_schedules',
       children: [
         { page: 'pm-schedules', label: 'PM Schedules', icon: Clock, moduleCode: 'pm_schedules' },

@@ -652,7 +652,7 @@ export function WeeklyOperatingRecordsPage() {
         {deptOptions.map((dep) => <option key={dep.id} value={dep.id}>{dep.name}</option>)}
       </select>
       <select className="border rounded h-7 px-1.5 bg-background text-xs" value={lineFilter} onChange={(e) => { setPageInfo((p) => ({ ...p, offset: 0 })); setLineFilter(e.target.value); }} aria-label="Production area filter">
-        <option value="">All production lines</option>
+        <option value="">All production areas</option>
         {lineOptions.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
       </select>
       <div className="relative">

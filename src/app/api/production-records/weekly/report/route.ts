@@ -55,11 +55,11 @@ export async function GET(request: NextRequest) {
 
   const where: Record<string, unknown> = { isActive: true };
   if (plantScope?.plantId) where.plantId = plantScope.plantId;
-  else if (plantScope?.isScoped) where.plantId = { in: plantScope.accessiblePlantIds ?? [] };
+  else if (!plantScope.isSystemWide) where.plantId = { in: plantScope.accessiblePlantIds ?? [] };
 
   const [machines, records, outages] = await Promise.all([
     db.asset.findMany({ where, select: { id: true, assetTag: true, name: true, plantId: true, departmentId: true, productionLineId: true } }),
-    db.weeklyMachineOperatingRecord.findMany({ where: { year, week } }),
+    db.weeklyMachineOperatingRecord.findMany({ where: { year, week, ...(where.plantId ? { plantId: where.plantId as string | {in: string[]} } : {}) } }),
     db.machineOutageEvent.findMany({
       where: {
         assetId: { in: (await db.asset.findMany({ where, select: { id: true } })).map((a) => a.id) },

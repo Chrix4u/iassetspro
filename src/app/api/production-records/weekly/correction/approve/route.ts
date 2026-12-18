@@ -53,8 +53,8 @@ export async function POST(request: NextRequest) {
     if (plantScope?.denyAccess) {
       return json({ success: false, error: 'Access denied to the requested plant' }, 403);
     }
-    if (plantScope?.isScoped) {
-      const allowed = plantScope.accessiblePlantIds ?? [];
+    if (!plantScope.isSystemWide) {
+      const allowed = plantScope.plantId ? [plantScope.plantId] : plantScope.accessiblePlantIds;
       if (allowed.length === 0 || !allowed.includes(revision.record.plantId)) {
         return json({ success: false, error: 'out_of_scope' }, 403);
       }

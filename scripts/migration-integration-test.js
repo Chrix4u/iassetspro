@@ -18,7 +18,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const { Client } = require('pg');
 
-const REPO = '/home/z/my-project/repo_src';
+const REPO = path.resolve(__dirname, '..');
 const M = {
   1: `${REPO}/prisma/migrations/20261218050000_weekly_reporting_initial_creation/migration.sql`,
   2: `${REPO}/prisma/migrations/20261218055000_weekly_records_legacy_migration/migration.sql`,
@@ -259,7 +259,12 @@ async function pathB(uri) {
   const override = process.env.PGURI_OVERRIDE;
   if (override) {
     console.log('Using external PostgreSQL from PGURI_OVERRIDE (CI service).');
+    const db = new URL(override);
+    if (!['localhost', '127.0.0.1', '[::1]'].includes(db.hostname) || db.pathname !== '/migtest') {
+      throw new Error('PGURI_OVERRIDE must target a local disposable migtest database');
+    }
     await runPaths(override);
+    await finish();
     return;
   }
   // Local mode: boot a REAL disposable server via pgserver's Python bootstrap.

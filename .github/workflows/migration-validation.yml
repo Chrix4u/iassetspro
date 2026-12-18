@@ -6,6 +6,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   migrate-chain:
     name: Real PostgreSQL — clean install + upgrade with history

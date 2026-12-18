@@ -94,7 +94,7 @@ export async function GET(request: NextRequest) {
 
     const where: Record<string, unknown> = { isActive: true };
     if (plantScope?.plantId) where.plantId = plantScope.plantId;
-    else if (plantScope?.isScoped) where.plantId = { in: plantScope.accessiblePlantIds ?? [] };
+    else if (!plantScope.isSystemWide) where.plantId = { in: plantScope.accessiblePlantIds ?? [] };
     // honor same filters as the table:
     for (const [p, k] of [['departmentId', 'departmentId'], ['productionLineId', 'productionLineId']] as const) {
       const v = searchParams.get(p);
@@ -256,14 +256,14 @@ export async function POST(request: NextRequest) {
     }
     const ctx = {
       session,
-      accessiblePlantIds: plantScope?.isScoped ? (plantScope.accessiblePlantIds ?? []) : null,
+      accessiblePlantIds: plantScope.isSystemWide ? null : plantScope.plantId ? [plantScope.plantId] : plantScope.accessiblePlantIds,
     };
 
     // Machine lookup by assetTag
     const tags = parsed.map((r) => String(r['Machine Code'] ?? '').trim()).filter(Boolean);
     const assets = tags.length
       ? await db.asset.findMany({
-          where: { assetTag: { in: tags } },
+          where: { assetTag: { in: tags }, ...(ctx.accessiblePlantIds === null ? {} : { plantId: { in: ctx.accessiblePlantIds } }) },
           select: { id: true, assetTag: true },
         })
       : [];

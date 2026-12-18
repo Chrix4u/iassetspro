@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession, hasPermission, isAdmin } from '@/lib/auth';
+import { getPlantScope, canAccessPlantStrict } from '@/lib/plant-scope';
 
 /**
  * Outage lifecycle advancement (§5 timestamps) — PATCH with a step and the
@@ -35,6 +36,8 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Insufficient permissions' }, { status: 403 });
     }
 
+    const plantScope = await getPlantScope(request, session);
+    if (plantScope.denyAccess || plantScope.accessLevel === 'read') return NextResponse.json({ success: false, error: 'Access denied' }, { status: 403 });
     const body = await request.json();
     const { id, step, at, notes } = body as { id: string; step: Step; at?: string; notes?: string };
     if (!id || !(step in STEPS)) {
@@ -45,6 +48,7 @@ export async function PATCH(request: NextRequest) {
     if (!outage) {
       return NextResponse.json({ success: false, error: 'Outage event not found' }, { status: 404 });
     }
+    if (!canAccessPlantStrict(plantScope, outage.plantId)) return NextResponse.json({ success: false, error: 'Access denied' }, { status: 403 });
     if (outage.status === 'cancelled' || outage.status === 'merged') {
       return NextResponse.json({ success: false, error: 'Outage event is not active' }, { status: 409 });
     }

@@ -73,7 +73,7 @@ export async function GET(request: NextRequest) {
       ] } : {}),
     };
     if (plantScope?.plantId) where.plantId = plantScope.plantId;
-    else if (plantScope?.isScoped) where.plantId = { in: plantScope.accessiblePlantIds ?? [] };
+    else if (!plantScope.isSystemWide) where.plantId = { in: plantScope.accessiblePlantIds ?? [] };
     void applyPlantScope;
 
     const [total, assets] = await Promise.all([
@@ -275,7 +275,7 @@ export async function POST(request: NextRequest) {
       return json({ success: false, error: 'Access denied to the requested plant' }, 403);
     }
     const result = await writeWeeklyRecord(
-      { session, accessiblePlantIds: plantScope?.isScoped ? (plantScope.accessiblePlantIds ?? []) : null },
+      { session, accessiblePlantIds: plantScope.isSystemWide ? null : plantScope.plantId ? [plantScope.plantId] : plantScope.accessiblePlantIds },
       { assetId, year, week, action },
       { at: record.at, st: record.st, dt: record.dt, remarks: record.remarks ?? undefined, evidence: record.evidence ?? undefined },
     );
@@ -329,7 +329,7 @@ export async function PUT(request: NextRequest) {
     }
     const ctx = {
       session,
-      accessiblePlantIds: plantScope?.isScoped ? (plantScope.accessiblePlantIds ?? []) : null,
+      accessiblePlantIds: plantScope.isSystemWide ? null : plantScope.plantId ? [plantScope.plantId] : plantScope.accessiblePlantIds,
     };
 
     const results: { assetId: string; ok: boolean; error?: string; failures?: unknown }[] = [];

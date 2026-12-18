@@ -47,7 +47,7 @@ export async function POST(request: NextRequest) {
     const result = await requestAuditedCorrection(
       {
         session,
-        accessiblePlantIds: plantScope?.isScoped ? (plantScope.accessiblePlantIds ?? []) : null,
+        accessiblePlantIds: plantScope.isSystemWide ? null : plantScope.plantId ? [plantScope.plantId] : plantScope.accessiblePlantIds,
       },
       { assetId, year, week },
       { ...proposed, reason },
@@ -90,7 +90,7 @@ export async function GET(request: NextRequest) {
     }
     const recordWhere: Record<string, unknown> = { year, week };
     if (plantScope?.plantId) recordWhere.plantId = plantScope.plantId;
-    else if (plantScope?.accessiblePlantIds?.length) recordWhere.plantId = { in: plantScope.accessiblePlantIds };
+    else if (!plantScope.isSystemWide) recordWhere.plantId = { in: plantScope.accessiblePlantIds };
 
     const revisions = await db.weeklyRecordRevision.findMany({
       where: {

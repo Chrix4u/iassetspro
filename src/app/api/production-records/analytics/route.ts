@@ -93,7 +93,7 @@ export async function GET(request: NextRequest) {
       status: { notIn: ['decommissioned', 'disposed'] },
     };
     if (plantScope?.plantId) machineWhere.plantId = plantScope.plantId;
-    else if (plantScope?.isScoped) machineWhere.plantId = { in: plantScope.accessiblePlantIds ?? [] };
+    else if (!plantScope.isSystemWide) machineWhere.plantId = { in: plantScope.accessiblePlantIds ?? [] };
 
     const expectedMachines = await db.asset.findMany({
       where: machineWhere,
@@ -107,7 +107,7 @@ export async function GET(request: NextRequest) {
       where: {
         ...(plantScope?.plantId ? { plantId: plantScope.plantId } : {}),
         assetId: { in: assetIds },
-        ...(plantScope?.isScoped && !plantScope?.plantId
+        ...(!plantScope.isSystemWide && !plantScope.plantId
           ? { plantId: { in: plantScope.accessiblePlantIds ?? [] } } : {}),
         weekStartDate: { lt: bounds.until },
         weekEndDate: { gte: bounds.since },

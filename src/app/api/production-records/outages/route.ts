@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession, hasPermission, isAdmin } from '@/lib/auth';
+import { getPlantScope, getPlantFilterWhere, canAccessPlantStrict } from '@/lib/plant-scope';
 import { computeOutageDowntime } from '@/lib/outage-downtime';
 
 /**
@@ -21,12 +22,15 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Insufficient permissions' }, { status: 403 });
     }
 
+    const plantScope = await getPlantScope(request, session);
+    if (plantScope.denyAccess) return NextResponse.json({ success: false, error: 'Access denied' }, { status: 403 });
     const { searchParams } = new URL(request.url);
     const assetId = searchParams.get('assetId') ?? undefined;
     const since = searchParams.get('since');
 
     const outages = await db.machineOutageEvent.findMany({
       where: {
+        ...getPlantFilterWhere(plantScope),
         ...(assetId ? { assetId } : {}),
         ...(since ? { occurredAt: { gte: new Date(since) } } : {}),
       },
@@ -94,6 +98,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Insufficient permissions' }, { status: 403 });
     }
 
+    const plantScope = await getPlantScope(request, session);
+    if (plantScope.denyAccess || plantScope.accessLevel === 'read') return NextResponse.json({ success: false, error: 'Access denied' }, { status: 403 });
     const body = await request.json();
     const { assetId, occurredAt, title, isPlanned, operationalRepair, maintenanceRequestId } = body as {
       assetId: string;
@@ -119,6 +125,8 @@ export async function POST(request: NextRequest) {
     if (!asset) {
       return NextResponse.json({ success: false, error: 'Machine not found' }, { status: 404 });
     }
+
+    if (!canAccessPlantStrict(plantScope, asset.plantId)) return NextResponse.json({ success: false, error: 'Access denied' }, { status: 403 });
 
     const created = await db.machineOutageEvent.create({
       data: {

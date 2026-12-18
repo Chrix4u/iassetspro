@@ -39,6 +39,7 @@ import { WEEKLY_METRIC_LABELS, weeklyMetricHeading } from '@/lib/weekly-reportin
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
+import { useAuthStore } from '@/stores/authStore';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -139,6 +140,11 @@ type DraftKey = string; // `${assetId}:${year}:${week}` — P0.2 stale-draft gua
 // ── Component ─────────────────────────────────────────────────────────────
 
 export function WeeklyOperatingRecordsPage() {
+  const hasPermission = useAuthStore(s => s.hasPermission);
+  const canReview = hasPermission('production_records.approve');
+  const [review, setReview] = useState<{ assetId: string; code: string; year: number; week: number; decision: 'approve' | 'return' } | null>(null);
+  const [reviewReason, setReviewReason] = useState('');
+  const [reviewBusy, setReviewBusy] = useState(false);
   // P0.2 — start at the CURRENT ISO year/week (validated server-side too).
   const [year, setYear] = useState<number>(() => {
     const now = new Date();
@@ -388,6 +394,19 @@ export function WeeklyOperatingRecordsPage() {
 
   // ── Submit (never auto-submits incomplete records) ──────────────────────
 
+  const submitReview = async () => {
+    if (!review || reviewBusy) return;
+    setReviewBusy(true);
+    try {
+      const response = await api.post('/api/production-records/weekly/review', { ...review, reason: reviewReason });
+      if (!response.success) { toast.error((response as { error?: string }).error ?? 'Review failed'); return; }
+      toast.success(review.code + (review.decision === 'approve' ? ' approved' : ' returned'));
+      setReview(null);
+      void load();
+    } catch { toast.error('Review failed'); }
+    finally { setReviewBusy(false); }
+  };
+
   const submitRow = async (assetId: string) => {
     const row = rows.find((r) => r.assetId === assetId);
     if (!row) return;
@@ -414,7 +433,7 @@ export function WeeklyOperatingRecordsPage() {
   };
 
   const submitAllReady = async () => {
-    const targets = rows.filter((r) => !r.locked && (r.recordStatus === 'missing' || r.recordStatus === 'draft'));
+    const targets = rows.filter((r) => !r.locked && (['missing','draft','returned','reopened'].includes(r.recordStatus)));
     let ok = 0;
     for (const r of targets) {
       const d = draftOf(r);
@@ -623,6 +642,14 @@ export function WeeklyOperatingRecordsPage() {
             <DropdownMenuItem disabled={r.locked} onSelect={() => submitRow(r.assetId)}>
               <Send className="h-3 w-3 mr-1.5" /> Submit record
             </DropdownMenuItem>
+            {canReview && r.recordStatus === 'submitted' && <>
+              <DropdownMenuItem onSelect={() => { setReviewReason(''); setReview({ assetId: r.assetId, code: r.code, year, week, decision: 'approve' }); }}>
+                <CheckCircle2 className="h-3 w-3 mr-1.5" /> Approve submitted record
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => { setReviewReason(''); setReview({ assetId: r.assetId, code: r.code, year, week, decision: 'return' }); }}>
+                <AlertCircle className="h-3 w-3 mr-1.5" /> Return for correction
+              </DropdownMenuItem>
+            </>}
             <DropdownMenuSeparator />
             <DropdownMenuItem
               disabled={r.locked}
@@ -661,7 +688,7 @@ export function WeeklyOperatingRecordsPage() {
       </div>
       <select className="border rounded h-7 px-1.5 bg-background text-xs" value={statusFilter} onChange={(e) => { setPageInfo(p => ({ ...p, offset: 0 })); setStatusFilter(e.target.value); }} aria-label="Record status filter">
         <option value="">Any status</option>
-        {['missing', 'draft', 'submitted', 'approved', 'reconciled'].map((s) => <option key={s} value={s}>{s}</option>)}
+        {['missing', 'draft', 'returned', 'reopened', 'submitted', 'approved', 'reconciled'].map((s) => <option key={s} value={s}>{s}</option>)}
       </select>
       <Button variant={discrepancyOnly ? 'default' : 'outline'} size="sm" className="h-7 px-2 text-xs" onClick={() => { setPageInfo(p => ({ ...p, offset: 0 })); setDiscrepancyOnly(!discrepancyOnly); }}>
         <AlertCircle className="h-3.5 w-3.5 mr-1" /> Discrepancies
@@ -762,6 +789,15 @@ export function WeeklyOperatingRecordsPage() {
           </Button>
         </div>
       </div>
+
+      <Dialog open={review !== null} onOpenChange={open => { if (!open && !reviewBusy) setReview(null); }}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>{review?.decision === 'approve' ? 'Approve weekly record' : 'Return weekly record'}</DialogTitle></DialogHeader>
+          <p className="text-sm">{review?.code} — {review?.year}, week {review?.week}. {review?.decision === 'approve' ? 'Approval locks the submitted values. Engineering downtime must match production downtime and no outage may remain open.' : 'The record will be reopened for production to correct.'}</p>
+          {review?.decision === 'return' && <textarea className="border rounded p-2 text-sm" aria-label="Return reason" maxLength={2000} value={reviewReason} onChange={e => setReviewReason(e.target.value)} />}
+          <DialogFooter><Button variant="outline" disabled={reviewBusy} onClick={() => setReview(null)}>Cancel</Button><Button disabled={reviewBusy || (review?.decision === 'return' && !reviewReason.trim())} onClick={submitReview}>{reviewBusy ? 'Saving…' : review?.decision === 'approve' ? 'Approve' : 'Return record'}</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Completion chips + honest error state */}
       <div className="flex flex-wrap gap-1.5 text-[11px]">

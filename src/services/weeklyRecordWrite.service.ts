@@ -95,7 +95,7 @@ export async function writeWeeklyRecord(
 
   const asset = await db.asset.findUnique({
     where: { id: params.assetId },
-    select: { id: true, plantId: true, departmentId: true, isActive: true },
+    select: { id: true, plantId: true, departmentId: true, area: true, isActive: true },
   });
   if (!asset) return { ok: false, failure: { code: 'not_found' } };
 
@@ -168,6 +168,7 @@ export async function writeWeeklyRecord(
           assetId: params.assetId,
           plantId: asset.plantId,
           departmentId: asset.departmentId,
+          productionLineId: asset.area,
           year: params.year,
           week: params.week,
           weekStartDate,
@@ -182,7 +183,7 @@ export async function writeWeeklyRecord(
     });
 
     if ('blocked' in result) {
-      return { ok: false, failure: { code: 'forbidden_status', status: result.blocked } };
+      return { ok: false, failure: { code: 'forbidden_status', status: result.blocked ?? 'unknown' } };
     }
     return { ok: true, recordId: result.saved.id, status: result.saved.status };
   } catch (err) {

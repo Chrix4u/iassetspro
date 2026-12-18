@@ -1,3 +1,4 @@
+import { loadEngineeringOutages } from '@/services/engineeringOutageSource.service';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession, hasPermission, isAdmin } from '@/lib/auth';
@@ -5,8 +6,7 @@ import { getPlantScope, applyPlantScope } from '@/lib/plant-scope';
 import { writeWeeklyRecord, validatePeriod } from '@/services/weeklyRecordWrite.service';
 import { classifyReconciliation, DEFAULT_TOLERANCE } from '@/lib/reconciliation-engine';
 import { computeWeeklyReportingMetrics } from '@/lib/weekly-reporting-metrics';
-import { unionIntervals } from '@/lib/outage-downtime';
-import { openOutageEffectiveEnd } from '@/lib/period-analytics';
+import { computeMachineDowntimeInPeriod } from '@/lib/period-analytics';
 import { weekBounds, isoWeekOf } from '@/lib/weekly-record-validation';
 
 /**
@@ -66,7 +66,7 @@ export async function GET(request: NextRequest) {
       isActive: true,
       status: { notIn: ['decommissioned', 'disposed'] },
       ...(departmentId ? { departmentId } : {}),
-      ...(productionLineId ? { productionLineId } : {}),
+      ...(productionLineId ? { area: productionLineId } : {}),
       ...(search ? { OR: [
         { assetTag: { contains: search, mode: 'insensitive' } },
         { name: { contains: search, mode: 'insensitive' } },
@@ -76,12 +76,13 @@ export async function GET(request: NextRequest) {
     else if (!plantScope.isSystemWide) where.plantId = { in: plantScope.accessiblePlantIds ?? [] };
     void applyPlantScope;
 
-    const [total, assets] = await Promise.all([
+    const { area: _areaFilter, ...areaWhere } = where;
+    const [total, assets, areas] = await Promise.all([
       db.asset.count({ where }),
       db.asset.findMany({
         where,
         select: {
-          id: true, name: true, assetTag: true, plantId: true, departmentId: true, productionLineId: true,
+          id: true, name: true, assetTag: true, plantId: true, departmentId: true, area: true,
           plant: { select: { code: true, name: true } },
           department: { select: { id: true, name: true } },
         },
@@ -89,6 +90,7 @@ export async function GET(request: NextRequest) {
         skip: offset,
         take: limit,
       }),
+      db.asset.findMany({ where: { ...areaWhere, area: { not: null } }, distinct: ['area'], select: { area: true }, orderBy: { area: 'asc' } }),
     ]);
 
     const assetIds = assets.map((a) => a.id);
@@ -98,16 +100,7 @@ export async function GET(request: NextRequest) {
     const byAsset = new Map(records.map((r) => [r.assetId, r]));
 
     // Engineering outages overlapping the week — unioned + clipped (authoritative).
-    const outages = assetIds.length
-      ? await db.machineOutageEvent.findMany({
-          where: {
-            assetId: { in: assetIds },
-            occurredAt: { lt: nextWeekStart },
-            OR: [{ restoredAt: null }, { restoredAt: { gte: weekStartDate } }],
-          },
-          include: { workOrders: { select: { id: true, woNumber: true, title: true, status: true } } },
-        })
-      : [];
+    const outages = await loadEngineeringOutages(assetIds, weekStartDate, nextWeekStart);
     const outagesByAsset = new Map<string, typeof outages>();
     for (const o of outages) {
       const g = outagesByAsset.get(o.assetId) ?? [];
@@ -125,41 +118,13 @@ export async function GET(request: NextRequest) {
       // DT-E: union intervals, clip to THIS week (cross-week outages split
       // correctly across their ISO weeks). Release blocker B: an OPEN outage
       // ends at min(now, week end) — never counted into the future.
-      const asOf = new Date();
-      const unioned = unionIntervals(
-        engOutages
-          .filter((o) => !o.isPlanned && !o.operationalRepair)
-          .map((o) => ({
-            start: o.occurredAt,
-            end: openOutageEffectiveEnd(o.restoredAt, o.occurredAt, nextWeekStart, asOf),
-            provisional: o.restoredAt == null,
-            planned: o.isPlanned,
-          })),
-      );
-      let dtE = 0;
-      for (const iv of unioned) {
-        const cs = Math.max(iv.start.getTime(), weekStartDate.getTime());
-        const ce = Math.min(iv.end.getTime(), nextWeekStart.getTime());
-        if (ce > cs) dtE += (ce - cs) / 60000;
-      }
-      dtE = Math.round(dtE);
-
-      // NF: distinct qualifying events STARTED in the week (once each).
-      const qualifying = engOutages.filter(
-        (o) =>
-          !o.isPlanned &&
-          !o.operationalRepair &&
-          o.failureClassified !== 'non_qualifying' &&
-          o.occurredAt >= weekStartDate &&
-          o.occurredAt < nextWeekStart,
-      );
-      const nf = qualifying.length;
-      const engineeringOpen = engOutages.some((o) => o.restoredAt == null);
-
-      const restored = qualifying.filter((o) => o.restoredAt != null);
-      const eventRestorationTotal = restored.reduce(
-        (s, o) => s + (o.restoredAt!.getTime() - o.occurredAt.getTime()) / 60000, 0,
-      );
+      const eng = computeMachineDowntimeInPeriod(engOutages, { since: weekStartDate, until: nextWeekStart }).get(asset.id);
+      const dtE = eng?.downtimeMinutes ?? 0;
+      const nf = eng?.failureCount ?? 0;
+      const engineeringOpen = eng?.hasOpenOutage ?? false;
+      const restored = engOutages.filter(o => o.restoredAt && !o.isPlanned && !o.operationalRepair &&
+        o.failureClassified !== 'non_qualifying' && o.occurredAt >= weekStartDate && o.occurredAt < nextWeekStart);
+      const eventRestorationTotal = restored.reduce((sum, o) => sum + (o.restoredAt!.getTime() - o.occurredAt.getTime()) / 60000, 0);
 
       const at = record?.availableMinutes ?? null;
       const st = record?.totalStoppageMinutes ?? null;
@@ -192,8 +157,9 @@ export async function GET(request: NextRequest) {
         name: asset.name,
         plant: asset.plant.code,
         department: asset.department?.name ?? null,
-        productionLineId: asset.productionLineId,
+        productionLineId: asset.area,
         inputs: { at, st, dt: dtP },
+        remarks: record?.remarks ?? null,
         recordId: record?.id ?? null,
         recordStatus: record?.status ?? 'missing',
         locked: record != null && ['approved', 'reconciled'].includes(record.status),
@@ -242,6 +208,7 @@ export async function GET(request: NextRequest) {
         timezone: 'Africa/Accra',
         tolerance: DEFAULT_TOLERANCE,
         rows: filtered,
+        areaOptions: areas.flatMap(a => a.area ? [{ id: a.area, name: a.area }] : []),
         completion,
         page: { offset, limit, total, filtered: filtered.length },
       },

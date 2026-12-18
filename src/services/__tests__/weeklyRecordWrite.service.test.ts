@@ -34,7 +34,7 @@ const session = {
   userId: 'user-1', username: 'planner', fullName: 'Planner',
   roles: ['production_planner'], permissions: ['production_records.create', 'production_records.update'],
   createdAt: new Date(),
-} as const;
+};
 
 const ctx = { session, accessiblePlantIds: null };
 const scopedCtx = { session, accessiblePlantIds: ['plant-a'] };
@@ -109,8 +109,8 @@ describe('writeWeeklyRecord — validation and submit rules', () => {
   });
 
   it('save with all-null values is allowed (clearing a draft)', async () => {
-    vi.mocked(db.$transaction).mockImplementation(async (fn: (tx: unknown) => unknown) =>
-      fn({
+    vi.mocked(db.$transaction).mockImplementation(async (fn) =>
+      (fn as unknown as (tx: unknown) => Promise<never>)({
         weeklyMachineOperatingRecord: {
           findUnique: async () => null,
           create: async () => ({ id: 'rec-new', status: 'draft' }),
@@ -130,8 +130,8 @@ describe('writeWeeklyRecord — approved/reconciled protection (P0.1 core)', () 
   });
 
   it.each(LOCKED_STATUSES)('blocks a direct write to a %s record', async (status) => {
-    vi.mocked(db.$transaction).mockImplementation(async (fn: (tx: unknown) => unknown) =>
-      fn({ weeklyMachineOperatingRecord: { findUnique: async () => lockedRecord(status) } }),
+    vi.mocked(db.$transaction).mockImplementation(async (fn) =>
+      (fn as unknown as (tx: unknown) => Promise<never>)({ weeklyMachineOperatingRecord: { findUnique: async () => lockedRecord(status) } }),
     );
     const r = await writeWeeklyRecord(ctx, { assetId: 'a1', year: 2026, week: 51, action: 'save' }, { at: 100, st: 0, dt: 0 });
     expect(r.ok).toBe(false);
@@ -139,8 +139,8 @@ describe('writeWeeklyRecord — approved/reconciled protection (P0.1 core)', () 
   });
 
   it('also blocks submit and therefore Excel import against approved records (same service path)', async () => {
-    vi.mocked(db.$transaction).mockImplementation(async (fn: (tx: unknown) => unknown) =>
-      fn({ weeklyMachineOperatingRecord: { findUnique: async () => lockedRecord('approved') } }),
+    vi.mocked(db.$transaction).mockImplementation(async (fn) =>
+      (fn as unknown as (tx: unknown) => Promise<never>)({ weeklyMachineOperatingRecord: { findUnique: async () => lockedRecord('approved') } }),
     );
     const r = await writeWeeklyRecord(ctx, { assetId: 'a1', year: 2026, week: 51, action: 'submit' }, { at: 1440, st: 480, dt: 180 });
     expect(r.ok).toBe(false);
@@ -150,8 +150,8 @@ describe('writeWeeklyRecord — approved/reconciled protection (P0.1 core)', () 
   it('allows editing draft, returned and reopened records', async () => {
     for (const status of ['draft', 'returned', 'reopened']) {
       const rec = { ...lockedRecord(status), id: `rec-${status}` };
-      vi.mocked(db.$transaction).mockImplementation(async (fn: (tx: unknown) => unknown) =>
-        fn({
+      vi.mocked(db.$transaction).mockImplementation(async (fn) =>
+        (fn as unknown as (tx: unknown) => Promise<never>)({
           weeklyMachineOperatingRecord: {
             findUnique: async () => rec,
             update: async () => ({ id: rec.id, status: 'draft' }),
@@ -167,8 +167,8 @@ describe('writeWeeklyRecord — approved/reconciled protection (P0.1 core)', () 
   it('concurrency: approval that lands between load and save is detected in-transaction', async () => {
     // Client loaded the row as draft; by the time the transaction re-reads it,
     // another approver has approved it → blocked, not overwritten.
-    vi.mocked(db.$transaction).mockImplementation(async (fn: (tx: unknown) => unknown) =>
-      fn({ weeklyMachineOperatingRecord: { findUnique: async () => lockedRecord('approved') } }),
+    vi.mocked(db.$transaction).mockImplementation(async (fn) =>
+      (fn as unknown as (tx: unknown) => Promise<never>)({ weeklyMachineOperatingRecord: { findUnique: async () => lockedRecord('approved') } }),
     );
     const r = await writeWeeklyRecord(ctx, { assetId: 'a1', year: 2026, week: 51, action: 'save' }, { at: 1440, st: 480, dt: 180 });
     expect(r.ok).toBe(false);
@@ -191,7 +191,7 @@ describe('requestAuditedCorrection — locked records require revisions (§7)', 
       at: 1440, st: 480, dt: 90, reason: 'ST disputed — approved corrected value required',
     });
     expect(r.ok).toBe(true);
-    const createArg = vi.mocked(db.weeklyRecordRevision.create).mock.calls[0][0] as { data: { changedFields: { original: unknown; proposed: unknown }; revision: number } };
+    const createArg = vi.mocked(db.weeklyRecordRevision.create).mock.calls[0][0] as unknown as { data: { changedFields: { original: unknown; proposed: unknown }; revision: number } };
     expect(createArg.data.revision).toBe(1);
     // ORIGINAL values preserved in revision history:
     expect(createArg.data.changedFields.original).toEqual({

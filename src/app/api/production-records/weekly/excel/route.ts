@@ -1,3 +1,4 @@
+import { loadEngineeringOutages } from '@/services/engineeringOutageSource.service';
 import { readWeeklyInputCell, weeklyMetricHeading } from '@/lib/weekly-reporting-labels';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
@@ -7,8 +8,7 @@ import { writeWeeklyRecord, validatePeriod } from '@/services/weeklyRecordWrite.
 import { validateWeeklyRecord, weekBounds } from '@/lib/weekly-record-validation';
 import { computeWeeklyReportingMetrics } from '@/lib/weekly-reporting-metrics';
 import { classifyReconciliation, DEFAULT_TOLERANCE } from '@/lib/reconciliation-engine';
-import { unionIntervals } from '@/lib/outage-downtime';
-import { openOutageEffectiveEnd } from '@/lib/period-analytics';
+import { computeMachineDowntimeInPeriod } from '@/lib/period-analytics';
 import * as XLSX from 'xlsx';
 
 /**
@@ -96,7 +96,7 @@ export async function GET(request: NextRequest) {
     if (plantScope?.plantId) where.plantId = plantScope.plantId;
     else if (!plantScope.isSystemWide) where.plantId = { in: plantScope.accessiblePlantIds ?? [] };
     // honor same filters as the table:
-    for (const [p, k] of [['departmentId', 'departmentId'], ['productionLineId', 'productionLineId']] as const) {
+    for (const [p, k] of [['departmentId', 'departmentId'], ['productionLineId', 'area']] as const) {
       const v = searchParams.get(p);
       if (v) where[k] = v;
     }
@@ -119,15 +119,7 @@ export async function GET(request: NextRequest) {
     const records = await db.weeklyMachineOperatingRecord.findMany({ where: { year, week, assetId: { in: assetIds } } });
     const byAsset = new Map(records.map((r) => [r.assetId, r]));
 
-    const outages = assetIds.length
-      ? await db.machineOutageEvent.findMany({
-          where: {
-            assetId: { in: assetIds },
-            occurredAt: { lt: nextWeekStart },
-            OR: [{ restoredAt: null }, { restoredAt: { gte: weekStartDate } }],
-          },
-        })
-      : [];
+    const outages = await loadEngineeringOutages(assetIds, weekStartDate, nextWeekStart);
     const outByAsset = new Map<string, typeof outages>();
     for (const o of outages) {
       const g = outByAsset.get(o.assetId) ?? [];
@@ -142,26 +134,10 @@ export async function GET(request: NextRequest) {
       rowIndex += 1;
       const record = byAsset.get(asset.id) ?? null;
       const engOutages = outByAsset.get(asset.id) ?? [];
-      const asOf = new Date();
-      const unioned = unionIntervals(
-        engOutages.filter((o) => !o.isPlanned && !o.operationalRepair).map((o) => ({
-          start: o.occurredAt,
-          end: openOutageEffectiveEnd(o.restoredAt, o.occurredAt, nextWeekStart, asOf),
-          provisional: o.restoredAt == null, planned: o.isPlanned,
-        })),
-      );
-      let dtE = 0;
-      for (const iv of unioned) {
-        const cs = Math.max(iv.start.getTime(), weekStartDate.getTime());
-        const ce = Math.min(iv.end.getTime(), nextWeekStart.getTime());
-        if (ce > cs) dtE += (ce - cs) / 60000;
-      }
-      dtE = Math.round(dtE);
-      const nf = engOutages.filter(
-        (o) => !o.isPlanned && !o.operationalRepair && o.failureClassified !== 'non_qualifying'
-          && o.occurredAt >= weekStartDate && o.occurredAt < nextWeekStart,
-      ).length;
-      const engineeringOpen = engOutages.some((o) => o.restoredAt == null);
+      const eng = computeMachineDowntimeInPeriod(engOutages, { since: weekStartDate, until: nextWeekStart }).get(asset.id);
+      const dtE = eng?.downtimeMinutes ?? 0;
+      const nf = eng?.failureCount ?? 0;
+      const engineeringOpen = eng?.hasOpenOutage ?? false;
 
       const at = record?.availableMinutes ?? null;
       const st = record?.totalStoppageMinutes ?? null;

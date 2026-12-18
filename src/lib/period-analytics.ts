@@ -83,7 +83,7 @@ export function computeMachineDowntimeInPeriod(
   for (const o of outages) {
     // only outages that OVERLAP the period at all
     const end = o.restoredAt ?? openEnd(o);
-    if (o.occurredAt >= period.until || end <= period.since) continue;
+    if (o.occurredAt >= period.until || end <= period.since || (o.restoredAt == null && o.occurredAt >= asOf)) continue;
     const g = byAsset.get(o.assetId) ?? [];
     g.push(o);
     byAsset.set(o.assetId, g);
@@ -221,7 +221,7 @@ export function computeCompletion(
   records: MachineRecordInput[],
   weeksInPeriod = 1,
 ): CompletionCounts {
-  const expectedMachineWeeks = expectedMachineCount * Math.max(1, weeksInPeriod);
+  const expectedMachineWeeks = expectedMachineCount * Math.max(0, weeksInPeriod);
   const entered = records.filter((r) => r.at != null && r.st != null && r.dtP != null);
   const submitted = records.filter((r) => r.status === 'submitted' || r.status === 'approved' || r.status === 'reconciled');
   const approved = records.filter((r) => r.status === 'approved' || r.status === 'reconciled');
@@ -240,73 +240,49 @@ export function computeCompletion(
  * Full analytics rollup for a period: fleet totals (safe ratios), grouped
  * breakdown, completion — one function used by dashboard + reports + exports.
  */
+/** Exact ISO Mondays attributed to the reporting period. */
+export function weekStartsInPeriod(period: PeriodBounds): Date[] {
+  const first = new Date(Date.UTC(period.since.getUTCFullYear(), period.since.getUTCMonth(), period.since.getUTCDate()));
+  first.setUTCDate(first.getUTCDate() + (8 - first.getUTCDay()) % 7);
+  if (first < period.since) first.setUTCDate(first.getUTCDate() + 7);
+  const weeks: Date[] = [];
+  for (let start = first; start < period.until; start = new Date(start.getTime() + 7 * 86400000)) weeks.push(start);
+  return weeks;
+}
+
 export function buildPeriodAnalytics(opts: {
   period: PeriodBounds;
   expectedMachines: { assetId: string; plantId: string; departmentId: string | null; productionLineId: string | null; assetTag: string }[];
   outages: OutageEventInput[];
+  /** Live callers explicitly indicate that an empty engineering source means zero. */
+  outagesAuthoritative?: boolean;
   records: MachineRecordInput[];
   groupBy: GroupBy;
   /** calculation cutoff (release blocker B): open outages end min(asOf, period end) */
   asOf?: Date;
 }) {
-  const eng = computeMachineDowntimeInPeriod(opts.outages, opts.period, opts.asOf ?? new Date());
-
-  // ONE row per (machine, reporting year, reporting week) — never keyed by
-  // machine ID alone, which would make multiple weekly records for the same
-  // machine overwrite each other (release blocker A). All matching
-  // machine-weeks inside the period are aggregated.
-  const inPeriod = (r: { year: number; week: number }): boolean => {
-    const { weekStartDate } = weekBounds(r.year, r.week);
-    return weekStartDate >= opts.period.since && weekStartDate < opts.period.until;
-  };
-  const recordsByAsset = new Map<string, MachineRecordInput[]>();
-  for (const r of opts.records) {
-    if (!inPeriod(r)) continue; // boundary weeks: week-START attribution rule
-    const g = recordsByAsset.get(r.assetId) ?? [];
-    g.push(r);
-    recordsByAsset.set(r.assetId, g);
-  }
-  const anchor = isoWeekOf(opts.period.since);
+  const starts = weekStartsInPeriod(opts.period);
+  const recordsByKey = new Map(opts.records.map(r => [r.assetId + ':' + r.year + ':' + r.week, r]));
   const machineRows: MachineRecordInput[] = [];
-  for (const m of opts.expectedMachines) {
-    const e = eng.get(m.assetId);
-    const recs = recordsByAsset.get(m.assetId) ?? [];
-    if (recs.length === 0) {
-      // Expected machine with NO production record in the period — still
-      // contributes engineering downtime; never zero operating time.
+  const useLive = opts.outagesAuthoritative ?? opts.outages.length > 0;
+  const asOf = opts.asOf ?? new Date();
+
+  for (const since of starts) {
+    const until = new Date(since.getTime() + 7 * 86400000);
+    const {year, week} = isoWeekOf(since);
+    const eng = computeMachineDowntimeInPeriod(opts.outages, { since, until }, asOf);
+    for (const m of opts.expectedMachines) {
+      const rec = recordsByKey.get(m.assetId + ':' + year + ':' + week);
+      const e = eng.get(m.assetId);
       machineRows.push({
-        assetId: m.assetId,
-        plantId: m.plantId,
-        departmentId: m.departmentId,
-        productionLineId: m.productionLineId,
-        assetTag: m.assetTag,
-        year: anchor.year,
-        week: anchor.week,
-        at: null, st: null, dtP: null,
-        status: 'missing',
-        engineeringDowntimeMinutes: e?.downtimeMinutes ?? 0,
-        engineeringFailures: e?.failureCount ?? 0,
-        provisional: e?.hasOpenOutage ?? false,
-      });
-      continue;
-    }
-    for (const rec of recs) {
-      // Engineering values come from the authoritative outage computation when
-      // outages were supplied; a record-carried snapshot is honored otherwise,
-      // so both sources agree and neither zeroes the other.
-      machineRows.push({
-        assetId: m.assetId,
-        plantId: rec.plantId ?? m.plantId,
-        departmentId: rec.departmentId ?? m.departmentId,
-        productionLineId: rec.productionLineId ?? m.productionLineId,
-        assetTag: m.assetTag,
-        year: rec.year,
-        week: rec.week,
-        at: rec.at, st: rec.st, dtP: rec.dtP,
-        status: rec.status,
-        engineeringDowntimeMinutes: e?.downtimeMinutes ?? rec.engineeringDowntimeMinutes ?? 0,
-        engineeringFailures: e?.failureCount ?? rec.engineeringFailures ?? 0,
-        provisional: e?.hasOpenOutage ?? rec.provisional ?? false,
+        assetId: m.assetId, plantId: rec?.plantId ?? m.plantId,
+        departmentId: rec?.departmentId ?? m.departmentId,
+        productionLineId: rec?.productionLineId ?? m.productionLineId, assetTag: m.assetTag,
+        year, week, at: rec?.at ?? null, st: rec?.st ?? null, dtP: rec?.dtP ?? null,
+        status: rec?.status ?? 'missing',
+        engineeringDowntimeMinutes: useLive ? e?.downtimeMinutes ?? 0 : rec?.engineeringDowntimeMinutes ?? 0,
+        engineeringFailures: useLive ? e?.failureCount ?? 0 : rec?.engineeringFailures ?? 0,
+        provisional: useLive ? e?.hasOpenOutage ?? false : rec?.provisional ?? false,
       });
     }
   }
@@ -327,10 +303,7 @@ export function buildPeriodAnalytics(opts: {
   // Expected machine-WEEKS from the PERIOD BOUNDS (weeks whose Monday falls
   // in [since, until)), never from observed records — a machine with only one
   // submitted record in a two-week window still owes a second machine-week.
-  const expectedWeeks = Math.max(
-    1,
-    Math.round((opts.period.until.getTime() - opts.period.since.getTime()) / (7 * 86400000)),
-  );
+  const expectedWeeks = starts.length;
   const completion = computeCompletion(opts.expectedMachines.length, machineRows, expectedWeeks);
 
   const grouped = [...groups.entries()].map(([group, t]) => ({

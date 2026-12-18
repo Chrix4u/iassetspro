@@ -61,7 +61,7 @@ import { validateWeeklyRecord, isSubmittable, isoWeeksInYear } from '@/lib/weekl
 // ── Row model (mirrors /api/production-records/weekly GET) ────────────────
 
 interface MetricOpt { na: boolean; reason?: string; value?: number }
-interface Row {
+export interface Row {
   assetId: string;
   code: string;
   name: string;
@@ -171,11 +171,11 @@ export function WeeklyOperatingRecordsPage() {
   // P0.3 — drafts keyed by machine+year+week; ref-read latest values
   const [drafts, setDrafts] = useState<Record<DraftKey, DraftValues>>({});
   const draftsRef = useRef(drafts);
-  draftsRef.current = drafts;
+  useEffect(() => { draftsRef.current = drafts; }, [drafts]);
   const [cellErrors, setCellErrors] = useState<Record<string, string>>({});
   const [saveState, setSaveState] = useState<Record<DraftKey, 'dirty' | 'saving' | 'saved' | 'error'>>({});
-  const selected = useRef<Set<string>>(new Set());
-  const [selectedCount, setSelectedCount] = useState(0);
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const selectedCount = selected.size;
   const [expandedRow, setExpandedRow] = useState<string | null>(null);
   const [eventsFor, setEventsFor] = useState<Row | null>(null);
   const [bulkAtOpen, setBulkAtOpen] = useState(false);
@@ -247,6 +247,7 @@ export function WeeklyOperatingRecordsPage() {
           currentIsoWeek?: { year: number; week: number };
         };
         setRows(data.rows);
+        setLineOptions((data as { areaOptions?: { id: string; name: string }[] }).areaOptions ?? []);
         setCompletion(data.completion);
         setPageInfo(data.page);
         setWeekMeta({ weekStartDate: data.weekStartDate, weekEndDate: data.weekEndDate });
@@ -277,14 +278,12 @@ export function WeeklyOperatingRecordsPage() {
   useEffect(() => {
     (async () => {
       try {
-        const [plants, depts, lines] = await Promise.all([
+        const [plants, depts] = await Promise.all([
           api.get('/api/plants?limit=100'),
           api.get('/api/departments?limit=200'),
-          api.get('/api/work-centers?limit=200'),
         ]);
         setPlantOptions((plants.data as { id: string; code: string; name: string }[] | undefined) ?? []);
         setDeptOptions((depts.data as { id: string; name: string }[] | undefined) ?? []);
-        setLineOptions((lines.data as { id: string; name: string }[] | undefined) ?? []);
       } catch {
         // options fail → filters still usable as free text; not a data failure
       }
@@ -298,47 +297,40 @@ export function WeeklyOperatingRecordsPage() {
   const draftOf = useCallback(
     (r: Row): DraftValues => {
       const k = draftKey(r.assetId);
-      const d = draftsRef.current[k];
+      const d = drafts[k];
       if (d) return d;
       // Initialize from the ACTUAL machine record (never an incomplete row object):
       return { at: r.inputs.at, st: r.inputs.st, dt: r.inputs.dt, remarks: r.remarks };
     },
-    [draftKey],
+    [draftKey, drafts],
   );
 
   const setDraftField = useCallback(
     (assetId: string, field: keyof DraftValues, value: number | string | null) => {
       const k = draftKey(assetId);
-      // read CURRENT values through the ref (latest, not stale closure)
-      const cur = draftsRef.current[k];
-      const base: DraftValues = cur ?? {
+      // The functional state update merges against the latest draft.
+      const base: DraftValues = {
         at: rows.find((r) => r.assetId === assetId)?.inputs.at ?? null,
         st: rows.find((r) => r.assetId === assetId)?.inputs.st ?? null,
         dt: rows.find((r) => r.assetId === assetId)?.inputs.dt ?? null,
         remarks: rows.find((r) => r.assetId === assetId)?.remarks ?? null,
       };
-      setDrafts((prev) => ({ ...prev, [k]: { ...base, [field]: value } }));
+      setDrafts((prev) => ({ ...prev, [k]: { ...(prev[k] ?? base), [field]: value } }));
       setSaveState((prev) => ({ ...prev, [k]: 'dirty' }));
       setCellErrors((e) => { const n = { ...e }; delete n[`${k}:${field}`]; return n; });
-      scheduleFlush();
     },
     [draftKey, rows],
   );
 
   // P0.3 — ONE queued bulk flush for all pending records
-  const scheduleFlush = useCallback(() => {
-    if (flushTimer.current) clearTimeout(flushTimer.current);
-    flushTimer.current = setTimeout(() => { void flushPending(); }, 1500);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   const flushPending = useCallback(async () => {
-    if (flushingRef.current) { scheduleFlush(); return; }
+    if (flushingRef.current) return;
     const pendingKeys = Object.entries(saveState)
       .filter(([, st]) => st === 'dirty')
       .map(([k]) => k)
       .filter((k) => k.endsWith(`:${year}:${week}`)); // only THIS week's drafts
     if (pendingKeys.length === 0) return;
+    const sent = Object.fromEntries(pendingKeys.map(k => [k, draftsRef.current[k]]));
     flushingRef.current = true;
     setSaveState((prev) => {
       const n = { ...prev };
@@ -348,7 +340,7 @@ export function WeeklyOperatingRecordsPage() {
     try {
       const records = pendingKeys.map((k) => {
         const [assetId] = k.split(':');
-        const d = draftsRef.current[k];
+        const d = sent[k];
         return { assetId, at: d.at, st: d.st, dt: d.dt, remarks: d.remarks };
       });
       const json = await api.put(`/api/production-records/weekly`, { year, week, records });
@@ -358,7 +350,7 @@ export function WeeklyOperatingRecordsPage() {
           const n = { ...prev };
           data.results.forEach((r) => {
             const k = `${r.assetId}:${year}:${week}`;
-            if (r.ok) n[k] = 'saved';
+            if (r.ok) n[k] = draftsRef.current[k] === sent[k] ? 'saved' : 'dirty';
             else {
               n[k] = 'error';
               const msg = r.failures?.[0]?.message ?? r.error ?? 'save failed';
@@ -378,7 +370,13 @@ export function WeeklyOperatingRecordsPage() {
     } finally {
       flushingRef.current = false;
     }
-  }, [saveState, year, week, scheduleFlush]);
+  }, [saveState, year, week]);
+  useEffect(() => {
+    if (!Object.keys(saveState).some(k => k.endsWith(`:${year}:${week}`) && saveState[k] === 'dirty')) return;
+    const timer = setTimeout(() => { void flushPending(); }, 1500);
+    flushTimer.current = timer;
+    return () => clearTimeout(timer);
+  }, [saveState, drafts, year, week, flushPending]);
 
   const pendingCount = useMemo(() => Object.values(saveState).filter((s) => s === 'dirty' || s === 'saving').length, [saveState]);
   const allSaved = pendingCount === 0 && Object.values(saveState).some((s) => s === 'saved');
@@ -440,12 +438,12 @@ export function WeeklyOperatingRecordsPage() {
       toast.error('Available Time must be between 0 and 10080 minutes (168h)');
       return;
     }
-    if (selected.current.size === 0) {
+    if (selected.size === 0) {
       toast.error('Select machines first (checkbox column)');
       return;
     }
-    for (const assetId of selected.current) setDraftField(assetId, 'at', v);
-    toast.success(`Total Available Time (AT) = ${v} min queued for ${selected.current.size} machine(s) — autosave will persist them`);
+    for (const assetId of selected) setDraftField(assetId, 'at', v);
+    toast.success(`Total Available Time (AT) = ${v} min queued for ${selected.size} machine(s) — autosave will persist them`);
     setBulkAtOpen(false);
     setBulkAtValue('');
   };
@@ -473,7 +471,6 @@ export function WeeklyOperatingRecordsPage() {
       setSaveState((prev) => ({ ...prev, [k]: 'dirty' }));
       applied += 1;
     });
-    scheduleFlush();
     if (errs.length) toast.error(`${errs[0]}${errs.length > 1 ? ` (+${errs.length - 1} more)` : ''}`);
     if (applied) toast.success(`Pasted ${applied} row(s)`);
   };
@@ -633,8 +630,7 @@ export function WeeklyOperatingRecordsPage() {
                 const k = draftKey(r.assetId);
                 setDrafts((prev) => ({ ...prev, [k]: { at: null, st: null, dt: null, remarks: null } }));
                 setSaveState((prev) => ({ ...prev, [k]: 'dirty' }));
-                scheduleFlush();
-              }}
+                        }}
             >
               <Eraser className="h-3 w-3 mr-1.5" /> Clear inputs
             </DropdownMenuItem>
@@ -655,7 +651,7 @@ export function WeeklyOperatingRecordsPage() {
         <option value="">All departments</option>
         {deptOptions.map((dep) => <option key={dep.id} value={dep.id}>{dep.name}</option>)}
       </select>
-      <select className="border rounded h-7 px-1.5 bg-background text-xs" value={lineFilter} onChange={(e) => { setPageInfo((p) => ({ ...p, offset: 0 })); setLineFilter(e.target.value); }} aria-label="Production line filter">
+      <select className="border rounded h-7 px-1.5 bg-background text-xs" value={lineFilter} onChange={(e) => { setPageInfo((p) => ({ ...p, offset: 0 })); setLineFilter(e.target.value); }} aria-label="Production area filter">
         <option value="">All production lines</option>
         {lineOptions.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
       </select>
@@ -801,8 +797,7 @@ export function WeeklyOperatingRecordsPage() {
                     <Checkbox
                       checked={selectedCount > 0 && selectedCount === rows.length}
                       onCheckedChange={(c) => {
-                        selected.current = c ? new Set(rows.map((r) => r.assetId)) : new Set();
-                        setSelectedCount(selected.current.size);
+                        setSelected(c ? new Set(rows.map((r) => r.assetId)) : new Set());
                       }}
                       aria-label="Select all machines on page"
                     />
@@ -827,10 +822,9 @@ export function WeeklyOperatingRecordsPage() {
                     <tr key={r.assetId} className="hover:bg-muted/40 border-b" style={{ height: rowH }}>
                       <td className="sticky left-0 z-10 bg-background border-r align-middle">
                         <Checkbox
-                          checked={selected.current.has(r.assetId)}
+                          checked={selected.has(r.assetId)}
                           onCheckedChange={(c) => {
-                            if (c) selected.current.add(r.assetId); else selected.current.delete(r.assetId);
-                            setSelectedCount(selected.current.size);
+                            setSelected(prev => { const next = new Set(prev); if (c) next.add(r.assetId); else next.delete(r.assetId); return next; });
                           }}
                           aria-label={`Select ${r.code}`}
                         />
@@ -859,7 +853,7 @@ export function WeeklyOperatingRecordsPage() {
                   <div className="grid gap-2 md:grid-cols-2">
                     <div>
                       <p className="font-medium">{r.code} — <span className="font-normal">{r.name}</span></p>
-                      <p className="text-muted-foreground mt-1">Dept {r.department ?? '—'} · line {r.productionLineId ?? '—'} · status {r.recordStatus}</p>
+                      <p className="text-muted-foreground mt-1">Dept {r.department ?? '—'} · area {r.productionLineId ?? '—'} · status {r.recordStatus}</p>
                       <textarea
                         className="w-full rounded border bg-background p-1.5 text-xs mt-1"
                         rows={2}

@@ -1,3 +1,4 @@
+import { loadEngineeringOutages } from '@/services/engineeringOutageSource.service';
 import { weeklyMetricHeading } from '@/lib/weekly-reporting-labels';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
@@ -57,17 +58,11 @@ export async function GET(request: NextRequest) {
   if (plantScope?.plantId) where.plantId = plantScope.plantId;
   else if (!plantScope.isSystemWide) where.plantId = { in: plantScope.accessiblePlantIds ?? [] };
 
-  const [machines, records, outages] = await Promise.all([
-    db.asset.findMany({ where, select: { id: true, assetTag: true, name: true, plantId: true, departmentId: true, productionLineId: true } }),
-    db.weeklyMachineOperatingRecord.findMany({ where: { year, week, ...(where.plantId ? { plantId: where.plantId as string | {in: string[]} } : {}) } }),
-    db.machineOutageEvent.findMany({
-      where: {
-        assetId: { in: (await db.asset.findMany({ where, select: { id: true } })).map((a) => a.id) },
-        occurredAt: { lt: until },
-        OR: [{ restoredAt: null }, { restoredAt: { gte: weekStartDate } }],
-      },
-      select: { assetId: true, occurredAt: true, restoredAt: true, isPlanned: true, operationalRepair: true, failureClassified: true },
-    }),
+  const machines = await db.asset.findMany({ where, select: { id: true, assetTag: true, name: true, plantId: true, departmentId: true, area: true } });
+  const assetIds = machines.map(m => m.id);
+  const [records, outages] = await Promise.all([
+    db.weeklyMachineOperatingRecord.findMany({ where: { year, week, assetId: { in: assetIds } } }),
+    loadEngineeringOutages(assetIds, weekStartDate, until),
   ]);
 
   const eng = computeMachineDowntimeInPeriod(outages, { since: weekStartDate, until }, new Date()); // asOf cutoff (blocker B)
@@ -75,9 +70,10 @@ export async function GET(request: NextRequest) {
     period: { since: weekStartDate, until },
     expectedMachines: machines.map((m) => ({
       assetId: m.id, plantId: m.plantId, departmentId: m.departmentId,
-      productionLineId: m.productionLineId, assetTag: m.assetTag,
+      productionLineId: m.area, assetTag: m.assetTag,
     })),
     outages,
+    outagesAuthoritative: true,
     records: records.map((r) => ({
       assetId: r.assetId, plantId: r.plantId, departmentId: r.departmentId,
       productionLineId: r.productionLineId, year: r.year, week: r.week,

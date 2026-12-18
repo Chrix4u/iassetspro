@@ -9,29 +9,30 @@
  */
 
 'use client';
+import type { Row } from '@/components/modules/WeeklyOperatingRecordsPage';
 
 
 const installDemoFetchPatch = () => {
     (function () {
       function mulberry32(a) {
         return function () {
-          var t = a += 0x6D2B79F5;
+          let t = a += 0x6D2B79F5;
           t = Math.imul(t ^ t >>> 15, t | 1);
           t ^= t + Math.imul(t ^ t >>> 7, t | 61);
           return ((t ^ t >>> 14) >>> 0) / 4294967296;
         };
       }
-      var rnd = mulberry32(20261217);
-      var DEPTS = ['Weaving', 'Singeing', 'Dyeing', 'Printing', 'Finishing', 'Utilities'];
-      var PREFIX = ['MC', 'SC', 'DY', 'PR', 'FN', 'UT'];
-      var MACHINES = [];
-      for (var i = 0; i < 500; i++) {
-        var d = i % 6;
+      let rnd = mulberry32(20261217);
+      let DEPTS = ['Weaving', 'Singeing', 'Dyeing', 'Printing', 'Finishing', 'Utilities'];
+      let PREFIX = ['MC', 'SC', 'DY', 'PR', 'FN', 'UT'];
+      const MACHINES: Row[] = [];
+      for (let i = 0; i < 500; i++) {
+        let d = i % 6;
         MACHINES.push({
           assetId: 'demo-asset-' + i,
           code: PREFIX[d] + '-' + String(1001 + i),
           name: 'Machine ' + (1001 + i),
-          plant: 'GTP', department: DEPTS[d],
+          plant: 'GTP', department: DEPTS[d], productionLineId: null, remarks: null,
           inputs: { at: null, st: null, dt: null },
           recordId: null, recordStatus: 'missing', locked: false,
           engineering: { downtimeMinutes: 0, failures: 0, provisional: false, events: [] },
@@ -44,7 +45,7 @@ const installDemoFetchPatch = () => {
           reconciliation: { status: 'pending', varianceMinutes: null },
         });
       }
-      var mca = MACHINES[0];
+      let mca = MACHINES[0];
       mca.code = 'MCA';
       mca.name = 'MCA — Continuous Bleaching Range';
       mca.inputs = { at: 1440, st: 480, dt: 180 };
@@ -52,9 +53,9 @@ const installDemoFetchPatch = () => {
       mca.engineering = {
         downtimeMinutes: 180, failures: 3, provisional: false,
         events: [
-          { id: 'ev1', title: 'MCA drive failure', occurredAt: '2026-12-16T08:30:00Z', restoredAt: '2026-12-16T11:30:00Z', status: 'closed',
+          { id: 'ev1', title: 'MCA drive failure', occurredAt: '2026-12-16T08:30:00Z', restoredAt: '2026-12-16T09:30:00Z', status: 'closed',
             workOrders: [{ id: 'w1', woNumber: 'WO-202612-0001', title: 'Replace drive belt', status: 'closed' }] },
-          { id: 'ev2', title: 'MCA hydraulic leak', occurredAt: '2026-12-17T02:00:00Z', restoredAt: '2026-12-17T04:00:00Z', status: 'closed',
+          { id: 'ev2', title: 'MCA hydraulic leak', occurredAt: '2026-12-17T02:00:00Z', restoredAt: '2026-12-17T03:00:00Z', status: 'closed',
             workOrders: [{ id: 'w2', woNumber: 'WO-202612-0002', title: 'Seal hydraulic line', status: 'closed' }] },
           { id: 'ev3', title: 'MCA sensor fault', occurredAt: '2026-12-18T14:00:00Z', restoredAt: '2026-12-18T15:00:00Z', status: 'closed',
             workOrders: [{ id: 'w3', woNumber: 'WO-202612-0003', title: 'Replace proximity sensor', status: 'closed' }] },
@@ -67,18 +68,18 @@ const installDemoFetchPatch = () => {
         statusFlags: { recordIncomplete: false, engineeringOpen: false },
       };
       mca.reconciliation = { status: 'matched', varianceMinutes: 0 };
-      for (var j = 1; j < MACHINES.length; j++) {
-        var m = MACHINES[j];
+      for (let j = 1; j < MACHINES.length; j++) {
+        let m = MACHINES[j];
         if (rnd() < 0.6) {
-          var at = 1200 + Math.floor(rnd() * 240);
-          var st = Math.floor(rnd() * 300);
-          var dt = Math.min(st, Math.floor(rnd() * 180));
-          var dte = Math.max(0, dt + Math.floor(rnd() * 60) - 30);
-          var nf = Math.floor(rnd() * 4);
+          let at = 1200 + Math.floor(rnd() * 240);
+          let st = Math.floor(rnd() * 300);
+          let dt = Math.min(st, Math.floor(rnd() * 180));
+          let dte = Math.max(0, dt + Math.floor(rnd() * 60) - 30);
+          let nf = Math.floor(rnd() * 4);
           m.inputs = { at: at, st: st, dt: dt };
           m.recordStatus = rnd() < 0.7 ? 'draft' : 'submitted';
           m.engineering = { downtimeMinutes: dte, failures: nf, provisional: rnd() < 0.05, events: [] };
-          var ot = at - st;
+          let ot = at - st;
           m.metrics = {
             ot: { value: ot, na: false },
             mtbf: nf > 0 ? { value: ot / nf, na: false } : { na: true },
@@ -89,7 +90,7 @@ const installDemoFetchPatch = () => {
             varianceMinutes: dt - dte,
             statusFlags: { recordIncomplete: false, engineeringOpen: false },
           };
-          var v = dt - dte;
+          let v = dt - dte;
           m.reconciliation = {
             status: Math.abs(v) === 0 ? 'matched' : (Math.abs(v) <= 30 ? 'within_tolerance' : 'discrepancy'),
             varianceMinutes: v,
@@ -97,11 +98,11 @@ const installDemoFetchPatch = () => {
         }
       }
       localStorage.setItem('eam_token', 'demo-synthetic-token');
-      var origFetch = window.fetch.bind(window);
+      let origFetch = window.fetch.bind(window);
       window.fetch = function (url, opts) {
-        var u = String(url);
+        let u = String(url);
         if (u.indexOf('/api/production-records/weekly') !== -1 && u.indexOf('/excel') === -1) {
-          var out = {
+          let out = {
             success: true,
             data: {
               year: 2026, week: 51,

@@ -1,3 +1,5 @@
+import { weekStartsInPeriod } from '@/lib/period-analytics';
+import { loadEngineeringOutages } from '@/services/engineeringOutageSource.service';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession, isAdmin, hasPermission } from '@/lib/auth';
@@ -97,7 +99,7 @@ export async function GET(request: NextRequest) {
 
     const expectedMachines = await db.asset.findMany({
       where: machineWhere,
-      select: { id: true, plantId: true, departmentId: true, productionLineId: true, assetTag: true },
+      select: { id: true, plantId: true, departmentId: true, area: true, assetTag: true },
     });
     const assetIds = expectedMachines.map((m) => m.id);
 
@@ -123,19 +125,8 @@ export async function GET(request: NextRequest) {
 
     // Engineering outages overlapping the period for the SAME machines
     // (unioned + clipped inside the analytics service).
-    const outages = assetIds.length
-      ? await db.machineOutageEvent.findMany({
-          where: {
-            assetId: { in: assetIds },
-            occurredAt: { lt: bounds.until },
-            OR: [{ restoredAt: null }, { restoredAt: { gte: bounds.since } }],
-          },
-          select: {
-            assetId: true, occurredAt: true, restoredAt: true,
-            isPlanned: true, operationalRepair: true, failureClassified: true,
-          },
-        })
-      : [];
+    const starts = weekStartsInPeriod(bounds);
+    const outages = starts.length ? await loadEngineeringOutages(assetIds, starts[0], new Date(starts[starts.length - 1].getTime() + 7 * 86400000)) : [];
 
     const { fleet, grouped, completion, machineRows } = buildPeriodAnalytics({
       period: bounds,
@@ -143,10 +134,11 @@ export async function GET(request: NextRequest) {
         assetId: m.id,
         plantId: m.plantId,
         departmentId: m.departmentId,
-        productionLineId: m.productionLineId,
+        productionLineId: m.area,
         assetTag: m.assetTag,
       })),
       outages,
+      outagesAuthoritative: true,
       records: records.map((r) => ({
         assetId: r.assetId,
         plantId: r.plantId,

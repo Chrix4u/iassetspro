@@ -92,7 +92,7 @@ function KPICard({ label, value, sublabel, color, bgColor, borderColor, iconBg, 
   borderColor: string;
   iconBg: string;
   iconColor: string;
-  icon: React.ElementType;
+  icon: React.ElementType<{ className?: string }>;
   barData?: number[];
   showRing?: boolean;
   ringValue?: number;
@@ -296,7 +296,7 @@ export function DashboardPage() {
   // ===== Role-Based Personal KPI Cards =====
   const myKPIs = stats?.myKPIs || { activeWorkOrders: 0, pendingTasks: 0, completedThisWeek: 0, toolsCheckedOut: 0, unreadNotifications: 0 };
   const supervisorKPIs = stats?.supervisorKPIs || { pendingApprovals: 0, teamActiveWOs: 0 };
-  const plannerKPIs = stats?.plannerKPIs || { planningQueue: 0, pmSchedulesDue: 0, pendingTeamRequests: 0 };
+  const plannerKPIs = { planningQueue: stats?.plannerKPIs?.planningQueue ?? 0, pmSchedulesDue: stats?.plannerKPIs?.pmSchedulesDue ?? 0, pendingTeamRequests: stats?.plannerKPIs?.pendingTeamRequests ?? 0 };
   const pendingTeamRequestsDetail = stats?.pendingTeamRequestsDetail || [];
   const maintenanceKPIs = stats?.maintenanceKPIs || { mtbf: 0, mttr: 0, plannedRatio: 0, preventiveCount: 0, reactiveCount: 0 };
   const pmAlerts = stats?.pmScheduleAlerts || { dueSoon: 0, overdue: 0 };
@@ -667,7 +667,7 @@ export function DashboardPage() {
 
       {/* ===== Enhanced KPIs Row (Manager/Admin only or all) ===== */}
       {(isManager || isPlanner || isSupervisor) && (() => {
-        const enhancedCards = [];
+        const enhancedCards: React.ReactNode[] = [];
         if (analyticsEnabled) {
           enhancedCards.push(
             <KPICard
@@ -743,7 +743,7 @@ export function DashboardPage() {
 
       {/* ===== PM Alerts & Compliance Row ===== */}
       {(isManager || isPlanner) && (() => {
-        const pmComplianceCards = [];
+        const pmComplianceCards: React.ReactNode[] = [];
         if (pmEnabled) {
           pmComplianceCards.push(
             <KPICard

@@ -1,3 +1,4 @@
+import * as fs from 'node:fs';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
 
@@ -38,7 +39,7 @@ const session = {
   roles: ['production_planner'],
   permissions: ['production_records.create', 'production_records.update', 'production_records.view'],
   createdAt: new Date(),
-} as const;
+};
 
 const asset = { id: 'a1', plantId: 'plant-a', departmentId: null, isActive: true };
 
@@ -55,8 +56,8 @@ describe('D — conditional atomic write (optimistic concurrency)', () => {
   };
 
   it('edit succeeds when the conditional update matches (count=1)', async () => {
-    vi.mocked(db.$transaction).mockImplementation(async (fn: (tx: unknown) => unknown) =>
-      fn({
+    vi.mocked(db.$transaction).mockImplementation(async (fn) =>
+      (fn as unknown as (tx: unknown) => Promise<never>)({
         weeklyMachineOperatingRecord: {
           findUnique: async () => draftRow,
           updateMany: async () => ({ count: 1 }),
@@ -75,8 +76,8 @@ describe('D — conditional atomic write (optimistic concurrency)', () => {
     // Client loaded a draft; an approver approves between load and save:
     // the re-read still says draft, but updateMany (WHERE status IN editable)
     // affects 0 rows because the row is now 'approved' in the DB.
-    vi.mocked(db.$transaction).mockImplementation(async (fn: (tx: unknown) => unknown) =>
-      fn({
+    vi.mocked(db.$transaction).mockImplementation(async (fn) =>
+      (fn as unknown as (tx: unknown) => Promise<never>)({
         weeklyMachineOperatingRecord: {
           // 1st re-read sees the stale draft; after the lost write, the
           // conditional-re-read returns the authoritative 'approved' row:
@@ -145,7 +146,6 @@ describe('D — report HTML escaping (user-controlled values)', () => {
 });
 
 describe('D — route permission gates', () => {
-  const fs = require('node:fs') as typeof import('node:fs');
   const gated = (path: string, perm: string) => {
     const src = fs.readFileSync(path, 'utf-8');
     return src.includes(`hasPermission(session, '${perm}')`);
@@ -153,14 +153,14 @@ describe('D — route permission gates', () => {
 
   it('all production-records routes enforce production_records.view on reads', () => {
     // weekly route references the gate through VIEW_PERM (=== 'production_records.view'):
-    const weeklySrc = require('node:fs').readFileSync('src/app/api/production-records/weekly/route.ts', 'utf-8');
+    const weeklySrc = fs.readFileSync('src/app/api/production-records/weekly/route.ts', 'utf-8');
     expect(weeklySrc).toContain("const VIEW_PERM = 'production_records.view'");
     expect(weeklySrc).toContain('hasPermission(session, VIEW_PERM)');
     expect(gated('src/app/api/production-records/analytics/route.ts', 'production_records.view')).toBe(true);
     expect(gated('src/app/api/production-records/weekly/excel/route.ts', 'production_records.view')).toBe(true);
     expect(gated('src/app/api/production-records/weekly/report/route.ts', 'production_records.view')).toBe(true);
     // correction route: GET is gated on view (POST on update):
-    const src = require('node:fs').readFileSync('src/app/api/production-records/weekly/correction/route.ts', 'utf-8');
+    const src = fs.readFileSync('src/app/api/production-records/weekly/correction/route.ts', 'utf-8');
     expect(src).toContain("hasPermission(session, 'production_records.view')");
   });
 

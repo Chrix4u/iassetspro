@@ -82,7 +82,8 @@ export function computeWeeklyReportingMetrics(
 
   // Availability = MTBF / (MTBF + MTTR) × 100 — only when both present
   let availabilityPct: Opt<number>;
-  if (mtbf.na || mttr.na) availabilityPct = NA(mtbf.na ? mtbf.reason : mttr.reason);
+  if (mtbf.na) availabilityPct = NA(mtbf.reason);
+  else if (mttr.na) availabilityPct = NA(mttr.reason);
   else {
     const denom = mtbf.value + mttr.value;
     availabilityPct = denom === 0 ? NA('no_failures') : V((mtbf.value / denom) * 100);

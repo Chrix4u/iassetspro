@@ -566,6 +566,8 @@ export function CreateMRForm({
   const [departmentLabel, setDepartmentLabel] = useState('');
   const [category, setCategory] = useState('');
   const [machineDown, setMachineDown] = useState(false);
+  const [breakdownOccurredAt, setBreakdownOccurredAt] = useState('');
+  const [breakdownOccurredNow, setBreakdownOccurredNow] = useState(false);
   const [location, setLocation] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -694,6 +696,10 @@ export function CreateMRForm({
         machineDownStatus: machineDown,
         location: location.trim(),
       };
+      if (machineDown && assetMode === 'registered') {
+        if (breakdownOccurredNow) payload.breakdownOccurredNow = true;
+        else if (breakdownOccurredAt) payload.breakdownOccurredAt = new Date(breakdownOccurredAt).toISOString();
+      }
       if (assetMode === 'registered') payload.assetId = assetId;
       else payload.assetName = cleanManualAssetName;
 
@@ -853,6 +859,13 @@ export function CreateMRForm({
           </Select>
         </div>
       </div>
+
+      {machineDown && assetMode === 'registered' && <div className="space-y-2 rounded-lg border p-3">
+        <Label htmlFor="confirmed-breakdown-time">Actual breakdown time (if known)</Label>
+        <Input id="confirmed-breakdown-time" type="datetime-local" value={breakdownOccurredAt} disabled={breakdownOccurredNow} onChange={e=>setBreakdownOccurredAt(e.target.value)} />
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={breakdownOccurredNow} onChange={e=>setBreakdownOccurredNow(e.target.checked)} /> Breakdown just occurred — use submission time</label>
+        <p className="text-xs text-muted-foreground">A confirmed time opens an engineering outage automatically. If unknown, the request is recorded but physical breakdown time remains unconfirmed.</p>
+      </div>}
 
       {loading && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -3459,7 +3472,8 @@ export function WODetailPage({ id, onUpdate }: { id: string; onUpdate: () => voi
   const repairsEnabled = useModuleEnabled(MODULE_CODES.REPAIRS);
   const inventoryEnabled = useModuleEnabled(MODULE_CODES.INVENTORY);
   const toolsEnabled = useModuleEnabled(MODULE_CODES.TOOLS);
-  const downtimeEnabled = useModuleEnabled(MODULE_CODES.DOWNTIME);
+  const separateDowntimeEnabled = useModuleEnabled(MODULE_CODES.DOWNTIME);
+  const downtimeEnabled = repairsEnabled || separateDowntimeEnabled;
   const woLocationDisplay = useMemo(() => formatMaintenanceLocationDisplay(wo), [wo]);
   const materialResourcesEnabled = repairsEnabled && inventoryEnabled;
   const toolResourcesEnabled = repairsEnabled && toolsEnabled;
@@ -3562,12 +3576,17 @@ export function WODetailPage({ id, onUpdate }: { id: string; onUpdate: () => voi
   const woToolOptions = useRef<Array<{ value: string; label: string; id: string; name: string }>>([]);
   // Downtime modal
   const [downtimeOpen, setDowntimeOpen] = useState(false);
+  const [restoreMachineOpen, setRestoreMachineOpen] = useState(false);
+  const [restoringMachine, setRestoringMachine] = useState(false);
   const [downtimeSubmitting, setDowntimeSubmitting] = useState(false);
   const [dtReason, setDtReason] = useState('');
   const [dtCategory, setDtCategory] = useState('unplanned');
   const [dtImpactLevel, setDtImpactLevel] = useState('medium');
   const [dtProductionLoss, setDtProductionLoss] = useState('');
-  const [dtDurationMinutes, setDtDurationMinutes] = useState('');
+  const [dtStartedAt, setDtStartedAt] = useState('');
+  const [dtRestoredAt, setDtRestoredAt] = useState('');
+  const dtDurationMinutes = dtStartedAt && dtRestoredAt ? (new Date(dtRestoredAt).getTime() - new Date(dtStartedAt).getTime()) / 60000 : 0;
+  const validDowntimeWindow = Number.isFinite(dtDurationMinutes) && dtDurationMinutes > 0;
   // View All Tools modal
   const [viewAllToolsOpen, setViewAllToolsOpen] = useState(false);
   const [toolDetailSheet, setToolDetailSheet] = useState<any>(null);
@@ -4758,20 +4777,18 @@ export function WODetailPage({ id, onUpdate }: { id: string; onUpdate: () => voi
     setToolXferSubmitting(false);
   };
 
-  const resetDowntimeForm = () => { setDtReason(''); setDtCategory('unplanned'); setDtImpactLevel('medium'); setDtProductionLoss(''); setDtDurationMinutes(''); };
+  const resetDowntimeForm = () => { setDtReason(''); setDtCategory('unplanned'); setDtImpactLevel('medium'); setDtProductionLoss(''); setDtStartedAt(''); setDtRestoredAt(''); };
   const handleDowntime = async () => {
     if (!dtReason.trim()) { toast.error('Please provide a reason'); return; }
-    if (!dtDurationMinutes || parseFloat(dtDurationMinutes) <= 0) { toast.error('Please enter the downtime duration'); return; }
+    if (!validDowntimeWindow || new Date(dtRestoredAt).getTime() > Date.now()) { toast.error('Enter actual past breakdown and restoration times in chronological order'); return; }
     setDowntimeSubmitting(true);
-    const res = await api.post('/api/repairs/downtime', {
-      workOrderId: id,
+    const res = await api.post(`/api/work-orders/${id}/downtime`, {
       reason: dtReason,
       category: dtCategory,
       impactLevel: dtImpactLevel,
       productionLoss: dtProductionLoss ? parseFloat(dtProductionLoss) : undefined,
-      durationMinutes: parseFloat(dtDurationMinutes),
-      assetId: wo?.assetId || undefined,
-      assetName: wo?.assetName || wo?.asset?.name || undefined,
+      downtimeStart: new Date(dtStartedAt).toISOString(),
+      downtimeEnd: new Date(dtRestoredAt).toISOString(),
     });
     if (res.success) { toast.success('Downtime logged successfully'); setDowntimeOpen(false); resetDowntimeForm(); fetchWO(); }
     else toast.error(res.error || 'Failed to log downtime');
@@ -6325,7 +6342,7 @@ export function WODetailPage({ id, onUpdate }: { id: string; onUpdate: () => voi
         <div className="space-y-4">
           <div className="p-3 rounded-lg bg-teal-50 border border-teal-200">
             <p className="text-xs text-teal-800 font-medium">🔄 Transfer Workflow</p>
-            <p className="text-xs text-teal-700 mt-1">Only <strong>issued tools</strong> from this WO are shown. Already transferred or returned tools are excluded.</p>
+            <p className="text-xs text-teal-700 mt-1">Only <strong>issued tools</strong> from this WO are shown. Transfers require one unambiguous issued unit in your custody. Return pooled quantities to stores for reissue.</p>
           </div>
           <div className="space-y-1.5"><Label>Tool *</Label>
             <AsyncSearchableSelect
@@ -6340,16 +6357,17 @@ export function WODetailPage({ id, onUpdate }: { id: string; onUpdate: () => voi
                 const options: { value: string; label: string; id: string; name: string; toolDbId: string | null }[] = [];
                 if (wo?.repairToolRequests) {
                   for (const tr of wo.repairToolRequests as any[]) {
-                    if (!['issued', 'pending_return'].includes(tr.status)) continue;
+                    if (tr.status !== 'issued' || tr.requestedById !== user?.id) continue;
                     if (tr.items && tr.items.length > 0) {
                       for (const item of tr.items) {
                         const issued = item.quantityIssued || 0;
                         const returned = item.quantityReturned || 0;
                         const transferred = item.quantityTransferred || 0;
                         const outstanding = issued - returned - transferred;
-                        if (outstanding > 0) {
+                        if (outstanding === 1) {
                           // Use actual Tool DB ID if available, otherwise fall back to item ID
-                          const actualToolId = item.tool?.id || item.toolId || item.id;
+                          const actualToolId = item.tool?.id || item.toolId;
+                          if (!actualToolId) continue;
                           const entry = { value: actualToolId, label: `${item.toolName || 'Tool'}${item.toolCode ? ` (${item.toolCode})` : ''} — ${outstanding} available`, id: `${tr.id}__${item.id}`, name: item.toolName || '', toolDbId: item.tool?.id || item.toolId || null };
                           options.push(entry);
                         }
@@ -6359,8 +6377,9 @@ export function WODetailPage({ id, onUpdate }: { id: string; onUpdate: () => voi
                       const returned = tr.quantityReturned || 0;
                       const transferred = tr.quantityTransferred || 0;
                       const outstanding = issued - returned - transferred;
-                      if (outstanding > 0) {
-                        const actualToolId = tr.tool?.id || tr.toolId || tr.id;
+                      if (outstanding === 1) {
+                        const actualToolId = tr.tool?.id || tr.toolId;
+                        if (!actualToolId) continue;
                         options.push({ value: actualToolId, label: `${tr.toolName}${tr.tool?.toolCode ? ` (${tr.tool.toolCode})` : ''} — ${outstanding} available`, id: tr.id, name: tr.toolName, toolDbId: tr.tool?.id || tr.toolId || null });
                       }
                     }
@@ -6407,7 +6426,7 @@ export function WODetailPage({ id, onUpdate }: { id: string; onUpdate: () => voi
       </ResponsiveDialog>
 
       {/* ═══════ Log Downtime Dialog ═══════ */}
-      <ResponsiveDialog open={downtimeOpen} onOpenChange={(open) => { setDowntimeOpen(open); if (!open) resetDowntimeForm(); }} title="Log Downtime" description={`Record downtime for ${wo?.assetName || 'this asset'} on WO ${wo?.woNumber || ''}`} footer={<Button className="w-full bg-red-600 hover:bg-red-700 text-white" disabled={downtimeSubmitting || !dtReason.trim() || !dtDurationMinutes || parseFloat(dtDurationMinutes) <= 0} onClick={handleDowntime}>{downtimeSubmitting ? 'Saving...' : 'Log Downtime'}</Button>}>
+      <ResponsiveDialog open={downtimeOpen} onOpenChange={(open) => { setDowntimeOpen(open); if (!open) resetDowntimeForm(); }} title="Log Downtime" description={`Record downtime for ${wo?.assetName || 'this asset'} on WO ${wo?.woNumber || ''}`} footer={<Button className="w-full bg-red-600 hover:bg-red-700 text-white" disabled={downtimeSubmitting || !dtReason.trim() || !validDowntimeWindow} onClick={handleDowntime}>{downtimeSubmitting ? 'Saving...' : 'Log Downtime'}</Button>}>
         <div className="space-y-4">
           <div className="p-3 rounded-lg bg-red-50 border border-red-200">
             <p className="text-xs text-red-800 font-medium">⚠️ Downtime Recording</p>
@@ -6427,29 +6446,30 @@ export function WODetailPage({ id, onUpdate }: { id: string; onUpdate: () => voi
               </Select>
             </div>
           </div>
-          <div className="space-y-1.5">
-            <Label>Duration * <span className="text-xs text-muted-foreground font-normal">How long was the asset down?</span></Label>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="relative">
-                <Input type="number" min="1" step="1" value={dtDurationMinutes} onChange={e => setDtDurationMinutes(e.target.value)} placeholder="e.g. 120" className="min-h-[44px] pr-12" />
-                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground pointer-events-none">min</span>
-              </div>
-              {dtDurationMinutes && parseFloat(dtDurationMinutes) > 0 && (
-                <div className="flex items-center text-xs text-muted-foreground bg-muted/50 rounded-lg px-3">
-                  <Clock className="h-3.5 w-3.5 mr-1.5 text-red-500" />
-                  {parseFloat(dtDurationMinutes) >= 60
-                    ? `${Math.floor(parseFloat(dtDurationMinutes) / 60)}h ${Math.round(parseFloat(dtDurationMinutes) % 60)}m`
-                    : `${parseFloat(dtDurationMinutes)}m`}
-                </div>
-              )}
-            </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5"><Label htmlFor="downtime-start">Breakdown time *</Label><Input id="downtime-start" type="datetime-local" value={dtStartedAt} onChange={e => setDtStartedAt(e.target.value)} /></div>
+            <div className="space-y-1.5"><Label htmlFor="downtime-end">Restoration time *</Label><Input id="downtime-end" type="datetime-local" value={dtRestoredAt} onChange={e => setDtRestoredAt(e.target.value)} /></div>
           </div>
+          <p className="text-xs text-muted-foreground">Enter the actual local timestamps, not the time spent on repairs. Engineering downtime is calculated automatically from this interval.</p>
+          {validDowntimeWindow && <div className="rounded-md border p-2 text-sm">Engineering downtime: {Math.round(dtDurationMinutes * 100) / 100} minutes</div>}
           <div className="space-y-1.5">
             <Label>Production Loss (₵) <span className="text-xs text-muted-foreground font-normal">Estimated monetary loss — optional</span></Label>
             <Input type="number" step="0.01" value={dtProductionLoss} onChange={e => setDtProductionLoss(e.target.value)} placeholder="e.g. 500.00" />
           </div>
           <div className="space-y-1.5"><Label>Reason * <span className="text-xs text-muted-foreground font-normal">Why was the asset down?</span></Label><Textarea value={dtReason} onChange={e => setDtReason(e.target.value)} placeholder="Describe the downtime reason..." rows={2} /></div>
         </div>
+      </ResponsiveDialog>
+
+      <ResponsiveDialog open={restoreMachineOpen} onOpenChange={setRestoreMachineOpen} title="Machine restored to production?" description="Confirm only when the machine is physically available to production. This stops engineering downtime but does not complete or close the work order." footer={<Button className="w-full" disabled={restoringMachine} onClick={async()=>{
+        setRestoringMachine(true);
+        try {
+          const r=await api.post(`/api/work-orders/${id}/restore-machine`,{});
+          if(r.success){toast.success('Machine restoration recorded');setRestoreMachineOpen(false);fetchWO();}
+          else toast.error(r.error||'Restoration failed');
+        } catch {toast.error('Restoration failed');}
+        finally{setRestoringMachine(false);}
+      }}>{restoringMachine?'Recording…':'Confirm physical restoration now'}</Button>}>
+        <p className="text-sm text-muted-foreground">The server records the current time. Tool returns, evidence, material reconciliation and repair approval continue independently.</p>
       </ResponsiveDialog>
 
       {/* ═══════ Return Spare Part / Material Dialog ═══════ */}
@@ -7326,6 +7346,9 @@ export function WODetailPage({ id, onUpdate }: { id: string; onUpdate: () => voi
                 {toolResourcesEnabled && canPerformWorkActions && <button onClick={() => { resetToolXferForm(); setToolXferOpen(true); }} disabled={isWOFinalized} className="flex flex-col items-center gap-2 p-3 rounded-lg border hover:bg-teal-50 transition-colors disabled:opacity-40 disabled:pointer-events-none">
                   <div className="h-9 w-9 rounded-lg bg-teal-100 text-teal-700 flex items-center justify-center relative"><ArrowRightLeft className="h-4 w-4" />{wo.repairToolRequests?.some((tr: any) => tr.status === 'transferred' || tr.status === 'completed') && <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-emerald-500 border-2 border-white" />}</div>
                   <span className="text-xs font-medium">Transfer Tool</span>
+                </button>}
+                {downtimeEnabled && canPerformWorkActions && (wo as WorkOrder & {outageEvent?:{status:string}}).outageEvent?.status === 'open' && <button onClick={()=>setRestoreMachineOpen(true)} className="flex flex-col items-center gap-2 p-3 rounded-lg border hover:bg-green-50">
+                  <CheckCircle2 className="h-5 w-5 text-green-600"/><span className="text-xs font-medium">Machine restored</span>
                 </button>}
                 {downtimeEnabled && canPerformWorkActions && <button onClick={() => { resetDowntimeForm(); setDowntimeOpen(true); }} disabled={isWOFinalized} className="flex flex-col items-center gap-2 p-3 rounded-lg border hover:bg-red-50 transition-colors disabled:opacity-40 disabled:pointer-events-none">
                   <div className="h-9 w-9 rounded-lg bg-red-100 text-red-700 flex items-center justify-center"><Timer className="h-4 w-4" /></div>

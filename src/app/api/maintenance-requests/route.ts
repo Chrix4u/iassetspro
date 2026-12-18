@@ -166,6 +166,13 @@ export async function POST(request: NextRequest) {
       plannedEnd,
       notes,
     } = body;
+    // A down flag alone does not establish the physical breakdown timestamp.
+    // The operator can confirm it happened now or supply the observed time.
+    const confirmedBreakdown = body.breakdownOccurredNow === true ? new Date()
+      : typeof body.breakdownOccurredAt === 'string' && body.breakdownOccurredAt.trim() ? new Date(body.breakdownOccurredAt) : null;
+    if (confirmedBreakdown && (machineDownStatus !== true || !assetId || !Number.isFinite(confirmedBreakdown.getTime()) || confirmedBreakdown.getTime() > Date.now())) {
+      return NextResponse.json({ success:false, error:'Confirmed breakdown requires a registered down machine and a valid non-future occurrence time' }, {status:400});
+    }
     const supervisorWasExplicit = Boolean(explicitSupervisorId);
 
     if (!title || !String(title).trim()) {
@@ -336,7 +343,7 @@ export async function POST(request: NextRequest) {
       }
 
       const requestNumber = `${requestPrefix}-${String(maxSequence + 1).padStart(4, '0')}`;
-      return tx.maintenanceRequest.create({
+      const created = await tx.maintenanceRequest.create({
         data: {
           requestNumber,
           title,
@@ -363,6 +370,22 @@ export async function POST(request: NextRequest) {
           supervisor: { select: { id: true, fullName: true, username: true } },
         },
       });
+      if (confirmedBreakdown && created.assetId && created.plantId) {
+        // Serialize duplicate open outage admission on the same machine.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'repair-outage:' + created.assetId}, 0))`;
+        const existing = await tx.machineOutageEvent.findFirst({
+          where:{assetId:created.assetId, restoredAt:null, status:'open', isPlanned:false, operationalRepair:false},
+          select:{id:true},
+        });
+        if (existing) throw new Error('OPEN_MACHINE_OUTAGE_EXISTS');
+        await tx.machineOutageEvent.create({data:{
+          assetId:created.assetId, plantId:created.plantId, departmentId:created.departmentId,
+          maintenanceRequestId:created.id, occurredAt:confirmedBreakdown, reportedAt:created.createdAt,
+          title:created.title.slice(0,255), status:'open', provisional:true,
+          failureClassified:'qualifying', createdById:session.userId,
+        }});
+      }
+      return created;
     });
 
     if (resolvedSupervisorId && resolvedSupervisorId !== session.userId) {
@@ -393,6 +416,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ success: true, data: mr }, { status: 201 });
   } catch (error: unknown) {
+    if (error instanceof Error && error.message === 'OPEN_MACHINE_OUTAGE_EXISTS') return NextResponse.json({success:false,error:'This machine already has an open outage. Review the existing breakdown before creating another confirmed outage.'},{status:409});
     const message = error instanceof Error ? error.message : 'Failed to create maintenance request';
     return NextResponse.json({ success: false, error: message }, { status: 500 });
   }

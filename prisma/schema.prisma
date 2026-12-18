@@ -488,6 +488,8 @@ model MaintenanceRequest {
   requestedBy                        String // → User
   supervisorId                       String? // → User
   approvedBy                         String? // → User
+  firstApprovedAt                    DateTime?
+  firstPlannerAssignedAt             DateTime?
   assignedPlannerId                  String? // → User
   workOrderId                        String?   @unique // → WorkOrder
   plantId                            String?

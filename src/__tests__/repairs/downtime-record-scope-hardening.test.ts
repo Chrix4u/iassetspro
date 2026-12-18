@@ -23,9 +23,13 @@ describe('RWOP downtime record scope hardening', () => {
   });
 
   it('prevents downtime creation against an unrelated or inaccessible work order', () => {
-    expect(list).toContain('canAccessPlantStrict(plantScope, wo.plantId)');
-    expect(list).toContain('canViewWorkOrder(session, wo)');
-    expect(list).toContain('this work order is outside your workflow scope');
+    expect(list).toContain("import('@/app/api/work-orders/[id]/downtime/route')");
+    expect(list).toContain('return recordDowntime(forwarded');
+    const canonical = read('src/app/api/work-orders/[id]/downtime/route.ts');
+    expect(canonical).toContain('authorizeWorkOrderPlant(request, session, id)');
+    expect(canonical).toContain('canViewWorkOrder(session, wo)');
+    expect(canonical).toContain('!isExecutionMember(read.wo, read.session.userId) && !canManage');
+    expect(canonical).toContain('IMMUTABLE_STATUSES.has(read.wo.status)');
   });
 
   it('requires plant and work-order relationship scope for direct-id reads', () => {

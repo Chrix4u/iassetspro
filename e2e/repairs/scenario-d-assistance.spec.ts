@@ -84,7 +84,7 @@ test('UAT-04: Scenario D — Assistance Request Flow', async ({ browser }) => {
     await test.step('D2: Technician requests assistance for electrical expertise', async () => {
       const token = await getToken('tech_single');
       const req = await requestAssistance(token, woId, {
-        requestedUserId: techAssistantUserId,
+        requestedTrade: 'Electrical',
         reason: 'Need electrical expertise for motor wiring check',
         role: 'assistant',
       });
@@ -101,6 +101,9 @@ test('UAT-04: Scenario D — Assistance Request Flow', async ({ browser }) => {
 
     await test.step('D3: Planner approves assistance and assigns assistant', async () => {
       const token = await getToken('planner');
+      const wrongTrade = await apiCall(token, 'PUT', `/api/work-orders/${woId}/team-member-requests/${assistanceReqId}`, { action: 'approve', assignUserId: await lookupUserByKey(token, 'tech_leader') });
+      expect(wrongTrade.status).toBe(422);
+      expect((await getTeamMemberRequests(token, woId)).find((r: {id:string}) => r.id === assistanceReqId).status).toBe('pending');
       const result = await approveAssistanceRequest(token, woId, assistanceReqId, techAssistantUserId);
 
       expect(result).toBeTruthy();

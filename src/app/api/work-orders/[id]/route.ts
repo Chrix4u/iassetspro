@@ -23,6 +23,7 @@ export async function GET(
     const { id } = await params;
 
     const baseInclude = {
+      outageEvent: { select: { id:true, status:true, occurredAt:true, restoredAt:true } },
       assignee: { select: { id: true, fullName: true, username: true, department: true } },
       teamLeader: { select: { id: true, fullName: true, username: true } },
       assignedSupervisor: { select: { id: true, fullName: true, username: true } },

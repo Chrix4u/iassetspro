@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { getSession, isAdmin, hasRole, hasAnyPermission } from '@/lib/auth';
-import { getPlantScope, applyPlantScope, canAccessPlantStrict } from '@/lib/plant-scope';
+import { getSession, isAdmin, hasAnyPermission } from '@/lib/auth';
+import { getPlantScope, applyPlantScope } from '@/lib/plant-scope';
 import { Prisma } from '@prisma/client';
-import { canViewWorkOrder, hasWorkOrderViewOverride } from '@/services/workOrderAccess.service';
+import { hasWorkOrderViewOverride } from '@/services/workOrderAccess.service';
 
 // GET /api/repairs/downtime
 export async function GET(request: NextRequest) {
@@ -28,9 +28,8 @@ export async function GET(request: NextRequest) {
 
     // Apply plant scope filter
     const plantScope = await getPlantScope(request, session);
-    if (plantScope) {
-      applyPlantScope(where, plantScope);
-    }
+    if (plantScope.denyAccess) return NextResponse.json({ success: false, error: 'Access denied' }, { status: 403 });
+    applyPlantScope(where, plantScope);
     if (workOrderId) where.workOrderId = workOrderId;
     if (assetId) where.assetId = assetId;
     if (category) where.category = category;
@@ -84,67 +83,20 @@ export async function GET(request: NextRequest) {
   }
 }
 
-// POST /api/repairs/downtime
+// Compatibility route: all downtime writes use the canonical work-order rules.
 export async function POST(request: NextRequest) {
   try {
-    const session = getSession(request);
-    if (!session) return NextResponse.json({ success: false, error: 'Not authenticated' }, { status: 401 });
-
-    const canCreate = isAdmin(session) || hasRole(session, 'maintenance_technician') || hasRole(session, 'maintenance_supervisor') || hasRole(session, 'maintenance_planner') || hasRole(session, 'maintenance_manager') || hasRole(session, 'production_operator') || hasRole(session, 'production_manager');
-    if (!canCreate) {
-      return NextResponse.json({ success: false, error: 'Insufficient permissions to create downtime records' }, { status: 403 });
-    }
-
     const body = await request.json();
-    const { workOrderId, assetId, assetName, downtimeStart, downtimeEnd, reason, category, impactLevel, productionLoss, notes } = body;
-
-    if (!workOrderId || !reason) {
-      return NextResponse.json({ success: false, error: 'workOrderId and reason are required' }, { status: 400 });
+    if (typeof body.workOrderId !== 'string' || !body.workOrderId.trim()) {
+      return NextResponse.json({ success: false, error: 'workOrderId is required' }, { status: 400 });
     }
-
-    const wo = await db.workOrder.findUnique({
-      where: { id: workOrderId },
-      include: {
-        teamMembers: { select: { userId: true, role: true, accessLevel: true } },
-        maintenanceRequest: { select: { requestedBy: true } },
-      },
-    });
-    if (!wo) return NextResponse.json({ success: false, error: 'Work order not found' }, { status: 404 });
-
-    const plantScope = await getPlantScope(request, session);
-    if (plantScope.denyAccess || !canAccessPlantStrict(plantScope, wo.plantId)) {
-      return NextResponse.json({ success: false, error: 'Access denied' }, { status: 403 });
+    if (body.durationMinutes != null && (!body.downtimeStart || !body.downtimeEnd)) {
+      return NextResponse.json({ success: false, error: 'Actual breakdown and restoration timestamps are required for completed downtime' }, { status: 400 });
     }
-    if (!canViewWorkOrder(session, wo)) {
-      return NextResponse.json({ success: false, error: 'Access denied — this work order is outside your workflow scope' }, { status: 403 });
-    }
-
-    // Resolve asset info: prefer body values, fall back to WO's asset
-    const resolvedAssetId = assetId || wo.assetId || null;
-    const resolvedAssetName = assetName || (await db.asset.findUnique({ where: { id: resolvedAssetId || '' }, select: { name: true } }))?.name || wo.assetName || null;
-
-    const start = downtimeStart ? new Date(downtimeStart) : new Date();
-    const end = downtimeEnd ? new Date(downtimeEnd) : null;
-    const durationMinutes = body.durationMinutes ? parseFloat(body.durationMinutes) : (end ? Math.max(0, (end.getTime() - start.getTime()) / 60000) : 0);
-
-    const record = await db.workOrderDowntime.create({
-      data: {
-        workOrderId, assetId: resolvedAssetId, assetName: resolvedAssetName,
-        downtimeStart: start, downtimeEnd: end, durationMinutes,
-        reason, category: category || 'unplanned', impactLevel: impactLevel || 'medium',
-        productionLoss: productionLoss || null, notes: notes || null,
-        createdById: session.userId,
-      },
-      include: { workOrder: { select: { id: true, woNumber: true, title: true } } },
-    });
-
-    await db.auditLog.create({
-      data: { userId: session.userId, action: 'create', entityType: 'wo_downtime', entityId: record.id, newValues: JSON.stringify({ workOrderId, assetName, durationMinutes, category }) },
-    });
-
-    return NextResponse.json({ success: true, data: record }, { status: 201 });
-  } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Failed to create downtime record';
-    return NextResponse.json({ success: false, error: message }, { status: 500 });
+    const forwarded = new NextRequest(request.url, { method: 'POST', headers: request.headers, body: JSON.stringify(body) });
+    const { POST: recordDowntime } = await import('@/app/api/work-orders/[id]/downtime/route');
+    return recordDowntime(forwarded, { params: Promise.resolve({ id: body.workOrderId }) });
+  } catch {
+    return NextResponse.json({ success: false, error: 'Invalid downtime request' }, { status: 400 });
   }
 }

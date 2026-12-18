@@ -135,6 +135,60 @@ async function checkRoleGrants(c) {
     && (await q(c, "SELECT name FROM permissions WHERE id='w'"))[0]?.name === 'Existing weekly label');
 }
 
+async function checkLifecycleAdmission(c,uri) {
+  // Isolated fixture tables: the previous chain already created its FK stand-ins.
+  await c.query(`
+    ALTER TABLE maintenance_requests ADD COLUMN status TEXT NOT NULL DEFAULT 'pending', ADD COLUMN "assignedPlannerId" TEXT;
+    ALTER TABLE work_orders ADD COLUMN status TEXT NOT NULL DEFAULT 'assigned', ADD COLUMN type TEXT NOT NULL DEFAULT 'corrective',
+      ADD COLUMN "maintenanceRequestId" TEXT, ADD COLUMN "assetId" TEXT, ADD COLUMN "plantId" TEXT,
+      ADD COLUMN "assignedTo" TEXT, ADD COLUMN "teamLeaderId" TEXT, ADD COLUMN "createdAt" TIMESTAMP NOT NULL DEFAULT now();
+    CREATE TABLE wo_time_logs(id TEXT PRIMARY KEY,"userId" TEXT NOT NULL,"workOrderId" TEXT NOT NULL,
+      action TEXT NOT NULL,"startTime" TIMESTAMP,"endTime" TIMESTAMP,"timestamp" TIMESTAMP NOT NULL DEFAULT now(),"loggedById" TEXT,"pauseReason" TEXT);
+    CREATE TABLE wo_status_history(id TEXT PRIMARY KEY,"workOrderId" TEXT,"toStatus" TEXT,"createdAt" TIMESTAMP NOT NULL DEFAULT now());
+    INSERT INTO users(id) VALUES ('tech-a'),('tech-b');
+    INSERT INTO assets(id) VALUES ('machine-a');
+    INSERT INTO plants(id) VALUES ('plant-a');
+    INSERT INTO maintenance_requests(id) VALUES ('mr-lifecycle');
+    INSERT INTO machine_outage_events(id,"assetId","plantId","occurredAt","reportedAt",title,"createdById","maintenanceRequestId")
+      VALUES ('out-lifecycle','machine-a','plant-a',now()-interval '30 minutes',now(),'Confirmed breakdown','tech-a','mr-lifecycle');
+  `);
+  await runSqlFile(c,path.join(REPO,'prisma/migrations/20261218210000_single_active_technician_session/migration.sql'));
+  await runSqlFile(c,path.join(REPO,'prisma/migrations/20261218211000_repair_lifecycle_milestones/migration.sql'));
+  await c.query(`UPDATE maintenance_requests SET status='approved' WHERE id='mr-lifecycle';
+    UPDATE maintenance_requests SET "assignedPlannerId"='tech-a' WHERE id='mr-lifecycle'`);
+  const first=(await q(c,`SELECT "firstApprovedAt","firstPlannerAssignedAt" FROM maintenance_requests WHERE id='mr-lifecycle'`))[0];
+  await c.query(`UPDATE maintenance_requests SET status='converted',"assignedPlannerId"='tech-b' WHERE id='mr-lifecycle'`);
+  const later=(await q(c,`SELECT "firstApprovedAt","firstPlannerAssignedAt" FROM maintenance_requests WHERE id='mr-lifecycle'`))[0];
+  check('D: approval and planner assignment captured once',!!first.firstApprovedAt&&!!first.firstPlannerAssignedAt&&JSON.stringify(first)===JSON.stringify(later));
+  await c.query(`INSERT INTO work_orders(id,status,"maintenanceRequestId","assetId","plantId","assignedTo")
+    VALUES ('wo-a','in_progress','mr-lifecycle','machine-a','plant-a','tech-a'),('wo-b','in_progress',NULL,'machine-a','plant-a','tech-a')`);
+  const linked=(await q(c,`SELECT "outageEventId" FROM work_orders WHERE id='wo-a'`))[0];
+  check('D: confirmed MR outage linked during conversion',linked.outageEventId==='out-lifecycle');
+  // Two independent sessions race against the same real database guard.
+  const a=new Client({connectionString:uri}),b=new Client({connectionString:uri});
+  await a.connect();await b.connect();
+  try {
+    await a.query('BEGIN');
+    await a.query(`INSERT INTO wo_time_logs(id,"userId","workOrderId",action,"startTime") VALUES ('timer-a','tech-a','wo-a','start',now())`);
+    const contender=b.query(`INSERT INTO wo_time_logs(id,"userId","workOrderId",action,"startTime") VALUES ('timer-b','tech-a','wo-b','start',now())`).then(()=>false,e=>e.code==='23514'&&e.message.includes('ACTIVE_SESSION_CONFLICT'));
+    await new Promise(r=>setTimeout(r,100));
+    await a.query('COMMIT');
+    check('D: concurrent live start rejected after first commits',await contender);
+    await c.query(`INSERT INTO wo_time_logs(id,"userId","workOrderId",action,"startTime") VALUES ('timer-helper','tech-b','wo-b','start',now())`);
+    check('D: different technician may work simultaneously',true);
+    await c.query(`UPDATE wo_time_logs SET "endTime"=now(),"pauseReason"='break' WHERE id='timer-a'`);
+    await c.query(`INSERT INTO wo_time_logs(id,"userId","workOrderId",action,"startTime") VALUES ('timer-b','tech-a','wo-b','start',now())`);
+    let denied=false;
+    try{await c.query(`INSERT INTO wo_time_logs(id,"userId","workOrderId",action) VALUES ('timer-resume','tech-a','wo-a','resume')`);}catch(e){denied=e.code==='23514';}
+    check('D: paused worker can switch; cannot resume old job while new one active',denied);
+    await c.query(`UPDATE wo_time_logs SET "endTime"=now(),"pauseReason"='complete' WHERE id='timer-b'`);
+    await c.query(`INSERT INTO wo_time_logs(id,"userId","workOrderId",action,"startTime") VALUES ('timer-resume','tech-a','wo-a','resume',now())`);
+    await c.query(`INSERT INTO wo_status_history(id,"workOrderId","toStatus") VALUES ('completed','wo-a','completed'),('closed','wo-a','closed')`);
+    const outage=(await q(c,`SELECT * FROM machine_outage_events WHERE id='out-lifecycle'`))[0];
+    check('D: automatic linked outage milestones, but no invented restoration',!!outage.acknowledgedAt&&!!outage.workOrderCreatedAt&&!!outage.technicianAssignedAt&&!!outage.repairStartedAt&&!!outage.repairInterruptedAt&&!!outage.repairResumedAt&&!!outage.technicalCompletionAt&&!!outage.closedAt&&outage.restoredAt===null);
+  }finally{await a.end();await b.end();}
+}
+
 async function pathA(uri) {
   console.log('PATH A — CLEAN INSTALL');
   const c = new Client({ connectionString: uri });
@@ -147,6 +201,7 @@ async function pathA(uri) {
     for (const m of [M[1], M[2], M[3]]) await runSqlFile(c, m);
     check('A: idempotent re-run of the whole chain', true);
     await checkRoleGrants(c);
+    await checkLifecycleAdmission(c,uri);
   } catch (e) {
     check('A: clean install chain', false, String(e).slice(0, 400));
   } finally {

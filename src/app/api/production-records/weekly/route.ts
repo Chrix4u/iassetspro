@@ -1,3 +1,4 @@
+import { productionMachineWhere } from '@/lib/production-machine-scope';
 import type { Prisma } from '@prisma/client';
 import { loadEngineeringOutages } from '@/services/engineeringOutageSource.service';
 import { NextRequest, NextResponse } from 'next/server';
@@ -64,8 +65,7 @@ export async function GET(request: NextRequest) {
 
     // Machine register (scoped) — page window for large registers (§4/P1.7).
     const where: Prisma.AssetWhereInput = {
-      isActive: true,
-      status: { notIn: ['decommissioned', 'disposed'] },
+      ...productionMachineWhere,
       ...(departmentId ? { departmentId } : {}),
       ...(productionLineId ? { area: productionLineId } : {}),
       ...(search ? { OR: [

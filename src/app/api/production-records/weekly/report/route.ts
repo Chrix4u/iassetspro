@@ -1,3 +1,4 @@
+import { productionMachineWhere } from '@/lib/production-machine-scope';
 import { loadEngineeringOutages } from '@/services/engineeringOutageSource.service';
 import { weeklyMetricHeading } from '@/lib/weekly-reporting-labels';
 import { NextRequest, NextResponse } from 'next/server';
@@ -54,7 +55,7 @@ export async function GET(request: NextRequest) {
       return json({ success: false, error: 'Access denied to the requested plant' }, 403);
     }
 
-  const where: Record<string, unknown> = { isActive: true };
+  const where: Record<string, unknown> = { ...productionMachineWhere };
   if (plantScope?.plantId) where.plantId = plantScope.plantId;
   else if (!plantScope.isSystemWide) where.plantId = { in: plantScope.accessiblePlantIds ?? [] };
 

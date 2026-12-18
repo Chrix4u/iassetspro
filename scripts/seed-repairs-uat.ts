@@ -107,6 +107,7 @@ const UAT_USERS: UatUserDef[] = [
   { username: 'uat_storekeeper', fullName: 'UAT Storekeeper', email: 'uat_storekeeper@test.com', roleSlugs: ['storekeeper', 'store_keeper'], plantCodes: ['PLANT-A', 'PLANT-B'], isPrimaryPlant: 'PLANT-A' },
   { username: 'uat_inventory_manager', fullName: 'UAT Inventory Manager', email: 'uat_inventory_manager@test.com', roleSlugs: ['inventory_manager'], plantCodes: ['PLANT-A', 'PLANT-B'], isPrimaryPlant: 'PLANT-A' },
   { username: 'uat_tools_shop_attendant', fullName: 'UAT Tools Shop Attendant', email: 'uat_tools_shop_attendant@test.com', roleSlugs: ['tools_shop_attendant'], plantCodes: ['PLANT-A', 'PLANT-B'], isPrimaryPlant: 'PLANT-A' },
+  { username: 'uat_plant_manager', fullName: 'UAT Plant Manager', email: 'uat_plant_manager@test.com', roleSlugs: ['plant_manager'], plantCodes: ['PLANT-A'], isPrimaryPlant: 'PLANT-A' },
   { username: 'uat_production_manager', fullName: 'UAT Production Manager', email: 'uat_production_manager@test.com', roleSlugs: ['production_manager'], plantCodes: ['PLANT-A'], isPrimaryPlant: 'PLANT-A' },
   { username: 'uat_reliability_a', fullName: 'UAT Reliability Engineer A', email: 'uat_reliability_a@test.com', roleSlugs: ['reliability_engineer'], plantCodes: ['PLANT-A'], isPrimaryPlant: 'PLANT-A' },
   { username: 'uat_reliability_b', fullName: 'UAT Reliability Engineer B', email: 'uat_reliability_b@test.com', roleSlugs: ['reliability_engineer'], plantCodes: ['PLANT-A'], isPrimaryPlant: 'PLANT-A' },

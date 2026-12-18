@@ -1,3 +1,4 @@
+import { productionMachineWhere } from '@/lib/production-machine-scope';
 import { loadEngineeringOutages } from '@/services/engineeringOutageSource.service';
 import { readWeeklyInputCell, weeklyMetricHeading } from '@/lib/weekly-reporting-labels';
 import { NextRequest, NextResponse } from 'next/server';
@@ -92,7 +93,7 @@ export async function GET(request: NextRequest) {
       return json({ success: false, error: 'Access denied to the requested plant' }, 403);
     }
 
-    const where: Record<string, unknown> = { isActive: true };
+    const where: Record<string, unknown> = { ...productionMachineWhere };
     if (plantScope?.plantId) where.plantId = plantScope.plantId;
     else if (!plantScope.isSystemWide) where.plantId = { in: plantScope.accessiblePlantIds ?? [] };
     // honor same filters as the table:
@@ -239,7 +240,7 @@ export async function POST(request: NextRequest) {
     const tags = parsed.map((r) => String(r['Machine Code'] ?? '').trim()).filter(Boolean);
     const assets = tags.length
       ? await db.asset.findMany({
-          where: { assetTag: { in: tags }, ...(ctx.accessiblePlantIds === null ? {} : { plantId: { in: ctx.accessiblePlantIds } }) },
+          where: { ...productionMachineWhere, assetTag: { in: tags }, ...(ctx.accessiblePlantIds === null ? {} : { plantId: { in: ctx.accessiblePlantIds } }) },
           select: { id: true, assetTag: true },
         })
       : [];

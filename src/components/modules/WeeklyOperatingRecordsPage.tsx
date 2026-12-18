@@ -659,11 +659,11 @@ export function WeeklyOperatingRecordsPage() {
         <Search className="h-3 w-3 absolute left-1.5 top-2 text-muted-foreground" />
         <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Machine…" className="h-7 w-[130px] pl-6 text-xs" aria-label="Machine search" />
       </div>
-      <select className="border rounded h-7 px-1.5 bg-background text-xs" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Record status filter">
+      <select className="border rounded h-7 px-1.5 bg-background text-xs" value={statusFilter} onChange={(e) => { setPageInfo(p => ({ ...p, offset: 0 })); setStatusFilter(e.target.value); }} aria-label="Record status filter">
         <option value="">Any status</option>
         {['missing', 'draft', 'submitted', 'approved', 'reconciled'].map((s) => <option key={s} value={s}>{s}</option>)}
       </select>
-      <Button variant={discrepancyOnly ? 'default' : 'outline'} size="sm" className="h-7 px-2 text-xs" onClick={() => setDiscrepancyOnly(!discrepancyOnly)}>
+      <Button variant={discrepancyOnly ? 'default' : 'outline'} size="sm" className="h-7 px-2 text-xs" onClick={() => { setPageInfo(p => ({ ...p, offset: 0 })); setDiscrepancyOnly(!discrepancyOnly); }}>
         <AlertCircle className="h-3.5 w-3.5 mr-1" /> Discrepancies
       </Button>
     </>

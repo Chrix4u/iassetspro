@@ -203,7 +203,15 @@ const roleDefinitions = [
 // ══════════════════════════════════════════════════════════════════════════
 
 const rolePermissionBundles: Record<string, string[]> = {
+  production_planner: [
+    'dashboard.view', 'assets.view', 'assets.view_own',
+    'production_records.view', 'production_records.create', 'production_records.update', 'production_records.export',
+    'production.view', 'production_surveys.view',
+    'maintenance_requests.view', 'reports.view', 'notifications.view',
+  ],
+
   plant_manager: [
+    'production_records.view', 'production_records.approve', 'production_records.reconcile', 'production_records.export',
     'dashboard.view', 'dashboard.stats', 'chat.view', 'users.view', 'roles.view', 'permissions.view',
     'departments.view', 'departments.create', 'departments.update', 'plants.view', 'plants.update',
     'notifications.view', 'audit_logs.view', 'system_settings.view', 'modules.view', 'documents.view',
@@ -323,6 +331,7 @@ const rolePermissionBundles: Record<string, string[]> = {
     'inventory.view', 'parts.view', 'reports.view',
   ],
   production_manager: [
+    'production_records.view', 'production_records.create', 'production_records.update', 'production_records.export',
     'dashboard.view', 'dashboard.stats', 'chat.view', 'documents.view', 'documents.upload', 'documents.download',
     'notifications.view', 'notifications.manage',
     'assets.view', 'assets.view_all', 'assets.health', 'assets.criticality', 'equipment.view', 'facilities.view',

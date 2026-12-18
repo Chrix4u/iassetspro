@@ -421,6 +421,7 @@ const rolePermissionBundles: Record<string, string[]> = {
 
   // ── 7. PRODUCTION MANAGER ──
   production_manager: [
+    'production_records.view', 'production_records.create', 'production_records.update', 'production_records.export',
     'dashboard.view', 'dashboard.stats', 'chat.view',
     'documents.view', 'documents.upload', 'documents.download',
     'notifications.view', 'notifications.manage',

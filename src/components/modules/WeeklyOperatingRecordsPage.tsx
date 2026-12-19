@@ -239,7 +239,7 @@ export function WeeklyOperatingRecordsPage() {
   const [loadedScope, setLoadedScope] = useState<string | null>(null);
   const scopeKey = JSON.stringify([year, week, plantFilter, deptFilter, lineFilter, search, statusFilter, discrepancyOnly, pageInfo.offset, pageInfo.limit]);
   const scopeRef = useRef(scopeKey);
-  scopeRef.current = scopeKey;
+  useEffect(() => { scopeRef.current = scopeKey; }, [scopeKey]);
   const load = useCallback(async () => {
     const sequence = ++loadSequence.current;
     setLoading(true);
@@ -325,7 +325,7 @@ export function WeeklyOperatingRecordsPage() {
 
   const setDraftField = useCallback(
     (assetId: string, field: keyof DraftValues, value: number | string | null) => {
-      if (submittingRef.current || !canWrite || !rows.some(r => r.assetId === assetId && !r.locked)) return;
+      if (submitting || !canWrite || !rows.some(r => r.assetId === assetId && !r.locked)) return;
       const k = draftKey(assetId);
       // The functional state update merges against the latest draft.
       const base: DraftValues = {
@@ -338,7 +338,7 @@ export function WeeklyOperatingRecordsPage() {
       setSaveState((prev) => ({ ...prev, [k]: 'dirty' }));
       setCellErrors((e) => { const n = { ...e }; delete n[`${k}:${field}`]; return n; });
     },
-    [draftKey, rows, canWrite],
+    [draftKey, rows, canWrite, submitting],
   );
 
   // P0.3 — ONE queued bulk flush for all pending records

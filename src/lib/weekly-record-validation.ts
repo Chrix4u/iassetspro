@@ -22,6 +22,12 @@ export function validateWeeklyRecord(draft: WeeklyRecordDraft): ValidationFailur
   const errors: ValidationFailure[] = [];
   const { at, st, dt } = draft;
 
+  for (const [field, value] of Object.entries({ at, st, dt })) {
+    if (value != null && (typeof value !== "number" || !Number.isFinite(value))) {
+      errors.push({ field, message: "Enter a valid number of minutes" });
+    }
+  }
+
   // Non-negativity on entered values
   if (at != null && at < 0) errors.push({ field: 'at', message: 'Available Time must be non-negative' });
   if (st != null && st < 0) errors.push({ field: 'st', message: 'Total Stoppage Time must be non-negative' });
@@ -45,7 +51,12 @@ export function validateWeeklyRecord(draft: WeeklyRecordDraft): ValidationFailur
 
 /** Submission requires the three primary fields (explicit zeros allowed). */
 export function isSubmittable(draft: WeeklyRecordDraft): boolean {
-  return draft.at != null && draft.st != null && draft.dt != null;
+  return draft.at != null && draft.st != null && draft.dt != null && validateWeeklyRecord(draft).length === 0;
+}
+
+/** Only an editable row with complete, valid values may be submitted. */
+export function canSubmitWeeklyRow(row: { locked: boolean; recordStatus: string }, draft: WeeklyRecordDraft): boolean {
+  return !row.locked && ['missing', 'draft', 'returned', 'reopened'].includes(row.recordStatus) && isSubmittable(draft);
 }
 
 /** ISO-8601 week helpers (Monday start). */

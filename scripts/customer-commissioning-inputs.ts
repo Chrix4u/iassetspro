@@ -35,11 +35,13 @@ export function migrationEvidence(root:string):MigrationEvidence{
   return {name:e.name,checksum:createHash('sha256').update(readFileSync(file)).digest('hex')};
  }).sort((a,b)=>a.name.localeCompare(b.name));
 }
+export class DeploymentLockBusyError extends Error { constructor(){super("Deployment lock busy");this.name="DeploymentLockBusyError";} }
 export async function withDeploymentLock<T>(fn:()=>Promise<T>){
  const fd=openSync('/run/lock/iassetspro-deploy.lock',constants.O_RDWR|constants.O_NOFOLLOW|constants.O_NONBLOCK);
  try{
   const s=fstatSync(fd);if(!s.isFile()||s.uid!==0||(s.mode&0o022)!==0||s.nlink!==1)throw new Error('Trusted deployment lock required');
-  const lock=spawnSync('/usr/bin/flock',['-n','3'],{stdio:['ignore','ignore','ignore',fd],env:commandEnv,timeout:5000});
+  const lock=spawnSync('/usr/bin/flock',['-n','-E','75','3'],{stdio:['ignore','ignore','ignore',fd],env:commandEnv,timeout:5000});
+  if(!lock.error&&lock.status===75)throw new DeploymentLockBusyError();
   if(lock.error||lock.status!==0)throw new Error('Deployment lock unavailable');
   return await fn();
  }finally{closeSync(fd);}

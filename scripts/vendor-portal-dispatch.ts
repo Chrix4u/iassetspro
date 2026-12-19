@@ -3,15 +3,16 @@
 import {execFileSync} from 'node:child_process';
 import {PrismaClient} from '@prisma/client';
 import {PrismaPg} from '@prisma/adapter-pg';
-import {command,withDeploymentLock} from './customer-commissioning-inputs';
+import {command,withDeploymentLock,DeploymentLockBusyError} from './customer-commissioning-inputs';
 import {portalConfiguration} from '../src/lib/vendor-portal-config';
 import {portalOutboxRoot,verifyPortalOwnerAuthorization} from '../src/lib/vendor-integrated-owner';
 import {withExecutorLifecycle} from '../src/lib/vendor-executor-lifecycle';
 import {executorWindow} from './vendor-portal-executor-window';
-import {pendingOwnerDeliveries} from '../src/lib/vendor-owner-broker-files';
+import {ownerDeliveries} from '../src/lib/vendor-owner-broker-files';
 import {dispatchPortalLicense} from '../src/lib/vendor-portal-dispatch';
 import {ownerExecutionDependencies} from '../src/lib/vendor-owner-execution';
 import {verifyPreviewConnection} from '../src/lib/vendor-owner-preview-publication';
+import {createPortalRetryStore,portalRetryRoot} from '../src/lib/vendor-portal-retry';
 import {createExecutionAttempts} from '../src/lib/vendor-execution-attempts';
 
 // Reuse the daily verifier inside the already held deployment lock. Its
@@ -34,7 +35,23 @@ async function main(){
  await withDeploymentLock(async()=>{
   const cfg=portalConfiguration(uid,Number(command('/usr/bin/id',['-u','iassetspro-vendor']))),{customer,target}=cfg;
   const attempts=createExecutionAttempts('/var/lib/iassetspro-vendor-worker/gtp/execution-attempts');
-  const jobs=pendingOwnerDeliveries(portalOutboxRoot,uid,customer.id).filter(j=>!attempts.has(j.receipt.id));
+  const deliveries=ownerDeliveries(portalOutboxRoot,uid,customer.id);
+  const now=new Date();
+  if(mode==='--dispatch'){
+   const retry=createPortalRetryStore(portalRetryRoot);
+   for(const job of deliveries){
+    if(Date.parse(job.payload.expiresAt)>now.getTime()||attempts.has(job.receipt.id)||retry.allows(job,now))continue;
+    try{
+     const receipt=cfg.receipt(job.receipt.id);
+     if(JSON.stringify(receipt)!==JSON.stringify(job.receipt))throw Error('Receipt changed');
+     // Verify historical authenticity at issuance; this is NOT execution authorization.
+     verifyPortalOwnerAuthorization(job.envelope,cfg.current().policy,receipt,job.review,customer,target,new Date(job.payload.issuedAt));
+     retry.mark(job,()=>attempts.has(job.receipt.id),now);
+     console.log(JSON.stringify({status:'expired-unclaimed',customerId:customer.id,requestId:job.receipt.id}));
+    }catch{console.error(JSON.stringify({status:'review-required',customerId:customer.id,requestId:job.receipt.id}));process.exitCode=1;}
+   }
+  }
+  const jobs=deliveries.filter(j=>Date.parse(j.payload.issuedAt)<=now.getTime()&&Date.parse(j.payload.expiresAt)>now.getTime()&&!attempts.has(j.receipt.id));
   // Reject unverified envelopes before opening the restricted DB role.
   const eligible=mode==='--check'?jobs:jobs.filter(job=>{
    try{
@@ -68,4 +85,4 @@ async function main(){
   });
  });
 }
-main().catch(()=>{console.error('Portal dispatch unavailable. Check credentials, installation, backup and deployment lock.');process.exitCode=1;});
+main().catch(error=>{if(process.argv[2]==='--dispatch'&&error instanceof DeploymentLockBusyError){console.log(JSON.stringify({status:'deferred-deployment-lock'}));return;}console.error('Portal dispatch unavailable. Check credentials, installation, backup and deployment lock.');process.exitCode=1;});

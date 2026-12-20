@@ -845,7 +845,7 @@ export function DashboardPage() {
       )}
 
       {/* ===== Charts Row ===== */}
-      {workOrdersEnabled && <div className="grid gap-6 items-stretch [grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))]">
+      {workOrdersEnabled && <div className="grid gap-6 items-stretch grid-cols-1 lg:grid-cols-2 [&>*]:min-w-0 lg:[&>*:only-child]:col-span-2">
         {/* WO Status Bar Chart */}
         <Card className="border h-full flex flex-col">
           <CardHeader className="pb-2">
@@ -915,7 +915,7 @@ export function DashboardPage() {
       </div>}
 
       {/* ===== Second Charts Row ===== */}
-      {(requestsEnabled || workOrdersEnabled) && <div className="grid gap-6 items-stretch [grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))]">
+      {(requestsEnabled || workOrdersEnabled) && <div className="grid gap-6 items-stretch grid-cols-1 lg:grid-cols-2 [&>*]:min-w-0 lg:[&>*:only-child]:col-span-2">
         {/* MR Status + Priority */}
         {requestsEnabled && <Card className="border h-full flex flex-col">
           <CardHeader className="pb-2">
@@ -1017,7 +1017,7 @@ export function DashboardPage() {
 
       {/* ===== Asset Health + Cost Breakdown Row (Manager/Admin) ===== */}
       {(isManager || isPlanner) && (assetsEnabled || financialReportsEnabled) && (
-        <div className="grid gap-6 [grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))]">
+        <div className="grid gap-6 grid-cols-1 lg:grid-cols-2 [&>*]:min-w-0 lg:[&>*:only-child]:col-span-2">
           {/* Asset Health Distribution */}
           {assetsEnabled && <Card className="border">
             <CardHeader className="pb-2">
@@ -1147,7 +1147,7 @@ export function DashboardPage() {
       )}
 
       {/* ===== Recent Activity Panels ===== */}
-      {(requestsEnabled || workOrdersEnabled) && <div className="grid gap-6 items-stretch [grid-template-columns:repeat(auto-fit,minmax(min(100%,480px),1fr))]">
+      {(requestsEnabled || workOrdersEnabled) && <div className="grid gap-6 items-stretch grid-cols-1 lg:grid-cols-2 [&>*]:min-w-0 lg:[&>*:only-child]:col-span-2">
         {requestsEnabled && (
           <Card className="border shadow-sm hover:shadow-md transition-shadow h-full flex flex-col">
             <CardHeader className="pb-4">

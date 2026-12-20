@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { validateWeeklyRecord, isSubmittable, weekBounds, WEEK_MINUTES } from '../weekly-record-validation';
+import { validateWeeklyRecord, isSubmittable, canSubmitWeeklyRow, weekBounds, WEEK_MINUTES } from '../weekly-record-validation';
 
 describe('validateWeeklyRecord — §6 supplemental rules', () => {
   it('accepts the MCA example values', () => {
@@ -31,5 +31,20 @@ describe('weekBounds', () => {
     const { weekStartDate, weekEndDate } = weekBounds(2026, 51);
     expect(weekStartDate.toISOString().slice(0, 10)).toBe('2026-12-14');
     expect(weekEndDate.toISOString().slice(0, 10)).toBe('2026-12-20');
+  });
+});
+
+
+describe('weekly row submission eligibility', () => {
+  const row = {locked: false, recordStatus: 'draft'};
+  const valid = {at: 1440, st: 480, dt: 180};
+  it('allows only editable records with valid complete inputs', () => {
+    for (const recordStatus of ['missing', 'draft', 'returned', 'reopened']) expect(canSubmitWeeklyRow({...row, recordStatus}, valid)).toBe(true);
+    for (const recordStatus of ['submitted', 'approved', 'reconciled']) expect(canSubmitWeeklyRow({...row, recordStatus}, valid)).toBe(false);
+    expect(canSubmitWeeklyRow({...row, locked: true}, valid)).toBe(false);
+  });
+  it('rejects blank, partial, invalid and non-finite records but permits explicit zero', () => {
+    for (const draft of [{at:null, st:null, dt:null}, {...valid, dt:null}, {...valid, st:1500}, {...valid, dt:500}, {...valid, at:NaN}, {...valid, dt:-1}]) expect(canSubmitWeeklyRow(row, draft)).toBe(false);
+    expect(canSubmitWeeklyRow(row, {at:0, st:0, dt:0})).toBe(true);
   });
 });

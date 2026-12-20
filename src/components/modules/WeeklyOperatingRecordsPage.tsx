@@ -57,7 +57,7 @@ import {
   Loader2, ChevronLeft, ChevronRight, Send, Copy, AlertCircle, CheckCircle2, Clock,
   Search, Download, Upload, Save, MoreHorizontal, Grip, FileText, Eraser, Info, SlidersHorizontal, Filter,
 } from 'lucide-react';
-import { validateWeeklyRecord, isSubmittable, isoWeeksInYear } from '@/lib/weekly-record-validation';
+import { validateWeeklyRecord, canSubmitWeeklyRow, isoWeeksInYear } from '@/lib/weekly-record-validation';
 
 // ── Row model (mirrors /api/production-records/weekly GET) ────────────────
 
@@ -142,6 +142,7 @@ type DraftKey = string; // `${assetId}:${year}:${week}` — P0.2 stale-draft gua
 export function WeeklyOperatingRecordsPage() {
   const hasPermission = useAuthStore(s => s.hasPermission);
   const canReview = hasPermission('production_records.approve');
+  const canUpdate = hasPermission('production_records.update');
   const [review, setReview] = useState<{ assetId: string; code: string; year: number; week: number; decision: 'approve' | 'return' } | null>(null);
   const [reviewReason, setReviewReason] = useState('');
   const [reviewBusy, setReviewBusy] = useState(false);
@@ -166,7 +167,11 @@ export function WeeklyOperatingRecordsPage() {
   const [pageInfo, setPageInfo] = useState({ offset: 0, limit: 200, total: 0, filtered: 0 });
   const [completion, setCompletion] = useState({ expected: 0, submitted: 0, approved: 0, incomplete: 0, outstanding: 0 });
   const [weekMeta, setWeekMeta] = useState<{ weekStartDate: string; weekEndDate: string } | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadedQuery, setLoadedQuery] = useState<string | null>(null);
+  const loadSequence = useRef(0);
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   // Filter option sources (P1.9 — always populated even when rows are empty)
@@ -232,7 +237,9 @@ export function WeeklyOperatingRecordsPage() {
 
   // ── Data load (server-side pagination) ─────────────────────────────────
 
+  const queryKey = JSON.stringify([year, week, plantFilter, deptFilter, lineFilter, search, statusFilter, discrepancyOnly, pageInfo.offset, pageInfo.limit]);
   const load = useCallback(async () => {
+    const sequence = ++loadSequence.current;
     setLoading(true);
     setLoadError(null);
     try {
@@ -246,6 +253,7 @@ export function WeeklyOperatingRecordsPage() {
       params.set('limit', String(pageInfo.limit));
       params.set('offset', String(pageInfo.offset));
       const json = await api.get(`/api/production-records/weekly?${params.toString()}`);
+      if (sequence !== loadSequence.current) return;
       if (json.success && json.data) {
         const data = json.data as {
           rows: Row[]; completion: typeof completion; page: typeof pageInfo;
@@ -253,6 +261,7 @@ export function WeeklyOperatingRecordsPage() {
           currentIsoWeek?: { year: number; week: number };
         };
         setRows(data.rows);
+        setLoadedQuery(queryKey);
         setLineOptions((data as { areaOptions?: { id: string; name: string }[] }).areaOptions ?? []);
         setCompletion(data.completion);
         setPageInfo(data.page);
@@ -271,14 +280,16 @@ export function WeeklyOperatingRecordsPage() {
         setRows([]);
       }
     } catch {
+      if (sequence !== loadSequence.current) return;
       setLoadError('Failed to load weekly records — check your connection and permissions');
       setRows([]);
     } finally {
-      setLoading(false);
+      if (sequence === loadSequence.current) setLoading(false);
     }
-  }, [year, week, plantFilter, deptFilter, lineFilter, search, statusFilter, discrepancyOnly, pageInfo.offset, pageInfo.limit]);
+  }, [year, week, plantFilter, deptFilter, lineFilter, search, statusFilter, discrepancyOnly, pageInfo.offset, pageInfo.limit, queryKey]);
 
-  useEffect(() => { load(); }, [load]);
+  const latestLoad = useRef(load);
+  useEffect(() => { latestLoad.current = load; void load(); }, [load]);
 
   // Filter options (P1.9 — independent of the current result set)
   useEffect(() => {
@@ -313,6 +324,7 @@ export function WeeklyOperatingRecordsPage() {
 
   const setDraftField = useCallback(
     (assetId: string, field: keyof DraftValues, value: number | string | null) => {
+      if (submittingRef.current || !canUpdate) return;
       const k = draftKey(assetId);
       // The functional state update merges against the latest draft.
       const base: DraftValues = {
@@ -325,12 +337,12 @@ export function WeeklyOperatingRecordsPage() {
       setSaveState((prev) => ({ ...prev, [k]: 'dirty' }));
       setCellErrors((e) => { const n = { ...e }; delete n[`${k}:${field}`]; return n; });
     },
-    [draftKey, rows],
+    [draftKey, rows, canUpdate],
   );
 
   // P0.3 — ONE queued bulk flush for all pending records
   const flushPending = useCallback(async () => {
-    if (flushingRef.current) return;
+    if (flushingRef.current || submittingRef.current) return;
     const pendingKeys = Object.entries(saveState)
       .filter(([, st]) => st === 'dirty')
       .map(([k]) => k)
@@ -378,11 +390,11 @@ export function WeeklyOperatingRecordsPage() {
     }
   }, [saveState, year, week]);
   useEffect(() => {
-    if (!Object.keys(saveState).some(k => k.endsWith(`:${year}:${week}`) && saveState[k] === 'dirty')) return;
+    if (submitting || !Object.keys(saveState).some(k => k.endsWith(`:${year}:${week}`) && saveState[k] === 'dirty')) return;
     const timer = setTimeout(() => { void flushPending(); }, 1500);
     flushTimer.current = timer;
     return () => clearTimeout(timer);
-  }, [saveState, drafts, year, week, flushPending]);
+  }, [saveState, drafts, year, week, flushPending, submitting]);
 
   const pendingCount = useMemo(() => Object.values(saveState).filter((s) => s === 'dirty' || s === 'saving').length, [saveState]);
   const allSaved = pendingCount === 0 && Object.values(saveState).some((s) => s === 'saved');
@@ -407,47 +419,46 @@ export function WeeklyOperatingRecordsPage() {
     finally { setReviewBusy(false); }
   };
 
-  const submitRow = async (assetId: string) => {
-    const row = rows.find((r) => r.assetId === assetId);
-    if (!row) return;
-    const d = draftOf(row);
-    if (!isSubmittable({ at: d.at, st: d.st, dt: d.dt })) {
-      toast.error(`${row.code}: Total Available Time (AT), Total Stoppages (ST) and Production Downtime (DT-P) are all required before submission`);
-      return;
-    }
-    const json = await api.post('/api/production-records/weekly', {
-      assetId, year, week, action: 'submit',
-      record: { at: d.at, st: d.st, dt: d.dt, remarks: d.remarks },
-    });
-    if (json.success) {
-      toast.success(`${row.code} submitted`);
-      const k = draftKey(assetId);
-      setDrafts((prev) => { const n = { ...prev }; delete n[k]; return n; });
-      setSaveState((prev) => { const n = { ...prev }; delete n[k]; return n; });
-      load();
-    } else {
-      const msg = (json as { error?: string; failures?: { message: string }[] }).failures?.[0]?.message
-        ?? (json as { error?: string }).error ?? 'Submit failed';
-      toast.error(`${row.code}: ${msg}`);
-    }
-  };
+  const rowsCurrent = !loading && !loadError && loadedQuery === queryKey;
+  const canSubmit = canUpdate && rowsCurrent && !submitting && !Object.values(saveState).some(state => state === 'saving');
+  const readyRows = rows.filter(r => canSubmitWeeklyRow(r, draftOf(r)));
 
-  const submitAllReady = async () => {
-    const targets = rows.filter((r) => !r.locked && (['missing','draft','returned','reopened'].includes(r.recordStatus)));
+  const submitRecords = async (targets: Row[]) => {
+    if (!canSubmit || submittingRef.current || flushingRef.current || !targets.length) return;
+    submittingRef.current = true;
+    setSubmitting(true);
+    if (flushTimer.current) clearTimeout(flushTimer.current);
     let ok = 0;
-    for (const r of targets) {
-      const d = draftOf(r);
-      if (isSubmittable({ at: d.at, st: d.st, dt: d.dt })) {
-        const json = await api.post('/api/production-records/weekly', {
-          assetId: r.assetId, year, week, action: 'submit',
-          record: { at: d.at, st: d.st, dt: d.dt, remarks: d.remarks },
-        });
-        if (json.success) ok += 1;
+    let failed = 0;
+    try {
+      for (const r of targets) {
+        const d = draftOf(r);
+        if (!canSubmitWeeklyRow(r, d)) continue;
+        try {
+          const json = await api.post('/api/production-records/weekly', {
+            assetId: r.assetId, year, week, action: 'submit',
+            record: { at: d.at, st: d.st, dt: d.dt, remarks: d.remarks },
+          });
+          if (!json.success) throw Error((json as { error?: string }).error ?? 'Submit failed');
+          ok += 1;
+          const k = draftKey(r.assetId);
+          setDrafts(prev => { const n = { ...prev }; delete n[k]; return n; });
+          setSaveState(prev => { const n = { ...prev }; delete n[k]; return n; });
+        } catch (error) {
+          failed += 1;
+          toast.error(`${r.code}: ${error instanceof Error ? error.message : 'Submit failed'}`);
+        }
       }
+      if (ok) toast.success(`${ok} record(s) submitted`);
+      if (failed) toast.error(`${failed} record(s) were not submitted`);
+      if (ok) await latestLoad.current();
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
     }
-    toast.success(`${ok} record(s) submitted — incomplete rows were NOT auto-submitted`);
-    load();
   };
+  const submitRow = (assetId: string) => submitRecords(readyRows.filter(r => r.assetId === assetId));
+  const submitAllReady = () => submitRecords(readyRows);
 
   // ── Bulk AT (P1.9 custom dialog, not window.prompt) ─────────────────────
 
@@ -586,7 +597,7 @@ export function WeeklyOperatingRecordsPage() {
           <div className="relative">
             <Input
               data-grid-cell={`${rowIdx}:${['at', 'st', 'dtP'].indexOf(col)}`}
-              type="number" min={0} disabled={r.locked}
+              type="number" min={0} disabled={r.locked || submitting || !canUpdate || !rowsCurrent}
               value={d[field] ?? ''}
               onChange={(e) => setDraftField(r.assetId, field, e.target.value === '' ? null : Number(e.target.value))}
               onPaste={(e) => onPaste(e, r.assetId)}
@@ -639,7 +650,7 @@ export function WeeklyOperatingRecordsPage() {
             <DropdownMenuItem onSelect={() => setEventsFor(r)}>
               <Info className="h-3 w-3 mr-1.5" /> Engineering events & work orders
             </DropdownMenuItem>
-            <DropdownMenuItem disabled={r.locked} onSelect={() => submitRow(r.assetId)}>
+            <DropdownMenuItem disabled={!canSubmit || !canSubmitWeeklyRow(r, d)} onSelect={() => submitRow(r.assetId)}>
               <Send className="h-3 w-3 mr-1.5" /> Submit record
             </DropdownMenuItem>
             {canReview && r.recordStatus === 'submitted' && <>
@@ -701,11 +712,11 @@ export function WeeklyOperatingRecordsPage() {
       {/* ── Toolbar (P1.9) ── */}
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
         <div className="flex items-center gap-1">
-          <Button variant="outline" size="sm" className="h-7 px-2" onClick={prevWeek} aria-label="Previous week"><ChevronLeft className="h-3.5 w-3.5" /></Button>
-          <Input type="number" value={year} min={2000} max={2100} onChange={(e) => setYear(Number(e.target.value))} className="w-[58px] h-7 tabular-nums text-xs" aria-label="Reporting year" />
+          <Button variant="outline" size="sm" className="h-7 px-2" disabled={submitting} onClick={prevWeek} aria-label="Previous week"><ChevronLeft className="h-3.5 w-3.5" /></Button>
+          <Input type="number" value={year} disabled={submitting} min={2000} max={2100} onChange={(e) => setYear(Number(e.target.value))} className="w-[92px] shrink-0 h-7 px-2 tabular-nums text-xs" aria-label="Reporting year" />
           <span className="text-muted-foreground">W</span>
-          <Input type="number" value={week} min={1} max={53} onChange={(e) => setWeek(Number(e.target.value))} className="w-[46px] h-7 tabular-nums text-xs" aria-label="Reporting week" />
-          <Button variant="outline" size="sm" className="h-7 px-2" onClick={nextWeek} aria-label="Next week"><ChevronRight className="h-3.5 w-3.5" /></Button>
+          <Input type="number" value={week} disabled={submitting} min={1} max={53} onChange={(e) => setWeek(Number(e.target.value))} className="w-[72px] shrink-0 h-7 px-2 tabular-nums text-xs" aria-label="Reporting week" />
+          <Button variant="outline" size="sm" className="h-7 px-2" disabled={submitting} onClick={nextWeek} aria-label="Next week"><ChevronRight className="h-3.5 w-3.5" /></Button>
         </div>
         {weekMeta && <span className="text-muted-foreground tabular-nums text-xs">{weekMeta.weekStartDate} → {weekMeta.weekEndDate}</span>}
 
@@ -781,10 +792,10 @@ export function WeeklyOperatingRecordsPage() {
               <span>no pending edits</span>
             )}
           </span>
-          <Button variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={saveDraftsNow}>
+          <Button variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={saveDraftsNow} disabled={submitting || !canUpdate}>
             <Save className="h-3.5 w-3.5 mr-1" /> Save Draft
           </Button>
-          <Button size="sm" className="h-7 px-3 text-xs" onClick={submitAllReady}>
+          <Button size="sm" className="h-7 px-3 text-xs" onClick={submitAllReady} disabled={!canSubmit || readyRows.length === 0}>
             <Send className="h-3.5 w-3.5 mr-1" /> Submit Weekly Records
           </Button>
         </div>
@@ -893,6 +904,7 @@ export function WeeklyOperatingRecordsPage() {
                       <textarea
                         className="w-full rounded border bg-background p-1.5 text-xs mt-1"
                         rows={2}
+                        disabled={r.locked || submitting || !canUpdate || !rowsCurrent}
                         placeholder="Remarks — persisted with the record"
                         value={d.remarks ?? ''}
                         onChange={(e) => setDraftField(r.assetId, 'remarks', e.target.value)}

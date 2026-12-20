@@ -48,6 +48,13 @@ export function isSubmittable(draft: WeeklyRecordDraft): boolean {
   return draft.at != null && draft.st != null && draft.dt != null;
 }
 
+/** Only editable, complete and valid rows are eligible for a new submission. */
+export function canSubmitWeeklyRow(row: { locked: boolean; recordStatus: string }, draft: WeeklyRecordDraft): boolean {
+  return !row.locked && ['missing', 'draft', 'returned', 'reopened'].includes(row.recordStatus)
+    && isSubmittable(draft) && [draft.at, draft.st, draft.dt].every(v => typeof v === 'number' && Number.isFinite(v))
+    && validateWeeklyRecord(draft).length === 0;
+}
+
 /** ISO-8601 week helpers (Monday start). */
 export function isoWeekOf(date: Date): { year: number; week: number } {
   const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));

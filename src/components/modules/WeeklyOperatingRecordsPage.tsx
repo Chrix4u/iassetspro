@@ -324,7 +324,7 @@ export function WeeklyOperatingRecordsPage() {
 
   const setDraftField = useCallback(
     (assetId: string, field: keyof DraftValues, value: number | string | null) => {
-      if (submittingRef.current || !canUpdate) return;
+      if (submitting || !canUpdate) return;
       const k = draftKey(assetId);
       // The functional state update merges against the latest draft.
       const base: DraftValues = {
@@ -337,7 +337,7 @@ export function WeeklyOperatingRecordsPage() {
       setSaveState((prev) => ({ ...prev, [k]: 'dirty' }));
       setCellErrors((e) => { const n = { ...e }; delete n[`${k}:${field}`]; return n; });
     },
-    [draftKey, rows, canUpdate],
+    [draftKey, rows, canUpdate, submitting],
   );
 
   // P0.3 — ONE queued bulk flush for all pending records

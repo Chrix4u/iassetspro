@@ -32,6 +32,23 @@ beforeEach(() => {
 afterEach(async () => {await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals();});
 
 describe('Weekly record submission controls', () => {
+  it('contains both actions within a full-width mobile group and keeps the compact desktop layout', async () => {
+    await mount([]);
+    const actions = host.querySelector('[role="group"][aria-label="Weekly record actions"]');
+    expect(actions).not.toBeNull();
+    expect(actions!.classList).toContain('w-full');
+    expect(actions!.classList).toContain('grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]');
+    expect(actions!.classList).toContain('md:flex-wrap');
+    expect(actions!.querySelector('[aria-live="polite"]')?.classList).toContain('col-span-2');
+    const buttons = Array.from(actions!.querySelectorAll('button'));
+    expect(buttons.map(button => button.textContent?.trim())).toEqual(['Save Draft', 'Submit Weekly Records']);
+    for (const button of buttons) {
+      expect(button.classList).toContain('min-h-11');
+      expect(button.classList).toContain('whitespace-normal');
+      expect(button.classList).toContain('md:h-7');
+    }
+    expect(getSubmit().disabled).toBe(true);
+  });
   it('disables bulk submission on an empty register', async () => {await mount([]); expect(getSubmit().disabled).toBe(true); getSubmit().click(); expect(mocks.post).not.toHaveBeenCalled();});
   it('disables submission for missing, invalid and locked input', async () => {await mount([row({at:1440,st:480,dt:null}), {...row({...valid,dt:500}),assetId:'fixture-invalid'}, {...row(valid,true),assetId:'fixture-locked'}]); expect(getSubmit().disabled).toBe(true);});
   it('enables only valid editable input and submits only that row', async () => {await mount([row(valid), {...row({at:null,st:null,dt:null}),assetId:'blank'}]); expect(getSubmit().disabled).toBe(false); mocks.post.mockResolvedValue({success:true}); await act(async()=>getSubmit().click()); expect(mocks.post).toHaveBeenCalledTimes(1); expect(mocks.post).toHaveBeenCalledWith('/api/production-records/weekly', expect.objectContaining({assetId:'fixture-machine',action:'submit',record:expect.objectContaining(valid)}));});

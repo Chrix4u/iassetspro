@@ -782,8 +782,8 @@ export function WeeklyOperatingRecordsPage() {
             e.target.value = '';
           }} />
 
-        <div className="ml-auto flex items-center gap-1.5">
-          <span className="text-xs text-muted-foreground min-w-[110px] text-right" aria-live="polite">
+        <div role="group" aria-label="Weekly record actions" className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] items-center gap-1.5 md:ml-auto md:flex md:w-auto md:max-w-full md:flex-wrap md:justify-end">
+          <span className="col-span-2 min-w-0 text-xs text-muted-foreground md:min-w-[110px] md:text-right" aria-live="polite">
             {pendingCount > 0 ? (
               <span className="text-amber-600">● {pendingCount} pending autosave</span>
             ) : allSaved ? (
@@ -792,11 +792,11 @@ export function WeeklyOperatingRecordsPage() {
               <span>no pending edits</span>
             )}
           </span>
-          <Button variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={saveDraftsNow} disabled={submitting || !canUpdate}>
-            <Save className="h-3.5 w-3.5 mr-1" /> Save Draft
+          <Button variant="outline" size="sm" className="h-auto min-h-11 w-full min-w-0 whitespace-normal px-2 py-1 text-xs md:h-7 md:min-h-0 md:w-auto md:whitespace-nowrap md:py-0" onClick={saveDraftsNow} disabled={submitting || !canUpdate}>
+            <Save className="mr-1 h-3.5 w-3.5 shrink-0" /> Save Draft
           </Button>
-          <Button size="sm" className="h-7 px-3 text-xs" onClick={submitAllReady} disabled={!canSubmit || readyRows.length === 0}>
-            <Send className="h-3.5 w-3.5 mr-1" /> Submit Weekly Records
+          <Button size="sm" className="h-auto min-h-11 w-full min-w-0 whitespace-normal px-2 py-1 text-xs md:h-7 md:min-h-0 md:w-auto md:whitespace-nowrap md:px-3 md:py-0" onClick={submitAllReady} disabled={!canSubmit || readyRows.length === 0}>
+            <Send className="mr-1 h-3.5 w-3.5 shrink-0" /> Submit Weekly Records
           </Button>
         </div>
       </div>

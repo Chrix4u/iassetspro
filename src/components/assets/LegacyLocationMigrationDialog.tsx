@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Database, Loader2, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@/lib/api'
@@ -100,6 +100,31 @@ export function LegacyLocationMigrationDialog({
   const [companyName, setCompanyName] = useState('')
   const [companyProfileMissing, setCompanyProfileMissing] = useState(false)
   const [companyProfileLoading, setCompanyProfileLoading] = useState(false)
+  const [viewport, setViewport] = useState<{ maxHeight: number; top: number } | null>(null)
+  const descriptionId = useId()
+  const confirmationId = useId()
+
+  useEffect(() => {
+    const visibleViewport = window.visualViewport
+    if (!open || !visibleViewport) {
+      setViewport(null)
+      return
+    }
+
+    // Mobile keyboards can shrink the visible viewport without changing CSS dvh.
+    // Leave pinch zoom to the browser; only fit the unzoomed visible viewport.
+    const fitVisibleViewport = () => setViewport(visibleViewport.scale === 1 ? {
+      maxHeight: Math.max(0, Math.floor(visibleViewport.height) - 16),
+      top: visibleViewport.offsetTop + visibleViewport.height / 2,
+    } : null)
+    fitVisibleViewport()
+    visibleViewport.addEventListener('resize', fitVisibleViewport)
+    visibleViewport.addEventListener('scroll', fitVisibleViewport)
+    return () => {
+      visibleViewport.removeEventListener('resize', fitVisibleViewport)
+      visibleViewport.removeEventListener('scroll', fitVisibleViewport)
+    }
+  }, [open])
 
   const orderedLevels = useMemo(
     () => [...hierarchySystem.levels].sort((a, b) => a.order - b.order),
@@ -218,15 +243,24 @@ export function LegacyLocationMigrationDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[94dvh] overflow-hidden p-0 sm:max-w-6xl xl:max-w-7xl">
-        <DialogHeader className="border-b px-6 py-5">
-          <DialogTitle className="flex items-center gap-2"><Database className="h-5 w-5 text-emerald-600" />Migrate legacy locations</DialogTitle>
-          <DialogDescription>
-            Preview legacy Plant, Department and asset location fields before creating structured Location Codes. Existing structured assignments are never overwritten.
-          </DialogDescription>
+      <DialogContent
+        aria-describedby={descriptionId}
+        style={viewport ?? undefined}
+        className="flex min-h-0 min-w-0 max-h-[calc(100dvh-1rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-6xl sm:p-0 xl:max-w-7xl"
+      >
+        <DialogHeader className="shrink-0 border-b py-3 pl-4 pr-10 text-left sm:pl-6">
+          <DialogTitle className="flex min-w-0 items-center gap-2 leading-snug"><Database className="h-5 w-5 shrink-0 text-emerald-600" />Migrate legacy locations</DialogTitle>
         </DialogHeader>
 
-        <div className="max-h-[78dvh] space-y-5 overflow-y-auto px-4 py-5 sm:px-6">
+        <div
+          role="region"
+          aria-label="Migration preview and confirmation"
+          tabIndex={0}
+          className="min-h-0 min-w-0 flex-1 space-y-5 overflow-x-hidden overflow-y-auto overscroll-contain px-4 py-4 sm:px-6"
+        >
+          <DialogDescription id={descriptionId}>
+            Preview legacy Plant, Department and asset location fields before creating structured Location Codes. Existing structured assignments are never overwritten.
+          </DialogDescription>
           <div className="rounded-xl border bg-muted/20 p-4">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div>
@@ -277,8 +311,8 @@ export function LegacyLocationMigrationDialog({
             </div>
 
             <div>
-              <div className="flex items-center justify-between gap-3">
-                <div><Label>Legacy source mapping</Label><p className="mt-1 text-xs text-muted-foreground">Map each customer-defined hierarchy level to the legacy field that contains that part of the path.</p></div>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0"><Label>Legacy source mapping</Label><p className="mt-1 text-xs text-muted-foreground">Map each customer-defined hierarchy level to the legacy field that contains that part of the path.</p></div>
                 <Button variant="outline" size="sm" onClick={() => void runPreview(undefined, undefined, false, companyName)} disabled={previewing || companyProfileLoading || !companyName.trim()}>{previewing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}Preview migration</Button>
               </div>
               <div className="mt-3 grid gap-2 lg:grid-cols-2">
@@ -317,8 +351,8 @@ export function LegacyLocationMigrationDialog({
               )}
 
               <div>
-                <div className="mb-2 flex items-center justify-between"><div><div className="text-sm font-semibold">Asset preview</div><div className="text-xs text-muted-foreground">First {Math.min(sampleRows.length, 12)} of {preview.summary.totalAssets} asset(s)</div></div><Badge variant="outline">Fingerprint {preview.previewFingerprint.slice(0, 10)}…</Badge></div>
-                <div className="overflow-x-auto rounded-xl border">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><div><div className="text-sm font-semibold">Asset preview</div><div className="text-xs text-muted-foreground">First {Math.min(sampleRows.length, 12)} of {preview.summary.totalAssets} asset(s)</div></div><Badge variant="outline">Fingerprint {preview.previewFingerprint.slice(0, 10)}…</Badge></div>
+                <div className="min-w-0 max-w-full overflow-x-auto rounded-xl border">
                   <table className="w-full min-w-[44rem] text-left text-sm">
                     <thead className="bg-muted/50 text-xs text-muted-foreground"><tr><th className="px-3 py-2.5">Asset</th><th className="px-3 py-2.5">Status</th><th className="px-3 py-2.5">Proposed Location Code / blocker</th></tr></thead>
                     <tbody className="divide-y">{sampleRows.map(row => <tr key={row.assetId}><td className="px-3 py-2.5"><div className="font-medium">{row.assetName}</div><div className="font-mono text-xs text-muted-foreground">{row.assetTag}</div></td><td className="px-3 py-2.5"><Badge variant={row.status === 'ready' ? 'default' : row.status === 'blocked' ? 'destructive' : 'secondary'}>{row.status.replace('_', ' ')}</Badge></td><td className="px-3 py-2.5">{row.targetLocationCode ? <code className="break-all text-xs font-semibold">{row.targetLocationCode}</code> : <span className="text-xs text-muted-foreground">{row.blockers[0] || 'Existing structured assignment retained'}</span>}</td></tr>)}</tbody>
@@ -328,16 +362,16 @@ export function LegacyLocationMigrationDialog({
 
               <div className="rounded-xl border p-4">
                 <div className="flex items-start gap-2"><CheckCircle2 className="mt-0.5 h-4 w-4 text-emerald-600" /><div><div className="text-sm font-semibold">Final confirmation</div><p className="mt-0.5 text-xs text-muted-foreground">A fresh preview fingerprint is checked again at import time. If data changes, the import stops and asks for a new preview.</p></div></div>
-                <Label className="mt-4 block">Type IMPORT READY LEGACY LOCATIONS</Label>
-                <Input className="mt-1.5 font-mono" value={confirmation} onChange={event => setConfirmation(event.target.value)} placeholder="IMPORT READY LEGACY LOCATIONS" />
+                <Label htmlFor={confirmationId} className="mt-4 block">Type IMPORT READY LEGACY LOCATIONS</Label>
+                <Input id={confirmationId} className="mt-1.5 min-w-0 font-mono" value={confirmation} onChange={event => setConfirmation(event.target.value)} placeholder="IMPORT READY LEGACY LOCATIONS" />
               </div>
             </>
           ) : null}
         </div>
 
-        <DialogFooter className="border-t px-6 py-4">
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={importing}>Cancel</Button>
-          <Button onClick={() => void executeImport()} disabled={!preview?.safeToImport || confirmation !== 'IMPORT READY LEGACY LOCATIONS' || importing}>
+        <DialogFooter className="grid shrink-0 grid-cols-[auto_minmax(0,1fr)] border-t px-3 py-2 sm:flex sm:px-6 sm:py-3">
+          <Button className="min-h-11 sm:min-h-9" variant="outline" onClick={() => onOpenChange(false)} disabled={importing}>Cancel</Button>
+          <Button className="h-auto min-h-11 min-w-0 whitespace-normal py-1.5 sm:min-h-9 sm:whitespace-nowrap" onClick={() => void executeImport()} disabled={!preview?.safeToImport || confirmation !== 'IMPORT READY LEGACY LOCATIONS' || importing}>
             {importing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Database className="mr-2 h-4 w-4" />}
             Import ready legacy locations
           </Button>

@@ -43,6 +43,7 @@ type HierarchyLevel = {
   order: number
   isRequired?: boolean
   allowAssetAssignment?: boolean
+  isActive?: boolean
 }
 
 type HierarchySystem = {
@@ -140,7 +141,7 @@ function LocationTreeNode({
             <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               <span>{node.hierarchyLevel?.label || 'Location'}</span>
               {node.plant?.name && <span>• {node.plant.name}</span>}
-              {node.hierarchyLevel?.allowAssetAssignment && <span>• Asset-ready</span>}
+              {node.hierarchyLevel?.allowAssetAssignment && node.hierarchyLevel.isActive !== false && <span>• Asset-ready</span>}
             </div>
           </div>
         </button>
@@ -563,7 +564,7 @@ export default function FunctionalLocationHierarchyPage() {
                     <div><div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Location Code</div><div className="mt-1 break-all font-mono text-lg font-bold">{selectedLocation.locationCode}</div></div>
                     <div><div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Asset path</div><div className="mt-2 flex flex-wrap items-center gap-1.5 text-sm">{locationPath.map((item, index) => <React.Fragment key={item.id}><span className={item.id === selectedLocation.id ? 'font-semibold text-foreground' : 'text-muted-foreground'}>{item.name}</span>{index < locationPath.length - 1 && <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />}</React.Fragment>)}</div></div>
                     <div className="grid grid-cols-2 gap-3 text-sm"><div className="rounded-lg bg-muted/40 p-3"><div className="text-xs text-muted-foreground">Level</div><div className="mt-1 font-medium">{selectedLocation.hierarchyLevel?.label || '-'}</div></div><div className="rounded-lg bg-muted/40 p-3"><div className="text-xs text-muted-foreground">Plant</div><div className="mt-1 font-medium">{selectedLocation.plant?.name || 'Company-wide'}</div></div></div>
-                    <div className="flex flex-wrap gap-2">{selectedLocation.hierarchyLevel?.allowAssetAssignment ? <Badge className="bg-emerald-600">Assets can be installed here</Badge> : <Badge variant="secondary">Structural node only</Badge>}{selectedLocation.status !== 'active' && <Badge variant="destructive">Inactive</Badge>}</div>
+                    <div className="flex flex-wrap gap-2">{selectedLocation.hierarchyLevel?.isActive === false ? <Badge variant="secondary">Inactive hierarchy level</Badge> : selectedLocation.hierarchyLevel?.allowAssetAssignment ? <Badge className="bg-emerald-600">Asset-ready level</Badge> : <Badge variant="secondary">Structural node only</Badge>}{selectedLocation.status !== 'active' && <Badge variant="destructive">Inactive location</Badge>}</div>
                     {canManageLocations && <Button variant="outline" className="w-full" onClick={() => openCreateLocation(selectedLocation)}><Plus className="mr-2 h-4 w-4" />Add child location</Button>}
                   </div>
                 )}

@@ -166,3 +166,67 @@ test('machine form uses the chosen plant for locations and departments and recov
   expect(calls.every(call=>call.plant===selected.id&&call.header===selected.id)).toBe(true);
   // This is a form-only check; no synthetic machine is submitted.
 });
+
+
+test('a structural location cannot be selected but a newly added installation point can be refreshed in the asset form', async ({ page, context, request }) => {
+  test.skip(process.env.CI !== 'true' || !process.env.DATABASE_URL?.includes('/platform_e2e?schema=public') ||
+    process.env.PLAYWRIGHT_BASE_URL !== 'http://127.0.0.1:3000', 'Isolated platform fixture only');
+  test.setTimeout(90_000);
+
+  const login = await request.post('/api/auth/login', { data: { username: 'admin', password: 'admin123' } });
+  expect(login.status()).toBe(200);
+  const token = (await login.json()).data.token as string;
+  const plantsResponse = await request.get('/api/plants', { headers: { Authorization: 'Bearer ' + token } });
+  expect(plantsResponse.status()).toBe(200);
+  const plants = (await plantsResponse.json()).data as Array<{ id: string; name: string }>;
+  expect(plants.length).toBeGreaterThanOrEqual(2);
+  const [selected, other] = plants;
+  await context.addInitScript(value => localStorage.setItem('eam_token', value), token);
+
+  let installationPointExists = false;
+  await page.route('**/api/functional-locations?**', async route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get('plantId') !== selected.id) return route.continue();
+    expect(route.request().headers()['x-plant-id']).toBe(selected.id);
+    expect(params.get('status')).toBe('active');
+    expect(params.has('hierarchySystemId')).toBe(false);
+    const location = (id: string, name: string, plantId: string, active = true, assignable = true) => ({
+      id, name, plantId, locationCode: id.toUpperCase(), status: 'active',
+      hierarchyLevel: { isActive: active, allowAssetAssignment: assignable },
+    });
+    await route.fulfill({ json: { success: true, data: [
+      location('company-001', 'Structural company node', selected.id, true, false),
+      location('other-001', 'Different plant installation', other.id),
+      location('inactive-001', 'Inactive hierarchy level', selected.id, false),
+      ...(installationPointExists ? [location('fit-001', 'New installation point', selected.id)] : []),
+    ] } });
+  });
+
+  await page.goto('/#/assets-machines');
+  await expect(page.getByRole('heading', { name: 'Asset Register', exact: true })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Add Asset', exact: true }).click();
+  const form = page.getByTestId('asset-create-form');
+  const plant = form.getByRole('combobox', { name: 'Select plant', exact: true });
+  const assetName = form.getByLabel('Name *', { exact: true });
+  await assetName.fill('Unsaved test asset');
+  await plant.click();
+  await page.getByPlaceholder('Search plants...').fill(selected.name);
+  await page.getByRole('option').filter({ hasText: selected.name }).first().click();
+
+  const picker = form.getByRole('combobox', { name: 'Functional Location / Installed At', exact: true });
+  await expect(picker).toBeDisabled();
+  const configure = form.getByRole('link', { name: 'Open Asset & Location Hierarchy (new tab)' });
+  await expect(configure).toHaveAttribute('href', '/#/assets-hierarchy');
+  await expect(configure).toHaveAttribute('target', '_blank');
+  installationPointExists = true;
+  await form.getByRole('button', { name: 'Refresh locations', exact: true }).click();
+  await expect(picker).toBeEnabled();
+  await expect(assetName).toHaveValue('Unsaved test asset');
+  await picker.click();
+  const valid = page.getByRole('option', { name: /New installation point/ });
+  await expect(valid).toBeVisible();
+  await expect(page.getByRole('option', { name: /Structural company node|Different plant installation|Inactive hierarchy level/ })).toHaveCount(0);
+  await valid.click();
+  await expect(picker).toContainText('New installation point');
+  // No asset or hierarchy is created: the only mutations are in the browser's unsaved form.
+});

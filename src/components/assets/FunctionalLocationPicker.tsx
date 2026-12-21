@@ -26,6 +26,7 @@ export type FunctionalLocationPickerProps = {
   disabled?: boolean
   label?: string
   placeholder?: string
+  emptyStateHelp?: React.ReactNode
   className?: string
 }
 
@@ -52,6 +53,7 @@ export function FunctionalLocationPicker({
   disabled = false,
   label = 'Functional Location',
   placeholder = 'Select functional location',
+  emptyStateHelp,
   className,
 }: FunctionalLocationPickerProps) {
   const scopeKey = JSON.stringify([hierarchySystemId || '', plantId || ''])
@@ -116,9 +118,17 @@ export function FunctionalLocationPicker({
           <button type="button" className="font-medium underline" onClick={() => setRetry(n => n + 1)}>Retry</button>
         </div>
       ) : !loading && options.length === 0 ? (
-        <p role="status" className="mt-1.5 text-xs text-muted-foreground">
-          No active {allowAssetAssignmentOnly ? 'assignable ' : ''}locations in {hierarchySystemId ? 'this hierarchy' : 'the primary hierarchy'} for this selection.
-        </p>
+        <div className="mt-1.5 space-y-1 text-xs text-muted-foreground">
+          <p role="status">
+            No active {allowAssetAssignmentOnly ? 'assignable ' : ''}locations in {hierarchySystemId ? 'this hierarchy' : 'the primary hierarchy'} for this selection.
+          </p>
+          {emptyStateHelp && (
+            <>
+              {emptyStateHelp}
+              <button type="button" className="font-medium text-foreground underline underline-offset-2" disabled={disabled} onClick={() => setRetry(n => n + 1)}>Refresh locations</button>
+            </>
+          )}
+        </div>
       ) : null}
     </div>
   )

@@ -77,3 +77,20 @@ holds the lock. Inspect recovery/instance failures in the journal before
 enabling the portal. The timer and socket must be enabled and verified
 before enabling the path watcher. No administrator credentials or extra
 capabilities are supplied to the web gateway or dispatch process.
+
+### Retrying a deferred portal request
+
+Provision the metadata-only directory as root (not writable by the gateway):
+`install -d -m 2750 -o root -g iassetspro-portal-auth /var/lib/iassetspro-portal-retry`.
+Keep the existing execution-attempt ledger root-only and unchanged. Install
+and enable `iassetspro-portal-dispatch-gtp.timer` alongside the existing path watcher.
+A deployment lock conflict defers dispatch; the timer retries only current,
+unclaimed signed deliveries. The worker signs no new authorization and never
+replays an expired one. Under the deployment lock it may publish a root-owned
+metadata attestation for a cryptographically verified expired delivery with no
+execution claim. The gateway still checks the authoritative customer audit and
+requires a fresh preview and authenticator code before issuing another signed
+authorization for the same receipt. Claimed or ambiguous outcomes remain
+blocked. Preserve all original deliveries, audit records, and claims. After
+every customer runtime cutover capture and independently decode-verify a new
+rolling-local backup tied to the active release before licensing resumes.

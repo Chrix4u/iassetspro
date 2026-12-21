@@ -665,150 +665,144 @@ export function DashboardPage() {
         </div>
       )}
 
-      {/* ===== Enhanced KPIs Row (Manager/Admin only or all) ===== */}
-      {(isManager || isPlanner || isSupervisor) && (() => {
-        const enhancedCards: React.ReactNode[] = [];
-        if (analyticsEnabled) {
-          enhancedCards.push(
-            <KPICard
-              key="mttr"
-              label="MTTR (Avg Repair Time)"
-              value={`${maintenanceKPIs.mttr}h`}
-              sublabel="Mean Time To Repair"
-              color="#f59e0b"
-              bgColor="bg-amber-50 dark:bg-amber-950/30"
-              borderColor="border-amber-100 dark:border-amber-900/40"
-              iconBg="bg-amber-100 dark:bg-amber-900/50"
-              iconColor="text-amber-600 dark:text-amber-400"
-              icon={Timer}
-            />,
-            <KPICard
-              key="mtbf"
-              label="MTBF (Uptime)"
-              value={maintenanceKPIs.mtbf >= 24 ? `${Math.round(maintenanceKPIs.mtbf / 24)}d` : `${maintenanceKPIs.mtbf}h`}
-              sublabel="Mean Time Between Failures"
-              color="#10b981"
-              bgColor="bg-emerald-50 dark:bg-emerald-950/30"
-              borderColor="border-emerald-100 dark:border-emerald-900/40"
-              iconBg="bg-emerald-100 dark:bg-emerald-900/50"
-              iconColor="text-emerald-600 dark:text-emerald-400"
-              icon={Gauge}
-              showRing
-              ringValue={Math.min(100, Math.round(maintenanceKPIs.mtbf / 72 * 100))}
-            />,
-          );
-          if (pmEnabled) {
-            enhancedCards.push(
+      {/* ===== Role-filtered operational KPI grid ===== */}
+      {(() => {
+        const cards: React.ReactNode[] = [];
+        if (isManager || isPlanner || isSupervisor) {
+          if (analyticsEnabled) {
+            cards.push(
               <KPICard
-                key="planned-ratio"
-                label="Planned Ratio"
-                value={`${maintenanceKPIs.plannedRatio}%`}
-                sublabel={`${maintenanceKPIs.preventiveCount} prev vs ${maintenanceKPIs.reactiveCount} reactive`}
-                color="#14b8a6"
-                bgColor="bg-teal-50 dark:bg-teal-950/30"
-                borderColor="border-teal-100 dark:border-teal-900/40"
-                iconBg="bg-teal-100 dark:bg-teal-900/50"
-                iconColor="text-teal-600 dark:text-teal-400"
-                icon={Target}
+                key="mttr"
+                label="MTTR (Avg Repair Time)"
+                value={`${maintenanceKPIs.mttr}h`}
+                sublabel="Mean Time To Repair"
+                color="#f59e0b"
+                bgColor="bg-amber-50 dark:bg-amber-950/30"
+                borderColor="border-amber-100 dark:border-amber-900/40"
+                iconBg="bg-amber-100 dark:bg-amber-900/50"
+                iconColor="text-amber-600 dark:text-amber-400"
+                icon={Timer}
+              />,
+              <KPICard
+                key="mtbf"
+                label="MTBF (Uptime)"
+                value={maintenanceKPIs.mtbf >= 24 ? `${Math.round(maintenanceKPIs.mtbf / 24)}d` : `${maintenanceKPIs.mtbf}h`}
+                sublabel="Mean Time Between Failures"
+                color="#10b981"
+                bgColor="bg-emerald-50 dark:bg-emerald-950/30"
+                borderColor="border-emerald-100 dark:border-emerald-900/40"
+                iconBg="bg-emerald-100 dark:bg-emerald-900/50"
+                iconColor="text-emerald-600 dark:text-emerald-400"
+                icon={Gauge}
                 showRing
-                ringValue={maintenanceKPIs.plannedRatio}
+                ringValue={Math.min(100, Math.round(maintenanceKPIs.mtbf / 72 * 100))}
+              />,
+            );
+            if (pmEnabled) {
+              cards.push(
+                <KPICard
+                  key="planned-ratio"
+                  label="Planned Ratio"
+                  value={`${maintenanceKPIs.plannedRatio}%`}
+                  sublabel={`${maintenanceKPIs.preventiveCount} prev vs ${maintenanceKPIs.reactiveCount} reactive`}
+                  color="#14b8a6"
+                  bgColor="bg-teal-50 dark:bg-teal-950/30"
+                  borderColor="border-teal-100 dark:border-teal-900/40"
+                  iconBg="bg-teal-100 dark:bg-teal-900/50"
+                  iconColor="text-teal-600 dark:text-teal-400"
+                  icon={Target}
+                  showRing
+                  ringValue={maintenanceKPIs.plannedRatio}
+                />,
+              );
+            }
+          }
+          if (financialReportsEnabled) {
+            cards.push(
+              <KPICard
+                key="maint-cost"
+                label="Maintenance Cost"
+                value={formatCurrency(costAnalysis.thisMonthTotal)}
+                sublabel={costAnalysis.lastMonthTotal > 0 ? `vs ${formatCurrency(costAnalysis.lastMonthTotal)} last month` : 'This month'}
+                color={costTrend > 0 ? '#ef4444' : '#10b981'}
+                bgColor={costTrend > 0 ? 'bg-red-50 dark:bg-red-950/30' : 'bg-emerald-50 dark:bg-emerald-950/30'}
+                borderColor={costTrend > 0 ? 'border-red-100 dark:border-red-900/40' : 'border-emerald-100 dark:border-emerald-900/40'}
+                iconBg={costTrend > 0 ? 'bg-red-100 dark:bg-red-900/50' : 'bg-emerald-100 dark:bg-emerald-900/50'}
+                iconColor={costTrend > 0 ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'}
+                icon={DollarSign}
+                trend={costTrend}
+                onClick={() => navigate('reports-financial' as PageName)}
               />,
             );
           }
         }
-        if (financialReportsEnabled) {
-          enhancedCards.push(
+        if (isManager || isPlanner) {
+          if (pmEnabled) {
+            cards.push(
+              <KPICard
+                key="pm-overdue"
+                label="PM Overdue"
+                value={pmAlerts.overdue}
+                sublabel={pmAlerts.overdue > 0 ? 'Action required' : 'All on schedule'}
+                color={pmAlerts.overdue > 0 ? '#ef4444' : '#10b981'}
+                bgColor={pmAlerts.overdue > 0 ? 'bg-red-50 dark:bg-red-950/30' : 'bg-emerald-50 dark:bg-emerald-950/30'}
+                borderColor={pmAlerts.overdue > 0 ? 'border-red-100 dark:border-red-900/40' : 'border-emerald-100 dark:border-emerald-900/40'}
+                iconBg={pmAlerts.overdue > 0 ? 'bg-red-100 dark:bg-red-900/50' : 'bg-emerald-100 dark:bg-emerald-900/50'}
+                iconColor={pmAlerts.overdue > 0 ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'}
+                icon={CalendarClock}
+                onClick={pmAlerts.overdue > 0 ? () => navigate('pm-schedules') : undefined}
+              />,
+              <KPICard
+                key="pm-due-soon"
+                label="PM Due Soon (7d)"
+                value={pmAlerts.dueSoon}
+                sublabel="Within next 7 days"
+                color="#f59e0b"
+                bgColor="bg-amber-50 dark:bg-amber-950/30"
+                borderColor="border-amber-100 dark:border-amber-900/40"
+                iconBg="bg-amber-100 dark:bg-amber-900/50"
+                iconColor="text-amber-600 dark:text-amber-400"
+                icon={Clock}
+                onClick={() => navigate('pm-schedules')}
+              />,
+            );
+          }
+          cards.push(
             <KPICard
-              key="maint-cost"
-              label="Maintenance Cost"
-              value={formatCurrency(costAnalysis.thisMonthTotal)}
-              sublabel={costAnalysis.lastMonthTotal > 0 ? `vs ${formatCurrency(costAnalysis.lastMonthTotal)} last month` : 'This month'}
-              color={costTrend > 0 ? '#ef4444' : '#10b981'}
-              bgColor={costTrend > 0 ? 'bg-red-50 dark:bg-red-950/30' : 'bg-emerald-50 dark:bg-emerald-950/30'}
-              borderColor={costTrend > 0 ? 'border-red-100 dark:border-red-900/40' : 'border-emerald-100 dark:border-emerald-900/40'}
-              iconBg={costTrend > 0 ? 'bg-red-100 dark:bg-red-900/50' : 'bg-emerald-100 dark:bg-emerald-900/50'}
-              iconColor={costTrend > 0 ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'}
-              icon={DollarSign}
-              trend={costTrend}
-              onClick={() => navigate('reports-financial' as PageName)}
+              key="assets-at-risk"
+              label="Assets at Risk"
+              value={assetsAtRisk}
+              sublabel={`${stats?.assetHealth?.poor || 0} poor, ${stats?.assetHealth?.critical || 0} critical`}
+              color="#f97316"
+              bgColor="bg-orange-50 dark:bg-orange-950/30"
+              borderColor="border-orange-100 dark:border-orange-900/40"
+              iconBg="bg-orange-100 dark:bg-orange-900/50"
+              iconColor="text-orange-600 dark:text-orange-400"
+              icon={AlertTriangle}
+              onClick={() => navigate('assets', { condition: 'at_risk' })}
             />,
           );
+          if (safetyEnabled) {
+            cards.push(
+              <KPICard
+                key="compliance"
+                label="Compliance"
+                value={stats?.safetyAlerts?.overdueInspections || 0}
+                sublabel="Overdue inspections"
+                color={(stats?.safetyAlerts?.overdueInspections || 0) > 0 ? '#ef4444' : '#10b981'}
+                bgColor={(stats?.safetyAlerts?.overdueInspections || 0) > 0 ? 'bg-red-50 dark:bg-red-950/30' : 'bg-emerald-50 dark:bg-emerald-950/30'}
+                borderColor={(stats?.safetyAlerts?.overdueInspections || 0) > 0 ? 'border-red-100 dark:border-red-900/40' : 'border-emerald-100 dark:border-emerald-900/40'}
+                iconBg={(stats?.safetyAlerts?.overdueInspections || 0) > 0 ? 'bg-red-100 dark:bg-red-900/50' : 'bg-emerald-100 dark:bg-emerald-900/50'}
+                iconColor={(stats?.safetyAlerts?.overdueInspections || 0) > 0 ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'}
+                icon={Shield}
+                onClick={() => navigate('safety-inspections')}
+              />,
+            );
+          }
         }
-        return enhancedCards.length > 0 ? (
+        return cards.length > 0 ? (
           <div className="grid gap-4 items-stretch [grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))]">
-            {enhancedCards}
-          </div>
-        ) : null;
-      })()}
-
-      {/* ===== PM Alerts & Compliance Row ===== */}
-      {(isManager || isPlanner) && (() => {
-        const pmComplianceCards: React.ReactNode[] = [];
-        if (pmEnabled) {
-          pmComplianceCards.push(
-            <KPICard
-              key="pm-overdue"
-              label="PM Overdue"
-              value={pmAlerts.overdue}
-              sublabel={pmAlerts.overdue > 0 ? 'Action required' : 'All on schedule'}
-              color={pmAlerts.overdue > 0 ? '#ef4444' : '#10b981'}
-              bgColor={pmAlerts.overdue > 0 ? 'bg-red-50 dark:bg-red-950/30' : 'bg-emerald-50 dark:bg-emerald-950/30'}
-              borderColor={pmAlerts.overdue > 0 ? 'border-red-100 dark:border-red-900/40' : 'border-emerald-100 dark:border-emerald-900/40'}
-              iconBg={pmAlerts.overdue > 0 ? 'bg-red-100 dark:bg-red-900/50' : 'bg-emerald-100 dark:bg-emerald-900/50'}
-              iconColor={pmAlerts.overdue > 0 ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'}
-              icon={CalendarClock}
-              onClick={pmAlerts.overdue > 0 ? () => navigate('pm-schedules') : undefined}
-            />,
-            <KPICard
-              key="pm-due-soon"
-              label="PM Due Soon (7d)"
-              value={pmAlerts.dueSoon}
-              sublabel="Within next 7 days"
-              color="#f59e0b"
-              bgColor="bg-amber-50 dark:bg-amber-950/30"
-              borderColor="border-amber-100 dark:border-amber-900/40"
-              iconBg="bg-amber-100 dark:bg-amber-900/50"
-              iconColor="text-amber-600 dark:text-amber-400"
-              icon={Clock}
-              onClick={() => navigate('pm-schedules')}
-            />,
-          );
-        }
-        pmComplianceCards.push(
-          <KPICard
-            key="assets-at-risk"
-            label="Assets at Risk"
-            value={assetsAtRisk}
-            sublabel={`${stats?.assetHealth?.poor || 0} poor, ${stats?.assetHealth?.critical || 0} critical`}
-            color="#f97316"
-            bgColor="bg-orange-50 dark:bg-orange-950/30"
-            borderColor="border-orange-100 dark:border-orange-900/40"
-            iconBg="bg-orange-100 dark:bg-orange-900/50"
-            iconColor="text-orange-600 dark:text-orange-400"
-            icon={AlertTriangle}
-            onClick={() => navigate('assets', { condition: 'at_risk' })}
-          />,
-        );
-        if (safetyEnabled) {
-          pmComplianceCards.push(
-            <KPICard
-              key="compliance"
-              label="Compliance"
-              value={stats?.safetyAlerts?.overdueInspections || 0}
-              sublabel="Overdue inspections"
-              color={(stats?.safetyAlerts?.overdueInspections || 0) > 0 ? '#ef4444' : '#10b981'}
-              bgColor={(stats?.safetyAlerts?.overdueInspections || 0) > 0 ? 'bg-red-50 dark:bg-red-950/30' : 'bg-emerald-50 dark:bg-emerald-950/30'}
-              borderColor={(stats?.safetyAlerts?.overdueInspections || 0) > 0 ? 'border-red-100 dark:border-red-900/40' : 'border-emerald-100 dark:border-emerald-900/40'}
-              iconBg={(stats?.safetyAlerts?.overdueInspections || 0) > 0 ? 'bg-red-100 dark:bg-red-900/50' : 'bg-emerald-100 dark:bg-emerald-900/50'}
-              iconColor={(stats?.safetyAlerts?.overdueInspections || 0) > 0 ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'}
-              icon={Shield}
-              onClick={() => navigate('safety-inspections')}
-            />,
-          );
-        }
-        return pmComplianceCards.length > 0 ? (
-          <div className="grid gap-4 items-stretch [grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))]">
-            {pmComplianceCards}
+            {cards}
           </div>
         ) : null;
       })()}

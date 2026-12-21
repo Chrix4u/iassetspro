@@ -61,8 +61,12 @@ export function readOwnerDelivery(root:string,uid:number,requestId:string,finger
  if(v.receipt.id!==requestId||v.fingerprint!==fingerprint)throw new Error('Broker delivery identity mismatch');
  return v;
 }
-export function pendingOwnerDeliveries(root:string,uid:number,customerId:string,now=new Date()){
+export function ownerDeliveries(root:string,uid:number,customerId:string){
  directory(root,uid,0o700);const names=readdirSync(root);
  if(names.length>2048)throw new Error('Broker delivery capacity exceeded');
- return names.filter(n=>/^[a-f0-9]{64}-[a-f0-9]{64}\.json$/.test(n)).map(n=>readOwnerDelivery(root,uid,n.slice(0,64),n.slice(65,129))).filter(x=>x.payload.customerId===customerId&&Date.parse(x.payload.issuedAt)<=now.getTime()&&Date.parse(x.payload.expiresAt)>now.getTime()).sort((a,b)=>a.payload.issuedAt.localeCompare(b.payload.issuedAt));
+ return names.filter(n=>/^[a-f0-9]{64}-[a-f0-9]{64}\.json$/.test(n)).map(n=>readOwnerDelivery(root,uid,n.slice(0,64),n.slice(65,129))).filter(x=>x.payload.customerId===customerId).sort((a,b)=>a.payload.issuedAt.localeCompare(b.payload.issuedAt));
+}
+
+export function pendingOwnerDeliveries(root:string,uid:number,customerId:string,now=new Date()){
+ return ownerDeliveries(root,uid,customerId).filter(x=>Date.parse(x.payload.issuedAt)<=now.getTime()&&Date.parse(x.payload.expiresAt)>now.getTime());
 }

@@ -14,7 +14,8 @@ import {PrismaPg} from '@prisma/adapter-pg';
 import {createOwnerMfaStore,readPrivateMfaFile} from '../src/lib/vendor-owner-mfa-store';
 import {createIntegratedOwnerAuthority,portalOutboxRoot} from '../src/lib/vendor-integrated-owner';
 import type {PortalCommand,PortalResult} from '../src/lib/vendor-portal-client';
-import {deliverOwnerAuthorization,pendingOwnerDeliveries} from '../src/lib/vendor-owner-broker-files';
+import {deliverOwnerAuthorization,ownerDeliveries} from '../src/lib/vendor-owner-broker-files';
+import {createPortalRetryStore,portalRetryRoot,hasUnresolvedPortalDelivery} from '../src/lib/vendor-portal-retry';
 import {parseVendorManifest} from '../src/lib/vendor-entitlement-plan';
 import {executeVendorOperation} from '../src/lib/vendor-entitlement-service';
 import {verifyPreviewConnection} from '../src/lib/vendor-owner-preview-publication';
@@ -29,10 +30,16 @@ async function main(){
  const mfa=createOwnerMfaStore(consoleRoot+'/mfa',uid,readPrivateMfaFile(consoleRoot+'/mfa-master.key',uid,32));
  const connectionString=verifyPreviewConnection(process.env.DATABASE_URL??'',target,'iassetspro_gtp_license_preview');
  const db=new PrismaClient({adapter:new PrismaPg({connectionString,connectionTimeoutMillis:4000,max:2})});
+ const retry=createPortalRetryStore(portalRetryRoot);
+ const deliveriesFor=(r:RequestReceipt)=>ownerDeliveries(portalOutboxRoot,uid,customer.id).filter(job=>job.receipt.id===r.id);
  const authority=createIntegratedOwnerAuthority({
   key,mfa,policy:()=>cfg.current().policy,target:()=>target,
   preview:async(_,r)=>executeVendorOperation(db,parseVendorManifest(r.draft.manifest),'--preview'),
-  pending:(_,r)=>readdirSync(portalOutboxRoot).some(n=>n.startsWith(r.id+'-')&&n.endsWith('.json')),
+  pending:(_,r)=>{
+   const jobs=deliveriesFor(r);
+   const names=readdirSync(portalOutboxRoot).filter(n=>n.startsWith(r.id+'-')&&n.endsWith('.json'));
+   return names.length!==jobs.length||hasUnresolvedPortalDelivery(jobs,retry.allows);
+  },
   deliver:(receipt,review,envelope)=>{deliverOwnerAuthorization(portalOutboxRoot,uid,receipt.id,{receipt,review,envelope});}
  });
  async function handle(cmd:PortalCommand,receipt:RequestReceipt):Promise<PortalResult>{
@@ -43,11 +50,11 @@ async function main(){
   const ctx={customer,operator,receipt,sessionBinding:cmd.sessionBinding};
   if(cmd.action==='begin'){
    if(authority.pending(ctx)){
-    const outstanding=pendingOwnerDeliveries(portalOutboxRoot,uid,customer.id).find(job=>job.receipt.id===receipt.id);
-    return {state:outstanding&&Date.now()-Date.parse(outstanding.payload.issuedAt)<60000?'pending':'blocked'};
+    const outstanding=deliveriesFor(receipt).some(job=>Date.parse(job.payload.issuedAt)<=Date.now()&&Date.parse(job.payload.expiresAt)>Date.now());
+    return {state:outstanding?'pending':'blocked'};
    }
    const item=await authority.begin(ctx);
-   return {state:'review',item};
+   return {state:'review',item,retry:deliveriesFor(receipt).length>0};
   }
   if(cmd.action!=='confirm'||cmd.confirmed!==true||typeof cmd.factor!=='string'||typeof cmd.challengeId!=='string'||typeof cmd.reviewFingerprint!=='string')throw Error('Invalid confirmation');
   authority.confirm(ctx,cmd);return {state:'pending'};

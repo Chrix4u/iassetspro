@@ -113,3 +113,29 @@ describe('functional-location Phase 2 UI contract', () => {
     expect(source).toContain('if (providedExistingComponents === undefined) await loadExistingComponents()')
   })
 })
+
+describe('hierarchy editing shortcuts', () => {
+  it('reuses the admin-only settings editor with the selected hierarchy and location', () => {
+    const source = readFileSync(hierarchyPagePath, 'utf8')
+    const settings = readFileSync(resolve(process.cwd(), 'src/components/modules/FunctionalLocationSettingsPage.tsx'), 'utf8')
+    expect(source).toContain('const canOpenHierarchySettings = isAdmin()')
+    expect(source).toContain("navigate('settings-hierarchy', { hierarchySystemId: selectedSystem.id })")
+    expect(source).toContain("navigate('settings-hierarchy', { hierarchySystemId: selectedLocation.hierarchySystemId, locationSearch: selectedLocation.locationCode })")
+    expect(settings).toContain("useState(() => pageParams.hierarchySystemId || '')")
+    expect(settings).toContain("useState(() => pageParams.locationSearch || '')")
+    expect(settings).toContain('codeReview:confirm?codePreview?.digest')
+  })
+  it('does not offer an invalid child at the last hierarchy level', () => {
+    const source = readFileSync(hierarchyPagePath, 'utf8')
+    expect(source).toContain("No eligible child level.")
+    expect(source).toContain('level.order > (selectedLocation.hierarchyLevel?.order ?? Number.MAX_SAFE_INTEGER)')
+    expect(source).not.toContain('|| orderedLevels[orderedLevels.length - 1]')
+  })
+  it('keeps the location creation footer outside the mobile scrolling body', () => {
+    const source = readFileSync(hierarchyPagePath, 'utf8')
+    expect(source).toContain('data-testid="functional-location-create-dialog"')
+    expect(source).toContain('max-h-[calc(100dvh-2rem)]')
+    expect(source).toContain('flex-1 gap-4 overflow-y-auto overflow-x-hidden')
+    expect(source).toContain('DialogFooter className="shrink-0 flex-row flex-wrap')
+  })
+})

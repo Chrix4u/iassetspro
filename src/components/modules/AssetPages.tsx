@@ -79,6 +79,7 @@ export function AssetsPage() {
   const { navigate, pageParams } = useNavigationStore();
   const { hasPermission, isAdmin } = useAuthStore();
   const canAssignFunctionalLocation = isAdmin() || hasPermission('assets.functional_locations.assign');
+  const canManageFunctionalLocations = isAdmin() || hasPermission('assets.functional_locations.manage');
   const canExportAssets = hasPermission('assets.export') || isAdmin();
 
   // If navigated here with an asset ID, open detail view
@@ -535,9 +536,20 @@ export function AssetsPage() {
                 label="Functional Location / Installed At"
                 placeholder="Select coded asset location..."
                 disabled={locationAssignmentLoading}
+                emptyStateHelp={
+                  canManageFunctionalLocations ? (
+                    <div className="space-y-1">
+                      <p>Company and other structural nodes cannot hold assets. In the primary hierarchy, add the required parent levels for this plant, then add an active location at an Asset-ready level for the same plant.</p>
+                      <a href="/#/assets-hierarchy" target="_blank" rel="noopener noreferrer" className="inline-block font-medium text-foreground underline underline-offset-2">Open Asset &amp; Location Hierarchy (new tab)</a>
+                      <p>Return here and refresh the list; your asset form stays open.</p>
+                    </div>
+                  ) : (
+                    <p>Ask a hierarchy administrator to add an active Asset-ready installation point for this plant in the primary hierarchy. Refresh this list when it is ready.</p>
+                  )
+                }
               />
             )}
-            <p className="text-xs text-muted-foreground">Select an installation point in the primary functional location hierarchy. If none is available, ask the administrator to create an assignable position for this plant. The coded location is used for maintenance and reporting.</p>
+            {canAssignFunctionalLocation && <p className="text-xs text-muted-foreground">The coded installation point is used for maintenance and reporting.</p>}
             {!repairsPilot&&<CommissioningParameterFields items={machineParameters} onChange={setMachineParameters}/>}
             {!editId&&canCreateMeters&&<CommissioningMeterFields items={machineMeters} onChange={setMachineMeters}/>}
             <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">

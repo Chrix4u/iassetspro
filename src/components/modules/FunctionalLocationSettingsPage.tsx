@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/stores/authStore';
+import { useNavigationStore } from '@/stores/navigationStore';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -131,12 +132,13 @@ export function FunctionalLocationSettingsPage() {
   const canManageLocations = isAdmin() || hasPermission('assets.functional_locations.manage');
 
   const [systems, setSystems] = useState<HierarchySystem[]>([]);
-  const [selectedSystemId, setSelectedSystemId] = useState('');
+  const pageParams = useNavigationStore(state => state.pageParams);
+  const [selectedSystemId, setSelectedSystemId] = useState(() => pageParams.hierarchySystemId || '');
   const [locations, setLocations] = useState<FunctionalLocation[]>([]);
   const [plants, setPlants] = useState<PlantOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [locationsLoading, setLocationsLoading] = useState(false);
-  const [searchText, setSearchText] = useState('');
+  const [searchText, setSearchText] = useState(() => pageParams.locationSearch || '');
   const [createSystemOpen, setCreateSystemOpen] = useState(false);
   const [systemForm, setSystemForm] = useState(initialSystemForm);
   const [savingSystem, setSavingSystem] = useState(false);
@@ -477,7 +479,7 @@ export function FunctionalLocationSettingsPage() {
               <CardDescription>Choose the location view to configure and browse.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4 min-w-0">
-              <Select value={selectedSystemId} onValueChange={setSelectedSystemId}>
+              <Select value={selectedSystemId} onValueChange={value => { setSelectedSystemId(value); setSearchText(''); }}>
                 <SelectTrigger className="w-full" aria-label="Select hierarchy system"><SelectValue placeholder="Select hierarchy" /></SelectTrigger>
                 <SelectContent>
                   {systems.map((system) => (

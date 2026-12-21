@@ -1,0 +1,11 @@
+[Unit]
+Description=Retry unexpired GTP license deliveries after deployment lock contention
+
+[Timer]
+OnBootSec=30s
+OnUnitInactiveSec=30s
+AccuracySec=2s
+Unit=iassetspro-portal-dispatch-gtp.service
+
+[Install]
+WantedBy=timers.target

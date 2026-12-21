@@ -3,9 +3,9 @@ Description=Verify and apply a signed GTP Super Admin license change
 After=network.target iassetspro-portal-executor.socket iassetspro-portal-executor-recovery.timer
 Requires=iassetspro-portal-executor.socket iassetspro-portal-executor-recovery.timer
 ConditionPathExists=/etc/iassetspro-portal-owner/gtp/enabled
-# Retry bounded transient failures within the five-minute authorization window.
-StartLimitIntervalSec=300
-StartLimitBurst=3
+# The 30-second timer supplies bounded-by-expiry retries; avoid a second restart loop.
+StartLimitIntervalSec=60
+StartLimitBurst=6
 
 [Service]
 Type=oneshot
@@ -17,9 +17,6 @@ StateDirectory=iassetspro-gtp-executor-window
 StateDirectoryMode=0700
 UMask=0077
 TimeoutStartSec=210
-# Each invocation re-verifies expiry, signatures and the durable one-shot claim.
-Restart=on-failure
-RestartSec=15s
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectHome=yes
@@ -31,7 +28,7 @@ RestrictAddressFamilies=AF_UNIX AF_INET
 IPAddressDeny=any
 IPAddressAllow=localhost
 InaccessiblePaths=-/etc/lightworld -/etc/iassetspro-vendor-worker -/var/lib/iassetspro-portal-auth/mfa -/var/lib/iassetspro-portal-auth/mfa-master.key
-ReadWritePaths=/var/lib/iassetspro-vendor-worker/gtp/execution-attempts /run/lock/iassetspro-deploy.lock
+ReadWritePaths=/var/lib/iassetspro-vendor-worker/gtp/execution-attempts /run/lock/iassetspro-deploy.lock /var/lib/iassetspro-portal-retry
 LimitCORE=0
 ProtectKernelTunables=yes
 ProtectKernelModules=yes

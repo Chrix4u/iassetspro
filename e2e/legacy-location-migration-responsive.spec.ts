@@ -15,6 +15,16 @@ test('legacy location preview keeps confirmation and actions reachable on short 
     importRequests++;
     await route.abort();
   });
+  await page.route('**/api/hierarchy-systems', async route => {
+    if (route.request().method() !== 'GET') return route.continue();
+    await route.fulfill({ json: { success: true, data: [{
+      id: 'fixture-hierarchy', name: 'Fixture hierarchy', code: 'FIXTURE', codeMode: 'generated',
+      isPrimary: true, purpose: 'custom', allowCodeOverride: false,
+      levels: [{ id: 'fixture-level', label: 'Department', order: 1, isRequired: true, allowAssetAssignment: true }],
+    }] } });
+  });
+  await page.route('**/api/functional-locations?hierarchySystemId=fixture-hierarchy&status=active', route =>
+    route.fulfill({ json: { success: true, data: [] } }));
   await page.route('**/api/company-profile', async route => {
     if (route.request().method() !== 'GET') return route.continue();
     await route.fulfill({ json: { success: true, data: { id: 'fixture', companyName: 'Test Company' } } });
@@ -34,14 +44,9 @@ test('legacy location preview keeps confirmation and actions reachable on short 
   });
 
   await page.setViewportSize({ width: 360, height: 690 });
-  await page.goto('/#/settings-hierarchy');
-  await expect(page.getByRole('heading', { name: 'Hierarchy & Locations', exact: true })).toBeVisible({ timeout: 30_000 });
-  const migrate = page.getByRole('button', { name: 'Migrate legacy locations', exact: true });
-  if (!await migrate.isVisible()) {
-    await page.getByRole('combobox', { name: 'Select hierarchy system', exact: true }).click();
-    await page.getByRole('option').first().click();
-  }
-  await migrate.click();
+  await page.goto('/#/assets-hierarchy');
+  await expect(page.getByRole('heading', { name: 'Asset & Location Hierarchy', exact: true })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Migrate legacy locations', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Migrate legacy locations' });
   const scrollBody = dialog.getByRole('region', { name: 'Migration preview and confirmation' });
   const input = dialog.getByLabel('Type IMPORT READY LEGACY LOCATIONS', { exact: true });

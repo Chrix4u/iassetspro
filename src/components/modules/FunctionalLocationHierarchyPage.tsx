@@ -22,6 +22,7 @@ import {
 } from 'lucide-react'
 
 import { api } from '@/lib/api'
+import { validateLevelTransition, validatePlantHierarchyPlacement } from '@/lib/functional-location/hierarchy-policy'
 import { useAuthStore } from '@/stores/authStore'
 import { useNavigationStore } from '@/stores/navigationStore'
 import { HierarchyCommissioningPanel } from '@/components/assets/HierarchyCommissioningPanel'
@@ -439,7 +440,40 @@ export default function FunctionalLocationHierarchyPage() {
     }
   }
 
+  const locationParent = locations.find(location => location.id === locationForm.parentId)
+  const locationPlacementError = (() => {
+    if (!locationDialogOpen || !selectedSystem || !locationForm.hierarchyLevelId) return ''
+    const target = selectedSystem.levels.find(level => level.id === locationForm.hierarchyLevelId && level.isActive !== false)
+    if (!target) return 'Select an active hierarchy level.'
+    const parentLevel = locationParent && selectedSystem.levels.find(level => level.id === locationParent.hierarchyLevelId && level.isActive !== false)
+    if (locationForm.parentId && (!parentLevel || locationParent?.status === 'inactive')) return 'Select a parent at an active hierarchy level.'
+    try {
+      validateLevelTransition({
+        hierarchySystemId: selectedSystem.id,
+        parent: parentLevel ? { hierarchySystemId: selectedSystem.id, order: parentLevel.order } : null,
+        target: { hierarchySystemId: selectedSystem.id, order: target.order },
+        levels: selectedSystem.levels.map(level => ({
+          hierarchySystemId: selectedSystem.id,
+          order: level.order,
+          isRequired: level.isRequired === true,
+          isActive: level.isActive !== false,
+        })),
+      })
+      validatePlantHierarchyPlacement({
+        nodePlantId: locationForm.plantId || locationParent?.plantId || null,
+        parentPlantId: locationParent?.plantId || null,
+      })
+      return ''
+    } catch (error) {
+      return error instanceof Error ? error.message : 'Choose a valid parent, hierarchy level, and plant.'
+    }
+  })()
+
   const saveLocation = async () => {
+    if (locationPlacementError) {
+      toast.error(locationPlacementError)
+      return
+    }
     if (!selectedSystem || !locationForm.name.trim() || !locationForm.hierarchyLevelId) {
       toast.error('Name and hierarchy level are required')
       return
@@ -650,15 +684,16 @@ export default function FunctionalLocationHierarchyPage() {
           <DialogHeader className="shrink-0 border-b px-4 py-3 pr-10"><DialogTitle>Add functional location</DialogTitle><DialogDescription>Create a coded node in {selectedSystem?.name || 'the selected hierarchy'}.</DialogDescription></DialogHeader>
           <div className="grid min-h-0 min-w-0 flex-1 gap-4 overflow-y-auto overflow-x-hidden overscroll-contain px-4 py-3 sm:grid-cols-2">
             <div className="sm:col-span-2"><Label>Name</Label><Input className="mt-1.5" value={locationForm.name} onChange={event => setLocationForm(current => ({ ...current, name: event.target.value }))} placeholder="e.g. Printing Line 01" /></div>
-            <div><Label>Level</Label><Select value={locationForm.hierarchyLevelId} onValueChange={value => { const level = selectedSystem?.levels.find(item => item.id === value); setLocationForm(current => ({ ...current, hierarchyLevelId: value, allowAssetAssignment: Boolean(level?.allowAssetAssignment) })) }}><SelectTrigger className="mt-1.5"><SelectValue placeholder="Select level" /></SelectTrigger><SelectContent>{[...(selectedSystem?.levels || [])].filter(level => level.isActive !== false).sort((a, b) => a.order - b.order).map(level => <SelectItem key={level.id} value={level.id}>{level.label}</SelectItem>)}</SelectContent></Select></div>
+            <div><Label>Level</Label><Select value={locationForm.hierarchyLevelId} onValueChange={value => { const level = selectedSystem?.levels.find(item => item.id === value); setLocationForm(current => ({ ...current, hierarchyLevelId: value, allowAssetAssignment: Boolean(level?.allowAssetAssignment) })) }}><SelectTrigger aria-label="Hierarchy level" className="mt-1.5"><SelectValue placeholder="Select level" /></SelectTrigger><SelectContent>{[...(selectedSystem?.levels || [])].filter(level => level.isActive !== false).sort((a, b) => a.order - b.order).map(level => <SelectItem key={level.id} value={level.id}>{level.label}</SelectItem>)}</SelectContent></Select></div>
             <div><Label>Parent</Label><Select value={locationForm.parentId || '__root__'} onValueChange={value => setLocationForm(current => ({ ...current, parentId: value === '__root__' ? '' : value }))}><SelectTrigger className="mt-1.5"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="__root__">No parent / root</SelectItem>{locations.map(location => <SelectItem key={location.id} value={location.id}>{location.locationCode} · {location.name}</SelectItem>)}</SelectContent></Select></div>
-            <div><Label>Plant scope</Label><Select value={locationForm.plantId || '__company__'} onValueChange={value => setLocationForm(current => ({ ...current, plantId: value === '__company__' ? '' : value }))}><SelectTrigger className="mt-1.5"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="__company__">Company-wide</SelectItem>{plants.map(plant => <SelectItem key={plant.id} value={plant.id}>{plant.name}</SelectItem>)}</SelectContent></Select></div>
+            <div><Label>Plant scope</Label><Select value={locationForm.plantId || '__company__'} onValueChange={value => setLocationForm(current => ({ ...current, plantId: value === '__company__' ? '' : value }))}><SelectTrigger className="mt-1.5"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="__company__">{locationParent?.plantId ? 'Inherit parent plant' : 'Company-wide'}</SelectItem>{plants.map(plant => <SelectItem key={plant.id} value={plant.id}>{plant.name}</SelectItem>)}</SelectContent></Select></div>
             {selectedSystem?.codeMode !== 'generated' && <div><Label>Location Code{selectedSystem?.codeMode === 'mixed' ? ' (optional override)' : ''}</Label><Input className="mt-1.5 font-mono" value={locationForm.code} onChange={event => setLocationForm(current => ({ ...current, code: event.target.value }))} placeholder="TEMA-PRT-L01" /></div>}
             {selectedSystem?.codeMode !== 'manual' && <div><Label>Code segment</Label><Input className="mt-1.5 font-mono" value={locationForm.codeSegment} onChange={event => setLocationForm(current => ({ ...current, codeSegment: event.target.value }))} placeholder="L01" /></div>}
             <div className="sm:col-span-2"><Label>Description</Label><Textarea className="mt-1.5" value={locationForm.description} onChange={event => setLocationForm(current => ({ ...current, description: event.target.value }))} /></div>
             <label className="flex items-center justify-between rounded-lg border p-3 text-sm sm:col-span-2"><div><div className="font-medium">Allow asset assignment</div><div className="text-xs text-muted-foreground">Inherited from the selected hierarchy level. Change the level definition when creating a hierarchy system.</div></div><Switch checked={locationForm.allowAssetAssignment} disabled /></label>
           </div>
-          <DialogFooter className="shrink-0 flex-row flex-wrap justify-end border-t px-4 py-3"><Button variant="outline" disabled={saving} onClick={() => setLocationDialogOpen(false)}>Cancel</Button><Button onClick={saveLocation} disabled={saving}>{saving ? 'Creating...' : 'Create functional location'}</Button></DialogFooter>
+          {locationPlacementError && <p role="status" className="shrink-0 border-t px-4 py-2 text-sm text-destructive">{locationPlacementError}</p>}
+          <DialogFooter className="shrink-0 flex-row flex-wrap justify-end border-t px-4 py-3"><Button variant="outline" disabled={saving} onClick={() => setLocationDialogOpen(false)}>Cancel</Button><Button onClick={saveLocation} disabled={saving || Boolean(locationPlacementError)}>{saving ? 'Creating...' : 'Create functional location'}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

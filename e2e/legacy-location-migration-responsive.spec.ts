@@ -57,12 +57,14 @@ test('legacy location preview keeps confirmation and actions reachable on short 
 
   for (const viewport of [{ width: 360, height: 690 }, { width: 320, height: 300 }, { width: 1440, height: 900 }]) {
     await page.setViewportSize(viewport);
-    await input.scrollIntoViewIfNeeded();
+    // Scroll the actual preview after each resize. The keyboard/viewport and
+    // Radix animation can settle after the first Playwright scroll attempt.
     await expect.poll(async () => dialog.evaluate(node => {
       const win = window.visualViewport;
-      const body = node.querySelector('[role=region]');
+      const body = node.querySelector<HTMLElement>('[role=region]');
       const field = body?.querySelector('input[placeholder="IMPORT READY LEGACY LOCATIONS"]');
       const footer = node.querySelector('[data-slot=dialog-footer]');
+      if (body) body.scrollTop = body.scrollHeight;
       const rect = node.getBoundingClientRect();
       const bodyRect = body?.getBoundingClientRect();
       const fieldRect = field?.getBoundingClientRect();
@@ -75,7 +77,7 @@ test('legacy location preview keeps confirmation and actions reachable on short 
         && bodyRect.height > 0 && node.scrollWidth <= node.clientWidth + 1
         && fieldRect.top >= bodyRect.top - 1 && fieldRect.bottom <= bodyRect.bottom + 1
         && footerRect.top >= bodyRect.bottom - 1 && footerRect.bottom <= rect.bottom + 1;
-    })).toBe(true);
+    }), { message: 'Preview can scroll to confirmation without clipping the footer at ' + viewport.width + '×' + viewport.height }).toBe(true);
     await expect(scrollBody).toBeVisible();
     await expect(cancel).toBeInViewport();
     await expect(importButton).toBeInViewport();

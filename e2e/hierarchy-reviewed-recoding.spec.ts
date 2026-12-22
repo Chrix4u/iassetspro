@@ -61,6 +61,18 @@ test('reviewed hierarchy and parent code changes preserve identities and cascade
  await page.getByRole('combobox',{name:'Select asset hierarchy system',exact:true}).click();
  await page.getByRole('option',{name:new RegExp('^'+code+'(?: · Primary)?$')}).click();
  await page.getByRole('button',{name:new RegExp(root.name)}).first().click();
+ await page.getByRole('button',{name:'Add child location',exact:true}).click();
+ const addLocation=page.getByRole('dialog',{name:'Add functional location',exact:true});
+ const createLocation=addLocation.getByRole('button',{name:'Create functional location',exact:true});
+ await expect(createLocation).toBeEnabled();
+ await addLocation.getByRole('combobox',{name:'Hierarchy level',exact:true}).click();
+ await page.getByRole('option',{name:'Plant',exact:true}).click();
+ await expect(addLocation.getByText('Child hierarchy level must follow its parent level',{exact:true})).toBeVisible();
+ await expect(createLocation).toBeDisabled();
+ await addLocation.getByRole('combobox',{name:'Hierarchy level',exact:true}).click();
+ await page.getByRole('option',{name:'Department',exact:true}).click();
+ await expect(createLocation).toBeEnabled();
+ await addLocation.getByRole('button',{name:'Cancel',exact:true}).click();
  await page.getByRole('button',{name:'Edit location in Settings',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Hierarchy & Locations',exact:true})).toBeVisible({timeout:30000});
  await expect(page.getByRole('combobox',{name:'Select hierarchy system',exact:true})).toContainText(code);

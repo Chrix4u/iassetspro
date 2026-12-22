@@ -10,26 +10,26 @@
 
 import { WEEKLY_METRIC_LABELS, weeklyMetricHeading } from '@/lib/weekly-reporting-labels';
 import React, { useEffect, useMemo, useState } from 'react';
-import { api } from '@/lib/api';
+import { api, getAuthHeaders } from '@/lib/api';
+import { createReportFilters, reportFilterQuery, type ReportFilters } from '@/lib/weekly-report-filters';
+import { WeeklyReportFilterToolbar, type ReportMachineOption } from './WeeklyReportFilterToolbar';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Loader2, AlertCircle, Download, FileText, Table2 } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip } from 'recharts';
 
-type PeriodKind = 'week' | 'month' | 'quarter' | 'year';
-type GroupBy = 'machine' | 'line' | 'department' | 'site';
-
 interface AnalyticsData {
   period: { kind: string; label: string; since: string; until: string };
   units: string;
+  filterOptions?: { machines: ReportMachineOption[] };
   attributionRule: string;
   fleet: Record<string, number | null>;
   completion: { expected: number; submitted: number; approved: number; incomplete: number; outstanding: number };
   unresolvedDiscrepancies: number;
   hasProvisionalEngineeringData: boolean;
   groups: {
-    group: string; machines: number;
+    group: string; label?: string; machines: number;
     atTotal: number; stTotal: number; otTotal: number; dtPTotal: number; dtETotal: number; nfTotal: number;
     mtbf: number | null; mttr: number | null; availabilityPct: number | null;
     failureRatePer100OpMinutes: number | null; utilizationPct: number | null;
@@ -41,29 +41,112 @@ interface AnalyticsData {
 const na = (v: number | null | undefined, digits = 2) => (v == null ? 'N/A' : v.toFixed(digits));
 
 export function WeeklyReportingReportsPage() {
-  const [period, setPeriod] = useState<PeriodKind>('week');
-  const [groupBy, setGroupBy] = useState<GroupBy>('department');
+  const [draft, setDraft] = useState<ReportFilters>(createReportFilters);
+  const [applied, setApplied] = useState<ReportFilters>(draft);
   const [data, setData] = useState<AnalyticsData | null>(null);
+  const [machines, setMachines] = useState<ReportMachineOption[]>([]);
+  const [loadedQuery, setLoadedQuery] = useState<string | null>(null);
+  const [loadedPlant, setLoadedPlant] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [filterError, setFilterError] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [print, setPrint] = useState<{ url: string; query: string } | null>(null);
+  const [reload, setReload] = useState(0);
+  const query = useMemo(() => reportFilterQuery(applied).toString(), [applied]);
+  const groupBy = applied.groupBy;
+  const dirty = useMemo(() => {
+    try { return reportFilterQuery(draft).toString() !== query; } catch { return true; }
+  }, [draft, query]);
 
   useEffect(() => {
+    const controller = new AbortController();
+    const plant = getAuthHeaders()['x-plant-id'] ?? '';
     let active = true;
     setLoading(true);
+    setLoadedQuery(null);
     setError(null);
-    api.get(`/api/production-records/analytics?period=${period}&groupBy=${groupBy}`)
-      .then((res: { success: boolean; data?: AnalyticsData; error?: string }) => {
-        if (!active) return;
-        if (res.success && res.data) setData(res.data);
-        else setError(res.error ?? 'Report unavailable');
-      })
-      .catch(() => { if (active) setError('Report request failed'); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [period, groupBy]);
+    setExportError(null);
+    api.get<AnalyticsData>(`/api/production-records/analytics?${query}&includeFilterOptions=1`, {
+      signal: controller.signal,
+    }).then(res => {
+      if (!active) return;
+      if (res.success && res.data) {
+        setData(res.data);
+        setMachines(res.data.filterOptions?.machines ?? []);
+        setLoadedQuery(query);
+        setLoadedPlant(plant);
+      } else {
+        setData(null);
+        setError(res.error ?? 'Report unavailable');
+      }
+    }).catch(() => {
+      if (active) { setData(null); setError('Report request failed'); }
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; controller.abort(); };
+  }, [query, reload]);
+
+  useEffect(() => () => { if (print) URL.revokeObjectURL(print.url); }, [print]);
+
+  function applyFilters() {
+    try {
+      reportFilterQuery(draft);
+      setFilterError(null);
+      setPrint(null);
+      setApplied(draft);
+      if (!dirty) setReload(n => n + 1);
+    } catch (e) {
+      setFilterError(e instanceof Error ? e.message : 'Check your report filters.');
+    }
+  }
+  function resetFilters() {
+    const reset = createReportFilters();
+    setDraft(reset);
+    setApplied(reset);
+    setFilterError(null);
+    setPrint(null);
+    setReload(n => n + 1);
+  }
+  async function exportReport(format: 'xlsx' | 'pdf') {
+    if (dirty || loadedQuery !== query || loading || error || exporting) return;
+    if ((getAuthHeaders()['x-plant-id'] ?? '') !== loadedPlant) {
+      setExportError('The active site changed. Apply filters again before exporting.');
+      return;
+    }
+    setExportError(null);
+    setExporting(true);
+    const params = new URLSearchParams(query);
+    params.set('format', format);
+    try {
+      // Keep the same bearer and global plant context as the on-screen request.
+      const response = await api.getRaw(`/api/production-records/analytics/export?${params}`);
+      if (!response.ok) throw new Error(`Export unavailable (HTTP ${response.status}).`);
+      const mime = response.headers.get('Content-Type') ?? '';
+      if (!(format === 'xlsx' ? mime.includes('spreadsheetml') : mime.includes('application/pdf'))) {
+        throw new Error('An unexpected export file was returned.');
+      }
+      const url = URL.createObjectURL(await response.blob());
+      if (format === 'xlsx') {
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `machine-performance-${(data?.period.label ?? 'report').replace(/[^A-Za-z0-9_-]+/g, '-')}.xlsx`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      } else {
+        setPrint({ url, query });
+      }
+    } catch (e) {
+      setExportError(e instanceof Error ? e.message : 'Could not export report.');
+    } finally {
+      setExporting(false);
+    }
+  }
 
   const chartData = useMemo(
-    () => (data?.groups ?? []).slice(0, 10).map((g) => ({ group: g.group, dtE: g.dtETotal, ot: g.otTotal })),
+    () => (data?.groups ?? []).slice(0, 10).map((g) => ({ group: g.label ?? g.group, dtE: g.dtETotal, ot: g.otTotal })),
     [data],
   );
 
@@ -73,29 +156,25 @@ export function WeeklyReportingReportsPage() {
     <div className="p-4 space-y-3 min-w-0">
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="text-base font-semibold">Machine Performance Reports</h1>
-        <div className="flex items-center gap-1" role="group" aria-label="Reporting period">
-          {(['week', 'month', 'quarter', 'year'] as PeriodKind[]).map((p) => (
-            <Button key={p} size="sm" variant={period === p ? 'default' : 'outline'} className="h-7 px-2 text-xs" onClick={() => setPeriod(p)} aria-pressed={period === p}>{p}ly report</Button>
-          ))}
-        </div>
-        <div className="flex items-center gap-1" role="group" aria-label="Consolidate by">
-          {(['machine', 'line', 'department', 'site'] as GroupBy[]).map((g) => (
-            <Button key={g} size="sm" variant={groupBy === g ? 'default' : 'outline'} className="h-7 px-2 text-xs" onClick={() => setGroupBy(g)} aria-pressed={groupBy === g}>{g === 'line' ? 'area / line' : g}</Button>
-          ))}
-        </div>
-        <div className="ml-auto flex gap-1.5">
-          <Button variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={() => window.open('/api/production-records/weekly/excel?mode=reliability&year=2026&week=51', '_blank')}>
+        <div className="ml-auto flex flex-wrap gap-1.5">
+          <Button variant="outline" size="sm" className="h-8 px-2 text-xs" disabled={dirty || loading || Boolean(error) || loadedQuery !== query || exporting} onClick={() => void exportReport('xlsx')}>
             <Download className="h-3.5 w-3.5 mr-1" /> Excel
           </Button>
-          <Button variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={() => window.print()}>
-            <FileText className="h-3.5 w-3.5 mr-1" /> Print
+          <Button variant="outline" size="sm" className="h-8 px-2 text-xs" disabled={dirty || loading || Boolean(error) || loadedQuery !== query || exporting} onClick={() => void exportReport('pdf')}>
+            <FileText className="h-3.5 w-3.5 mr-1" /> Print / PDF
           </Button>
+          {print?.query === query && loadedQuery === query && !dirty && !error && !loading && (
+            <a className="rounded-md border px-2 py-1.5 text-xs underline" href={print.url} target="_blank" rel="noopener noreferrer">Open printable PDF</a>
+          )}
         </div>
       </div>
+      <WeeklyReportFilterToolbar value={draft} change={v => { setDraft(v); setFilterError(null); }} machines={machines}
+        apply={applyFilters} reset={resetFilters} dirty={dirty} error={filterError} />
+      {exportError && <p className="text-xs text-destructive" role="alert">{exportError}</p>}
 
-      {data && (
+      {loadedQuery === query && !loading && data && (
         <p className="text-xs text-muted-foreground">
-          Period <b>{data.period.label}</b> ({data.period.since.slice(0, 10)} → {data.period.until.slice(0, 10)}) ·
+          Period <b>{data.period.label}</b> ({data.period.since.slice(0, 10)} → {new Date(Date.parse(data.period.until) - 1).toISOString().slice(0, 10)}) ·
           units minutes · failure rate per 100 operating minutes ·
           sources: production records + engineering outage events ·
           attribution: {data.attributionRule}
@@ -108,11 +187,11 @@ export function WeeklyReportingReportsPage() {
       {error && (
         <div role="alert" className="rounded border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive flex items-center gap-2">
           <AlertCircle className="h-4 w-4" /> {error}
-          <Button variant="outline" size="sm" className="h-6 ml-auto text-xs" onClick={() => setPeriod(period)}>Retry</Button>
+          <Button variant="outline" size="sm" className="h-6 ml-auto text-xs" onClick={() => setReload(n => n + 1)}>Retry</Button>
         </div>
       )}
 
-      {!loading && !error && data && f && (
+      {loadedQuery === query && !loading && !error && data && f && (
         <>
           <div className="grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(min(100%,148px),1fr))]">
             {[
@@ -179,7 +258,7 @@ export function WeeklyReportingReportsPage() {
               <table className="text-xs w-full" style={{ borderCollapse: 'collapse' }}>
                 <thead>
                   <tr className="text-left">
-                    {['Group', 'Machines', weeklyMetricHeading('at'), weeklyMetricHeading('st'), weeklyMetricHeading('ot'), weeklyMetricHeading('dtP'), weeklyMetricHeading('dtE'), weeklyMetricHeading('nf'), weeklyMetricHeading('mtbf'), weeklyMetricHeading('mttr'), weeklyMetricHeading('avail'), weeklyMetricHeading('failRate'), weeklyMetricHeading('util'), 'Discrepancies'].map((h) => (
+                    {['Group', 'Machine-weeks', weeklyMetricHeading('at'), weeklyMetricHeading('st'), weeklyMetricHeading('ot'), weeklyMetricHeading('dtP'), weeklyMetricHeading('dtE'), weeklyMetricHeading('nf'), weeklyMetricHeading('mtbf'), weeklyMetricHeading('mttr'), weeklyMetricHeading('avail'), weeklyMetricHeading('failRate'), weeklyMetricHeading('util'), 'Discrepancies'].map((h) => (
                       <th key={h} className="border-b px-2 py-1 font-medium whitespace-normal min-w-[100px] align-bottom leading-tight">{h}</th>
                     ))}
                   </tr>
@@ -187,7 +266,7 @@ export function WeeklyReportingReportsPage() {
                 <tbody>
                   {data.groups.map((g) => (
                     <tr key={g.group} className="hover:bg-muted/40">
-                      <td className="border-b px-2 py-1">{g.group}</td>
+                      <td className="border-b px-2 py-1">{g.label ?? g.group}</td>
                       <td className="border-b px-2 py-1 text-right tabular-nums">{g.machines}</td>
                       {['atTotal', 'stTotal', 'otTotal', 'dtPTotal', 'dtETotal', 'nfTotal'].map((k) => (
                         <td key={k} className="border-b px-2 py-1 text-right tabular-nums">{na(g[k] as number, 0)}</td>

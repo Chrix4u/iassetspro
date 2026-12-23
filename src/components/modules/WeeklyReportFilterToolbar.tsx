@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { isoWeeksInYear, weekBounds } from '@/lib/weekly-record-validation';
 import type { ReportFilters, ReportGroup, ReportPeriod } from '@/lib/weekly-report-filters';
@@ -18,11 +18,13 @@ const day = (d: Date) => d.toISOString().slice(0, 10);
 function distinct(values: [string, string][]) {
   return [...new Map(values.filter(([id]) => id)).entries()].sort((a, b) => a[1].localeCompare(b[1]));
 }
-export function WeeklyReportFilterToolbar({ value, change, machines, apply, reset, dirty, error }:{
-  value: ReportFilters; change: (value: ReportFilters) => void; machines: ReportMachineOption[];
+export function WeeklyReportFilterToolbar({ value, change, machines, machinesState, apply, reset, dirty, error }:{
+  value: ReportFilters; change: (value: ReportFilters) => void; machines: ReportMachineOption[]; machinesState: 'loading' | 'ready' | 'unavailable';
   apply: () => void; reset: () => void; dirty: boolean; error: string | null;
 }) {
   const [search, setSearch] = useState('');
+  const [showMachines, setShowMachines] = useState(false);
+  const machinePanelId = useId();
   const patch = (next: Partial<ReportFilters>) => change({ ...value, ...next });
   const byPlant = useMemo(() => machines.filter(m => !value.plantId || m.plantId === value.plantId), [machines, value.plantId]);
   const byDepartment = useMemo(() => byPlant.filter(m => !value.departmentId || m.departmentId === value.departmentId), [byPlant, value.departmentId]);
@@ -62,23 +64,37 @@ export function WeeklyReportFilterToolbar({ value, change, machines, apply, rese
       <label className="text-xs">Department<select className={field} value={value.departmentId} onChange={e => narrow({ plantId: value.plantId, departmentId: e.target.value, area: '' })}><option value="">All departments</option>{options(departments)}</select></label>
       <label className="text-xs">Area / line<select className={field} value={value.area} onChange={e => narrow({ plantId: value.plantId, departmentId: value.departmentId, area: e.target.value })}><option value="">All areas / lines</option>{options(areas)}</select></label>
     </div>
-    <details className="rounded-md border p-2">
-      <summary className="cursor-pointer text-sm font-medium">Machine name or code <span className="text-muted-foreground">· {value.assetIds.length ? `${value.assetIds.length} selected` : 'All machines'}</span></summary>
-      <label className="mt-2 block text-xs">Search machine name or code<input className={field} type="search" value={search} onChange={e => setSearch(e.target.value)} /></label>
-      <div className="mt-2 grid max-h-44 gap-1 overflow-y-auto sm:grid-cols-2" role="group" aria-label="Select machines">
-        {matching.map(m => <label key={m.id} className="flex items-start gap-2 break-words text-sm">
+    <div className="flex flex-col gap-2 lg:flex-row lg:items-center" role="group" aria-label="Machine filter and report actions">
+      <Button type="button" size="sm" variant="outline" className="h-9 shrink-0 justify-start gap-1.5"
+        aria-expanded={showMachines} aria-controls={machinePanelId} onClick={() => setShowMachines(open => !open)}>
+        Machine name or code <span className="text-muted-foreground">· {value.assetIds.length ? `${value.assetIds.length} selected` : 'All machines'}</span>
+      </Button>
+      <label className="min-w-0 flex-1"><span className="sr-only">Search machine name or code</span>
+        <input className={field} type="search" value={search} placeholder="Search machine name or code" aria-controls={machinePanelId}
+          onFocus={() => setShowMachines(true)} onChange={e => { setSearch(e.target.value); setShowMachines(true); }}
+          onKeyDown={e => { if (e.key === 'Escape') setShowMachines(false); }} />
+      </label>
+      <div className="flex shrink-0 flex-wrap gap-2">
+        <Button size="sm" type="submit" className="h-9">Apply filters</Button>
+        <Button size="sm" variant="outline" type="button" className="h-9"
+          onClick={() => { setSearch(''); setShowMachines(false); reset(); }}>Reset filters</Button>
+      </div>
+    </div>
+    <div id={machinePanelId} hidden={!showMachines} className="rounded-md border p-2">
+      <div className="grid max-h-44 gap-1 overflow-y-auto sm:grid-cols-2" role="group" aria-label="Select machines">
+        {machinesState === 'ready' && matching.map(m => <label key={m.id} className="flex items-start gap-2 break-words text-sm">
           <input type="checkbox" className="mt-1 shrink-0" checked={value.assetIds.includes(m.id)} onChange={e => patch({ assetIds: e.target.checked ? [...value.assetIds, m.id] : value.assetIds.filter(id => id !== m.id) })} />
           <span className="min-w-0">{m.assetTag} · {m.name}</span>
         </label>)}
-        {matching.length === 0 && <p className="text-xs text-muted-foreground">No matching machines.</p>}
+        {(machinesState !== 'ready' || !matching.length) && <p className="text-xs text-muted-foreground" role="status">
+          {machinesState === 'loading' ? 'Loading machines…' : machinesState === 'unavailable' ? 'Machine choices unavailable. Retry the report.' :
+            machines.length === 0 ? 'No active top-level machines are registered in the current site scope.' :
+            'No machines match this search and location filters.'}
+        </p>}
       </div>
       {!!value.assetIds.length && <Button type="button" variant="ghost" size="sm" onClick={() => patch({ assetIds: [] })}>Clear machine selection</Button>}
-    </details>
-    <div className="flex flex-wrap items-center gap-2">
-      <Button size="sm" type="submit">Apply filters</Button>
-      <Button size="sm" variant="outline" type="button" onClick={() => { setSearch(''); reset(); }}>Reset filters</Button>
-      {dirty && <span className="text-xs text-muted-foreground">Apply filters to refresh the report and exports.</span>}
-      {error && <p className="text-xs text-destructive" role="alert">{error}</p>}
     </div>
+    {dirty && <p className="text-xs text-muted-foreground">Apply filters to refresh the report and exports.</p>}
+    {error && <p className="text-xs text-destructive" role="alert">{error}</p>}
   </form>;
 }

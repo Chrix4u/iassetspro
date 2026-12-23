@@ -1,4 +1,4 @@
-import {readFileSync} from 'node:fs';
+import {existsSync,readFileSync} from 'node:fs';
 import {describe,expect,it} from 'vitest';
 import {PAGE_GUIDES} from '@/lib/page-guides';
 import {getPageGuideSteps} from '@/lib/page-guide-steps';
@@ -28,6 +28,16 @@ describe('step-specific page guides',()=>{
   expect(reports.some(s=>s.controls.some(c=>c.label==='Apply filters'))).toBe(true);
   expect(reports.some(s=>s.controls.some(c=>c.label==='Reset filters'))).toBe(true);
   expect(reports.some(s=>s.example.includes('84.21%'))).toBe(true);
+ });
+ it('binds priority screenshot steps only to checked-in synthetic captures',()=>{
+  for(const base of ['actual-weekly-records','actual-report-filters','actual-asset-register','actual-asset-create']){
+   for(const size of ['desktop','mobile']){
+    const path=`public/help/screenshots/${base}-${size}.webp`;
+    expect(existsSync(path),path).toBe(true);
+    expect(readFileSync(path).subarray(8,12).toString(),path).toBe('WEBP');
+   }
+  }
+  expect(existsSync('public/help/screenshots/actual-report-results-desktop.webp')).toBe(true);
  });
  it('places a permanent Close control before Previous and Next',()=>{
   const view=readFileSync('src/components/shared/PageGuide.tsx','utf8');

@@ -100,6 +100,29 @@ function StandaloneRepairScreens({page,enabled,admin,visual}:{page:string;enable
  </section>;
 }
 
+type Screenshot={file:string;title:string;caption:string;desktop:[number,number];mobile?:[number,number]};
+const workScreens:Partial<Record<NonNullable<GuideStep['visual']>,Screenshot>>={
+ 'weekly-records':{file:'actual-weekly-records',title:'Weekly Production Records',caption:'Find the reporting week and editable row. On mobile, use Filters or View to reveal the section you need.',desktop:[1440,510],mobile:[390,844]},
+ 'report-filters':{file:'actual-report-filters',title:'Machine Performance Reports filters',caption:'The desktop controls share one row. On a narrow screen the fields stack and Apply filters and Reset filters stay together.',desktop:[1440,360],mobile:[390,844]},
+ 'report-results':{file:'actual-report-results',title:'Consolidated machine performance table',caption:'Compare operating time, failures and repair downtime across the same grouped row. Open the full-size image to read all columns.',desktop:[1400,109]},
+ 'asset-register':{file:'actual-asset-register',title:'Asset Register',caption:'Find the machine using its name or tag. Filters and available actions depend on the current view and role.',desktop:[1440,440],mobile:[390,844]},
+ 'asset-create':{file:'actual-asset-create',title:'Create Asset form',caption:'Enter the required Name and Asset Tag. Scroll to the plant and functional location fields before reviewing your draft.',desktop:[1088,810],mobile:[390,777]},
+};
+
+function WorkAreaScreenshot({visual}:{visual?:GuideStep['visual']}){
+ const screen=visual?workScreens[visual]:undefined;
+ if(!screen)return null;
+ const base='/help/screenshots/'+screen.file;
+ const desktop=base+'-desktop.webp';
+ return <figure className="overflow-hidden rounded-lg border bg-card" data-testid="page-guide-workspace-screenshot">
+  <h4 className="px-3 pt-3 text-sm font-semibold">Actual screen: {screen.title}</h4>
+  <p className="px-3 py-2 text-xs text-muted-foreground">Captured from the application with fictional training data, not customer records.</p>
+  <Image src={desktop} alt={screen.title+' desktop example'} width={screen.desktop[0]} height={screen.desktop[1]} unoptimized className={'h-auto w-full '+(screen.mobile?'hidden sm:block':'')}/>
+  {screen.mobile&&<Image src={base+'-mobile.webp'} alt={screen.title+' mobile example'} width={screen.mobile[0]} height={screen.mobile[1]} unoptimized className="h-auto w-full sm:hidden"/>}
+  <figcaption className="space-y-2 px-3 py-2 text-xs"><p>{screen.caption}</p><a href={desktop} target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline">Open full-size screenshot</a></figcaption>
+ </figure>;
+}
+
 export function PageGuide({page,title}:{page:string;title:string}){
  const guide=PAGE_GUIDES[page];
  const [open,setOpen]=useState(false);
@@ -161,6 +184,7 @@ export function PageGuide({page,title}:{page:string;title:string}){
       <section className="rounded-lg border p-3"><h4 className="flex items-center gap-2 text-sm font-semibold"><Lightbulb className="h-4 w-4 text-amber-500"/>Practical example</h4><p className="mt-2 break-words text-sm leading-relaxed" data-testid="page-guide-step-example">{current.example}</p></section>
       <ExampleScreen title={guide.title} detail={current} finished={step===details.length-1} step={step}/>
       <WorkflowIllustration page={page} step={step}/>
+      <WorkAreaScreenshot visual={current.visual}/>
       <ReviewedFormScreenshot page={page} visual={current.visual} fullAssets={modules?.has('assets')===true}/>
       <StandaloneRepairScreens page={page} visual={current.visual} enabled={modules?.has('repairs')===true&&!modules.has('assets')} admin={isAdmin()}/>
       <div className="rounded-lg border bg-emerald-500/5 p-3 text-sm"><p className="flex items-center gap-2 font-medium"><CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400"/>What success looks like</p><p className="mt-1 leading-relaxed">{current.outcome}</p></div>

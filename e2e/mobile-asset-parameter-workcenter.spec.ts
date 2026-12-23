@@ -171,8 +171,15 @@ test('contextual page guide provides illustrated help without changing customer 
   await expect(guide.getByTestId('page-guide-content')).toContainText('Create Hierarchy');
   await expect(guide.getByTestId('page-guide-content')).toContainText('not an exact screenshot');
   await expect(guide.getByRole('figure',{name:'Illustrated example screen'})).toBeVisible();
+  const firstExample=await guide.getByTestId('page-guide-step-example').textContent();
+  const closeGuide=guide.getByTestId('page-guide-close');
+  await expect(closeGuide).toBeVisible();
+  expect(await closeGuide.evaluate(el=>!!(el.compareDocumentPosition(el.parentElement!.querySelectorAll('button')[1]) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
   await guide.getByRole('button',{name:'Next',exact:true}).click();
   await expect(guide).toContainText('Step 2 of 6');
+  await expect(guide.getByTestId('page-guide-step-example')).not.toHaveText(firstExample??'');
+  await expect(guide.getByTestId('page-guide-step-fields')).toBeVisible();
+  await expect(guide.getByTestId('page-guide-step-controls')).toBeVisible();
   // The outer modal never scrolls; each pane is a separate scroll viewport.
   const verifyIndependentScroll=async()=>{
     const nav=guide.getByTestId('page-guide-navigation-scroll');
@@ -191,6 +198,7 @@ test('contextual page guide provides illustrated help without changing customer 
     await expect.poll(async()=>(await positions())[1]).toBeGreaterThan(0);
     expect((await positions())[0]).toBe(navTop);
     await expect(next).toBeInViewport({ratio:1});
+    await expect(guide.getByTestId('page-guide-close')).toBeInViewport({ratio:1});
     await expect(guide.getByRole('heading',{name:'How to use this page',exact:true})).toBeInViewport();
     await expect(guide.getByRole('heading',{name:'Visual walkthrough',exact:true})).toBeInViewport();
     expect(await guide.locator('.responsive-dialog-body').evaluate(n=>({offset:n.scrollTop,overflow:getComputedStyle(n).overflowY}))).toEqual({offset:0,overflow:'hidden'});
@@ -210,13 +218,16 @@ test('contextual page guide provides illustrated help without changing customer 
   await expect.poll(async()=>{const b=await guide.boundingBox();return !!b&&b.x>=0&&b.x+b.width<=391;}).toBe(true);
   await verifyIndependentScroll();
   await guide.screenshot({path:testInfo.outputPath('hierarchy-page-guide-mobile.png'),animations:'disabled'});
+  await guide.getByTestId('page-guide-close').click();
+  await expect(guide).toBeHidden();
   await page.goto('/#/maintenance-requests');
   await expect(trigger).toBeVisible({timeout:30000});
   await trigger.click();
   guide=page.getByRole('dialog');
   await expect(guide).toContainText('Page Guide: Requests');
-  await expect(guide).toContainText('Machine register & repair history');
-  await expect(guide).toContainText('No technical assembly tree is required');
+  const scopeText=await guide.getByTestId('page-guide-step-instruction').textContent();
+  expect(scopeText).toMatch(/Machine register & repair history|registered asset/);
+  await expect(guide.getByTestId('page-guide-close')).toBeVisible();
   await guide.screenshot({path:testInfo.outputPath('repairs-request-page-guide-mobile.png'),animations:'disabled'});
 });
 

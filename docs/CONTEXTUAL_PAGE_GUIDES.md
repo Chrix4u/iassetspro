@@ -28,3 +28,12 @@ All six screenshots from successful CI run 49145625037 were visually inspected a
 
 ### Independent guide navigation
 The guide uses a viewport-bounded workspace with a fixed title and footer. Desktop and tablet landscape have independent left step navigation and right walkthrough scrollers, with fixed pane headings. On narrow screens the two independently scrollable regions stack, giving the walkthrough most of the available height. Previous/Next or selecting a step resets only the walkthrough and keeps the active navigation item visible. Both scrollers are keyboard-focusable, labelled regions; other ResponsiveDialog users retain default scrolling. The isolated browser acceptance checks wheel scrolling on both regions, fixed headings/footer, and step reset at desktop and mobile widths.
+
+## Step-specific walkthroughs
+The footer has a permanent **Close** button before Previous and Next. It returns to the current workspace without applying any edits. Selecting a step resets only its walkthrough pane; the selected step remains visible in the independently scrolling navigator.
+
+Each step renders its own instruction, field meanings, control functions, fictional example and expected result. The pilot-specific content covers Requests, New Request, request review, Work Orders, work-order completion, Machines, Asset Categories, Weekly Production Records and Machine Performance Reports. Inventory Items also distinguishes metadata from stock movements. Other workspaces use their existing authorized page catalog and per-step learning context; PM retains its verified instructions. Step-specific illustrations are not screenshots and cannot make any changes.
+
+Previously reviewed actual form screenshots are shown only on matching steps, with module and administrator visibility preserved. Never reuse historical screenshots from a customer installation. Where no verified actual capture is available, the guide labels its training visual as an illustration.
+
+Additional reviewed training captures cover the Weekly Production Records workspace, Machine Performance Reports controls and totals, and the Asset Register and Create Asset forms. They were captured from the real application components at desktop and phone viewport sizes with localhost-only synthetic fixtures. No customer session or data was used and no records were submitted. Screenshot links open the full-size image. Screens with no applicable reviewed actual capture continue to display a clearly labeled illustration.

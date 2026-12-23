@@ -169,7 +169,7 @@ export function WeeklyReportingReportsPage() {
         </div>
       </div>
       <WeeklyReportFilterToolbar value={draft} change={v => { setDraft(v); setFilterError(null); }} machines={machines}
-        apply={applyFilters} reset={resetFilters} dirty={dirty} error={filterError} />
+        machinesState={loading ? 'loading' : error ? 'unavailable' : 'ready'} apply={applyFilters} reset={resetFilters} dirty={dirty} error={filterError} />
       {exportError && <p className="text-xs text-destructive" role="alert">{exportError}</p>}
 
       {loadedQuery === query && !loading && data && (

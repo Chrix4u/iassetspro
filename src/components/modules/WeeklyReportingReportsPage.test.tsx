@@ -77,6 +77,23 @@ describe('Machine Performance Reports', () => {
     expect(out.searchParams.toString()).toBe(query.toString());
   });
 
+  it('puts machine search and both filter actions in the responsive desktop row', async () => {
+    await mount();
+    const row = host.querySelector('[aria-label="Machine filter and report actions"]');
+    expect(row?.classList).toContain('lg:flex-row');
+    expect(row?.querySelector('input[type="search"]')).not.toBeNull();
+    expect(row?.contains(button('Apply filters'))).toBe(true);
+    expect(row?.contains(button('Reset filters'))).toBe(true);
+  });
+
+  it('distinguishes an empty register from a search with no matches', async () => {
+    calls.get.mockResolvedValueOnce({ success: true, data: { ...data, filterOptions: { machines: [] } } });
+    await mount();
+    await change('Search machine name or code', 'missing');
+    expect(host.textContent).toContain('No active top-level machines are registered in the current site scope.');
+    expect(host.textContent).not.toContain('No matching machines.');
+  });
+
   it('retries the same failed request instead of leaving users stuck', async () => {
     calls.get.mockResolvedValueOnce({ success: false, error: 'Fixture unavailable' });
     await mount();

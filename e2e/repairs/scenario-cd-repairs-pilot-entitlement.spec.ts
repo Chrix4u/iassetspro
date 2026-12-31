@@ -3,6 +3,7 @@ import {getToken,apiCall,lookupAssetId,lookupPlantId} from './helpers/api';
 import {PrismaClient} from '@prisma/client';
 import {createAdapter} from '../../src/lib/create-postgres-adapter';
 import {REPAIRS_PILOT_MODULES} from '../../src/lib/installation-profile';
+import {getModuleLicenseDisplay} from '../../src/lib/module-license-display';
 
 test('Repairs pilot: licensed PM hidden and forbidden to admin, planner and cron; repair remains operational',async({page,context,request})=>{
  test.skip(process.env.IASSETSPRO_DEPLOYMENT_PROFILE!=='repairs-pilot','Dedicated pilot CI step only');
@@ -10,6 +11,7 @@ test('Repairs pilot: licensed PM hidden and forbidden to admin, planner and cron
  test.setTimeout(120000);
  const db=new PrismaClient({adapter:createAdapter(process.env.DATABASE_URL!)});
  try{
+  const repairLicense=await db.systemModule.findUniqueOrThrow({where:{code:'repairs'}});
   const licensed=await db.systemModule.findUniqueOrThrow({where:{code:'pm_schedules'},include:{companyModules:true}});
   expect(licensed.isSystemLicensed).toBe(true);expect(licensed.companyModules.some(row=>row.isActive&&row.isEnabled&&row.licensedAt)).toBe(true);
   const planner=await getToken('planner');
@@ -24,6 +26,9 @@ test('Repairs pilot: licensed PM hidden and forbidden to admin, planner and cron
    const modules=await apiCall(token,'GET','/api/modules');expect(modules.status).toBe(200);
    expect(modules.data.data.every((m:{code:string;installationProfile:string})=>REPAIRS_PILOT_MODULES.has(m.code)&&m.installationProfile==='repairs-pilot')).toBe(true);
    expect(modules.data.data.some((m:{code:string})=>m.code==='repairs')).toBe(true);
+   const activation=await apiCall(token,'GET','/api/modules?view=activation');expect(activation.status).toBe(200);
+   expect(activation.data.data.every((m:{code:string})=>REPAIRS_PILOT_MODULES.has(m.code))).toBe(true);
+   expect(activation.data.data.some((m:{code:string})=>m.code==='pm_schedules')).toBe(false);
    for(const path of paths)expect((await apiCall(token,'GET',path)).status,path).toBe(403);
    expect((await apiCall(token,'PATCH','/api/modules/'+licensed.id,{isActive:true,isEnabled:true})).status).toBe(403);
    expect((await apiCall(token,'POST','/api/pm-schedules/check-due',{})).status).toBe(403);
@@ -39,6 +44,14 @@ test('Repairs pilot: licensed PM hidden and forbidden to admin, planner and cron
   expect((await apiCall(planner,'PUT','/api/work-orders/'+wo.data.data.id,{type:'predictive'})).status).toBe(403);
   await context.addInitScript(token=>localStorage.setItem('eam_token',token),admin);
   await page.setViewportSize({width:1440,height:900});
+  await page.goto('/#/settings-modules');
+  await expect(page.getByRole('main').getByRole('heading',{name:'Module Activation',exact:true})).toBeVisible({timeout:30000});
+  const repairCard=page.getByRole('main').locator('[data-slot="card"]').filter({has:page.getByText('repairs',{exact:true})});
+  await expect(repairCard.getByText('License expiry',{exact:true})).toBeVisible();
+  const expectedExpiry=getModuleLicenseDisplay({isCore:false,validFrom:repairLicense.validFrom?.toISOString(),validUntil:repairLicense.validUntil?.toISOString()}).expiry;
+  await expect(repairCard.getByText(expectedExpiry,{exact:true})).toBeVisible();
+  await expect(page.getByRole('main').getByRole('switch')).toHaveCount(0);
+  await expect(page.getByRole('main').getByText('pm_schedules',{exact:true})).toHaveCount(0);
   await page.goto('/#/maintenance-work-orders');
   await expect(page.getByRole('main').getByRole('heading',{name:'Work Orders',exact:true})).toBeVisible({timeout:30000});
   await expect(page.getByText(/PM drafts awaiting planner/)).toHaveCount(0);

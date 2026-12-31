@@ -6,7 +6,7 @@ export const REPAIRS_PILOT_PAGES = new Set([
  'maintenance-work-orders','maintenance-requests','create-mr','mr-detail','wo-detail','maintenance-dashboard','maintenance-tools','maintenance-calibration','planner-workbench',
  'repairs-material-requests','repairs-tool-requests','repairs-tool-transfers','repairs-downtime','repairs-completion','repairs-spare-part-returns','repairs-damaged-tools','repairs-analytics','repairs-reports','repairs-detail-report','wo-reports','technician-timesheet','operations-time-logs','operations-checklists',
  'inventory','inventory-items','inventory-categories','inventory-locations','inventory-transactions','inventory-adjustments','inventory-requests','inventory-transfers','inventory-suppliers','inventory-purchase-orders','inventory-receiving',
- 'settings-general','settings-users','settings-roles','settings-company','settings-plants','settings-departments','settings-notifications','settings-security','settings-preferences','settings-audit','settings-hierarchy',
+ 'settings-general','settings-users','settings-roles','settings-modules','settings-company','settings-plants','settings-departments','settings-notifications','settings-security','settings-preferences','settings-audit','settings-hierarchy',
 ]);
 export const REPAIRS_PILOT_WORK_ORDER_TYPES = ['corrective','breakdown','emergency'] as const;
 export function pilotRepairType(value: unknown): boolean {

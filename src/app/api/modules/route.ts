@@ -7,8 +7,8 @@ import { isControlPlaneCoreModule, isSystemModuleLicensed, isSystemModuleOperati
 // Prevent any response caching — module states change dynamically
 export const dynamic = 'force-dynamic';
 
-// Activation managers may browse licensed inactive modules; unlicensed catalog is vendor-only.
-// Ordinary users receive the operational registry needed for navigation.
+// The default registry remains fail-closed for navigation. The explicit activation
+// catalog also shows current-company owner-assigned licenses outside their validity window.
 export async function GET(request: NextRequest) {
   try {
     const session = getSession(request);
@@ -18,6 +18,8 @@ export async function GET(request: NextRequest) {
 
     const isAdm = isAdmin(session);
     const canManageCatalog = isAdm || hasPermission(session, 'modules.manage');
+    const activationView = request.nextUrl.searchParams.get('view') === 'activation';
+    const canViewLicenseCatalog = activationView && (canManageCatalog || hasPermission(session, 'system_settings.view'));
     const now = new Date();
 
     const allModules = await db.systemModule.findMany({
@@ -27,8 +29,16 @@ export async function GET(request: NextRequest) {
       orderBy: { createdAt: 'asc' },
     });
 
-    const modules = allModules.filter(m => installationAllowsModule(m.code)
-      && (canManageCatalog ? isSystemModuleLicensed(m, now) : isSystemModuleOperational(m, now)));
+    const modules = allModules.filter(m => {
+      if (!installationAllowsModule(m.code)) return false;
+      if (canViewLicenseCatalog) {
+        const local = pickEffectiveCompanyModule(m.companyModules);
+        // Never expose the unlicensed vendor catalog, revoked licenses, or another company's rows.
+        return isControlPlaneCoreModule(m.code)
+          || (m.isSystemLicensed === true && local?.isActive === true && Boolean(local.licensedAt));
+      }
+      return canManageCatalog ? isSystemModuleLicensed(m, now) : isSystemModuleOperational(m, now);
+    });
 
     const picked = modules.map(m => pickEffectiveCompanyModule(m.companyModules));
 
@@ -48,8 +58,8 @@ export async function GET(request: NextRequest) {
         isLicensed,
         isOperational: isSystemModuleOperational(m, now),
         licenseKey: null,
-        validFrom: isAdm ? m.validFrom : null,
-        validUntil: isAdm ? m.validUntil : null,
+        validFrom: isAdm || canViewLicenseCatalog ? m.validFrom : null,
+        validUntil: isAdm || canViewLicenseCatalog ? m.validUntil : null,
         // Company module activation status
         isEnabled: companyModule?.isEnabled ?? false,
         isActive: companyModule?.isActive ?? false,

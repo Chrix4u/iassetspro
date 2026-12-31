@@ -91,7 +91,7 @@ describe('issued paper worksheet: plant-authorized immutable scope', () => {
       }),
     }));
     // Issuing paper must never update the PM schedule assignment.
-    expect(mock.assignments).toHaveBeenCalledTimes(1);
+    expect(mock.assignments).toHaveBeenCalledTimes(2); // selected state and all-state conflict check
   });
   it('rejects impossible field visit dates and unsupported purposes', async () => {
     expect((await POST(request({ ...payload, plannedForDate: '2026-02-30' }))).status).toBe(400);
@@ -153,8 +153,8 @@ describe('issued paper worksheet: plant-authorized immutable scope', () => {
       { id: 'task-2', pmTaskId: 'pm-2', componentId: 'part-1', component: { assetId: 'machine-1' } },
     ]);
     mock.links.mockResolvedValue([
-      { pmTaskId: 'pm-1', inspectionPointId: 'point-1' },
-      { pmTaskId: 'pm-2', inspectionPointId: 'point-2' },
+      { pmTaskId: 'pm-1', inspectionPointId: 'point-1', pmTask: { plantId: 'plant-1' } },
+      { pmTaskId: 'pm-2', inspectionPointId: 'point-2', pmTask: { plantId: 'plant-1' } },
     ]);
     const taskIds = ['task-1', 'task-2'];
     const pairs = [
@@ -171,6 +171,26 @@ describe('issued paper worksheet: plant-authorized immutable scope', () => {
     const record = (await result.json()).data;
     expect(JSON.parse(record.taskPointSnapshot)).toEqual(pairs);
     expect(JSON.parse(record.pointIds)).toEqual(['point-1', 'point-2']);
+  });
+  it('requires exact task pairs even when the other active task is in a different operating state', async () => {
+    const selected = [{id:'task-1',pmTaskId:'pm-1',componentId:'part-1',component:{assetId:'machine-1'}}];
+    const allStates = [
+      {pmTaskId:'pm-1',componentId:'part-1'},
+      {pmTaskId:'pm-2',componentId:'part-1'},
+    ];
+    mock.assignments.mockResolvedValueOnce(selected).mockResolvedValueOnce(allStates);
+    expect((await POST(request(payload))).status).toBe(422);
+    mock.links.mockResolvedValue([
+      {pmTaskId:'pm-1',inspectionPointId:'point-1',pmTask:{plantId:'plant-1'}},
+      {pmTaskId:'pm-2',inspectionPointId:'point-2',pmTask:{plantId:'plant-1'}},
+    ]);
+    const exact = {...payload,pointIds:['point-1']};
+    mock.assignments.mockResolvedValueOnce(selected).mockResolvedValueOnce(allStates);
+    expect((await POST(request(exact))).status).toBe(409);
+    mock.assignments.mockResolvedValueOnce(selected).mockResolvedValueOnce(allStates);
+    const issued=await POST(request({...exact,taskPointLinks:[{pmTaskId:'pm-1',inspectionPointId:'point-1'}]}));
+    expect(issued.status).toBe(201);
+    expect(JSON.parse((await issued.json()).data.taskPointSnapshot)).toEqual([{pmTaskId:'pm-1',inspectionPointId:'point-1'}]);
   });
   it('keeps unmeasurable readings distinct from completed measured results', async () => {
     mock.listIssues.mockResolvedValue([{
@@ -207,3 +227,4 @@ describe('issued paper worksheet: plant-authorized immutable scope', () => {
     });
   });
 });
+

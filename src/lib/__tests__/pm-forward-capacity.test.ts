@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildPmForwardPlan, pmCapacityForWeek, type PmForwardTask } from '@/lib/pm-forward-capacity';
+import { buildPmForwardPlan, currentPmForwardCycleKey, pmCapacityForWeek, type PmForwardTask } from '@/lib/pm-forward-capacity';
 
 const now = new Date('2026-11-09T12:00:00.000Z');
 const core: PmForwardTask = {
@@ -69,6 +69,14 @@ describe('enterprise PM forward capacity planning', () => {
     expect(plan.summary.knownMinutes).toBe(240);
     expect(plan.weeks[0].committedTasks).toBe(1);
   });
+  it('keeps verified-but-unclosed cycles linked and never reuses a stale due identity', () => {
+    expect(currentPmForwardCycleKey({id:'pm-1',basis:'calendar',nextDueDate:new Date('2026-11-08T10:00:00Z'),nextDueReading:null})).toBe('tbm:pm-1:2026-11-08T10:00:00.000Z');
+    expect(currentPmForwardCycleKey({id:'meter-1',basis:'meter',nextDueDate:null,nextDueReading:0})).toBe('ubm:meter-1:0');
+    expect(currentPmForwardCycleKey({id:'meter-1',basis:'meter',nextDueDate:null,nextDueReading:-1})).toBeNull();
+    expect(currentPmForwardCycleKey({id:'legacy',basis:'condition',nextDueDate:null,nextDueReading:100})).toBeNull();
+    const plan = buildPmForwardPlan([withChanges('verified',{openWorkOrder:{id:'verified-wo',woNumber:'WO-1',status:'verified'}})],7,now);
+    expect(plan.summary).toMatchObject({linkedOpenWorkOrders:1,awaitingWorkOrder:0,dueTasks:1});
+  });
   it('flags unsupported legacy frequency and calendar assignments lacking a due date', () => {
     const plan = buildPmForwardPlan([
       withChanges('old', { basis: 'legacy_review' }),
@@ -106,3 +114,4 @@ describe('enterprise PM forward capacity planning', () => {
     expect(plan.weeks.every(x=>x.knownMinutes===0)).toBe(true);
   });
 });
+

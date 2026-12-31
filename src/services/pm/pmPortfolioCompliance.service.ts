@@ -75,6 +75,8 @@ export interface PmPortfolioComplianceResult {
   departments: PmPortfolioDepartmentRow[];
   machines: PmPortfolioMachineRow[];
   oldestOpenOverdue: PmPortfolioOverdueCycle[];
+  /** All matured generated direct-PM cycles, populated only for an explicit export. */
+  cycles?: PmPortfolioOverdueCycle[];
 }
 
 type PmPortfolioComplianceClient = Pick<Prisma.TransactionClient, 'workOrderTaskExecution'>;
@@ -145,6 +147,7 @@ export function summarizePmPortfolioCompliance(
   rows: PmPortfolioComplianceExecutionRow[],
   now: Date,
   windowDays?: number,
+  includeCycles = false,
 ): PmPortfolioComplianceResult {
   const days = normalizePmComplianceWindowDays(windowDays);
   const empty = summarizePmComplianceExecutions([], now, days);
@@ -168,6 +171,7 @@ export function summarizePmPortfolioCompliance(
 
   const machines: PmPortfolioMachineRow[] = [];
   const overdueCycles: PmPortfolioOverdueCycle[] = [];
+  const allCycles: PmPortfolioOverdueCycle[] = [];
   const departmentBuckets = new Map<string, {
     departmentId: string | null;
     departmentName: string;
@@ -201,8 +205,8 @@ export function summarizePmPortfolioCompliance(
     }
 
     for (const cycle of result.cycles) {
-      if (cycle.outcome !== 'overdue_open') continue;
-      overdueCycles.push({ ...cycle, ...metadata });
+      if (includeCycles) allCycles.push({ ...cycle, ...metadata });
+      if (cycle.outcome === 'overdue_open') overdueCycles.push({ ...cycle, ...metadata });
     }
   }
 
@@ -258,6 +262,7 @@ export function summarizePmPortfolioCompliance(
     departments,
     machines,
     oldestOpenOverdue: overdueCycles.slice(0, 10),
+    ...(includeCycles ? { cycles: allCycles.sort((a, b) => b.dueAt.localeCompare(a.dueAt) || a.identity.localeCompare(b.identity)) } : {}),
   };
 }
 
@@ -267,6 +272,7 @@ export async function getPmPortfolioCompliance(input: {
   departmentId?: string | null;
   now?: Date;
   windowDays?: number;
+  includeCycles?: boolean;
 }): Promise<PmPortfolioComplianceResult> {
   const plantId = String(input.plantId || '').trim();
   if (!plantId) throw new Error('Plant is required');
@@ -322,5 +328,5 @@ export async function getPmPortfolioCompliance(input: {
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
   });
 
-  return summarizePmPortfolioCompliance(rows.filter(row => row.pmScheduleTask?.asset.id === row.workOrder.assetId) as PmPortfolioComplianceExecutionRow[], now, windowDays);
+  return summarizePmPortfolioCompliance(rows.filter(row => row.pmScheduleTask?.asset.id === row.workOrder.assetId) as PmPortfolioComplianceExecutionRow[], now, windowDays, input.includeCycles === true);
 }

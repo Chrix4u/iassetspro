@@ -250,6 +250,12 @@ test('UAT-21: task-level PM generation advances recurrence only at verified plan
       await logTime(technicianToken, woId, { action: 'start', manualHours: 0.5, notes: 'UAT-21 PM execution labor' });
       await completeWO(technicianToken, woId, 'UAT-21 task-level PM work completed.');
       await verifyWO(supervisorToken, woId, 5);
+      if (row.equipmentState === 'stopped') {
+        const forward = await apiCallWithPlant(plannerToken, 'GET', '/api/pm-assignments/forward-plan?plantId='+encodeURIComponent(plantId), plantId);
+        expect(forward.status, JSON.stringify(forward.data)).toBe(200);
+        const forecast = forward.data.data.items.find((item:{id:string}) => item.id === tbmTask!.id);
+        expect(forecast?.openWorkOrder).toMatchObject({id:woId,status:'verified'});
+      }
       await closeWO(plannerToken, woId);
     }
 
@@ -267,6 +273,13 @@ test('UAT-21: task-level PM generation advances recurrence only at verified plan
     expect(closedById.get(cbmTask!.id)?.lastCompletedAt).toBeTruthy();
     expect(closedById.get(skippedTask!.id)?.lastCompletedAt).toBeNull();
     expect(closedById.get(skippedTask!.id)?.nextDueDate?.toISOString()).toBe(skippedTask!.nextDueDate?.toISOString());
+
+    const forwardAfter = await apiCallWithPlant(plannerToken, 'GET', '/api/pm-assignments/forward-plan?plantId='+encodeURIComponent(plantId), plantId);
+    expect(forwardAfter.status, JSON.stringify(forwardAfter.data)).toBe(200);
+    for (const id of [tbmTask!.id, ubmTask!.id]) {
+      const item = forwardAfter.data.data.items.find((candidate:{id:string})=>candidate.id===id);
+      expect(item?.openWorkOrder).toBeNull();
+    }
 
     const postClose = await apiCall(plannerToken, 'POST', '/api/pm-schedules/check-due', {});
     expect(postClose.status).toBe(200);
@@ -304,3 +317,4 @@ test('UAT-21: task-level PM generation advances recurrence only at verified plan
     await db.meterReading.deleteMany({ where: { assetId, meterName } }).catch(() => undefined);
   }
 });
+

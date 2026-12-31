@@ -25,10 +25,16 @@ describe('enterprise PM explicit task/measurement flow contracts', () => {
     expect(printed).toContain('buildPaperInspectionTasks(data.groups, data.generalTasks, data.explicitTaskPointLinks || [])');
   });
   it('server verifies the mapping against stored records and snapshots the actual issue scope', () => {
-    expect(paper).toContain('plannedPaperInspectionScope(validAssignments, allPoints, linkRows)');
+    expect(paper).toContain('plannedPaperInspectionScope(validAssignments, allPoints, linkRows, sharedParts)');
     expect(paper).toContain('if (scoped.missingTaskMappings)');
     expect(paper).toContain('sameTaskPointPairs(verifiedPairs, requestPairs)');
     expect(paper).toContain('taskPointSnapshot: JSON.stringify(verifiedPairs)');
     expect(paper).toContain('taskPointSnapshot: i.taskPointSnapshot ? JSON.parse(i.taskPointSnapshot) : null');
+  });
+  it('uses exact task scope for the part view, bulk save, export and paper requests across states', () => {
+    expect(machine).toContain('inspectionPointsForPart(group, data.explicitTaskPointLinks || []).points');
+    expect(machine).toContain('if (selected.some(point => !allowedPointIds.has(point.id)))');
+    expect(machine).toContain('for (const point of scoped.points)');
+    expect(paper).toContain('const hasSharedPart = sharedParts.size > 0 ||');
   });
 });

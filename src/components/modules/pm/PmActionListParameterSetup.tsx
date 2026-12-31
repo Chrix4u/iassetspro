@@ -107,10 +107,10 @@ export function PmActionListParameterSetup({ assetId, equipmentState, open, onCl
       return { parameters: parseActionListParameters(rows.map(row => ({
         key: row.key.trim().toLowerCase(), name: row.name.trim(), method: row.method,
         unit: row.method === 'measurement' ? row.unit.trim() : '',
-        min: row.method === 'measurement' && row.min.trim() ? Number(row.min) : null,
-        max: row.method === 'measurement' && row.max.trim() ? Number(row.max) : null,
-        warningMin: row.method === 'measurement' && row.warningMin.trim() ? Number(row.warningMin) : null,
-        warningMax: row.method === 'measurement' && row.warningMax.trim() ? Number(row.warningMax) : null,
+        min: row.method === 'measurement' ? row.min : null,
+        max: row.method === 'measurement' ? row.max : null,
+        warningMin: row.method === 'measurement' ? row.warningMin : null,
+        warningMax: row.method === 'measurement' ? row.warningMax : null,
         acceptance: row.method === 'visual' ? row.acceptance.trim() : '',
       }))), error: '' };
     } catch (cause) {

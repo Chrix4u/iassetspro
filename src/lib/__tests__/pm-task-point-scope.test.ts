@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MachineChecklistGroup, MachineChecklistPoint, MachineChecklistTask } from '@/lib/pm-machine-checklist';
-import { inspectionPointsForTask, inspectionTaskLabelsForPoint, missingInspectionTaskMappings, plannedPaperInspectionScope } from '@/lib/pm-task-point-scope';
+import { inspectionPointsForPart, inspectionPointsForTask, inspectionTaskLabelsForPoint, missingInspectionTaskMappings, partsWithMultipleInspectionTasks, plannedPaperInspectionScope } from '@/lib/pm-task-point-scope';
 
 const part = { id: 'bearing', name: 'Drive bearing', componentCode: 'C314-21-02', componentType: 'part' };
 const task = (id: string): MachineChecklistTask => ({
@@ -54,6 +54,42 @@ describe('task-scoped industrial inspection checks', () => {
     expect(inspectionPointsForTask(single, 'temperature', [{ pmTaskId: 'temperature', inspectionPointId: 't' }])
       .points.map((p) => p.id)).toEqual(['t']);
   });
+  it('blocks single-state fallback when a point is mapped to an absent or inactive task', () => {
+    const single = { ...group, tasks: [task('temperature')] };
+    const otherState = [{pmTaskId:'vibration',inspectionPointId:'v'}];
+    expect(inspectionPointsForTask(single,'temperature',otherState)).toMatchObject({
+      points: [], mappingRequired: true, explicit: false,
+    });
+    expect(missingInspectionTaskMappings([single], otherState)).toEqual({
+      partCount:1, taskCount:1, firstComponentId:'bearing',
+    });
+    expect(inspectionTaskLabelsForPoint(single,'v',otherState)).toEqual([]);
+    const assignments = [{pmTaskId:'temperature',componentId:'bearing'}];
+    const points = [{id:'t',componentId:'bearing'},{id:'v',componentId:'bearing'}];
+    expect(plannedPaperInspectionScope(assignments,points,otherState)).toEqual({
+      pointIds:[],pairs:[],missingTaskMappings:1,
+    });
+    const explicit = [...otherState,{pmTaskId:'temperature',inspectionPointId:'t'}];
+    expect(inspectionPointsForTask(single,'temperature',explicit).points.map(p => p.id)).toEqual(['t']);
+    expect(plannedPaperInspectionScope(assignments,points,explicit)).toEqual({
+      pointIds:['t'],pairs:[{pmTaskId:'temperature',inspectionPointId:'t'}],missingTaskMappings:0,
+    });
+  });
+  it('requires mapping for an unmapped part shared by tasks in different operating states', () => {
+    const assignments = [{pmTaskId:'temperature',componentId:'bearing'}, {pmTaskId:'vibration',componentId:'bearing'}];
+    const shared = partsWithMultipleInspectionTasks([...assignments, assignments[0], {pmTaskId:'temperature',componentId:'another'}]);
+    expect([...shared]).toEqual(['bearing']);
+    const single = { ...group, tasks: [task('temperature')], requiresExplicitTaskMapping: true };
+    expect(inspectionPointsForTask(single,'temperature',[])).toMatchObject({points:[],mappingRequired:true});
+    expect(missingInspectionTaskMappings([single],[]).taskCount).toBe(1);
+    const points=[{id:'t',componentId:'bearing'},{id:'v',componentId:'bearing'}];
+    expect(plannedPaperInspectionScope(assignments.slice(0,1),points,[],shared)).toEqual({
+      pointIds:[],pairs:[],missingTaskMappings:1,
+    });
+    const explicit = [{pmTaskId:'temperature',inspectionPointId:'t'}];
+    expect(plannedPaperInspectionScope(assignments.slice(0,1),points,explicit,shared).pointIds).toEqual(['t']);
+    expect(inspectionPointsForTask(single,'temperature',explicit).points.map(p=>p.id)).toEqual(['t']);
+  });
   it('server paper scope rejects missing shared-part assignments and deduplicates recorded point IDs', () => {
     const assignments = [{ pmTaskId: 'temperature', componentId: 'bearing' }, { pmTaskId: 'vibration', componentId: 'bearing' }];
     const points = [{ id: 't', componentId: 'bearing' }, { id: 'v', componentId: 'bearing' }];
@@ -84,5 +120,17 @@ describe('task-scoped industrial inspection checks', () => {
       { pmTaskId: 'same', inspectionPointId: 'a-check' },
       { pmTaskId: 'same', inspectionPointId: 'b-check' },
     ]);
+  });
+  it('uses the identical safe union for part entry, save scope and exports', () => {
+    const single = { ...group, tasks: [task('temperature')], requiresExplicitTaskMapping: true };
+    const other = {pmTaskId:'vibration', inspectionPointId:'v'};
+    expect(inspectionPointsForPart(single, [other])).toEqual({points:[],mappingRequired:true});
+    const mapped = [{pmTaskId:'temperature',inspectionPointId:'t'},other];
+    expect(inspectionPointsForPart(single,mapped)).toEqual({points:[point('t')],mappingRequired:false});
+    expect(inspectionPointsForPart(group,mapped).points.map(p=>p.id)).toEqual(['t','v']);
+    expect(inspectionPointsForPart(group, [
+      ...mapped, {pmTaskId:'vibration',inspectionPointId:'t'},
+    ]).points.map(p=>p.id)).toEqual(['t','v']);
+    expect(inspectionPointsForPart({ ...group, tasks:[task('temperature')] }, []).points).toHaveLength(2);
   });
 });

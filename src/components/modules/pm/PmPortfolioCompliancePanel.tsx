@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatUiDateTime } from '@/lib/date-display';
-import { AlertCircle, Building2, Factory, Loader2, RefreshCw, ShieldAlert } from 'lucide-react';
+import { AlertCircle, Building2, Download, Factory, Loader2, RefreshCw, ShieldAlert } from 'lucide-react';
 import { api } from '@/lib/api';
+import { toast } from 'sonner';
 import {
   buildPmPortfolioComplianceKpis,
   formatPmPortfolioDelay,
@@ -114,7 +115,12 @@ export function PmPortfolioCompliancePanel() {
   const [windowDays, setWindowDays] = useState('30');
   const [plants, setPlants] = useState<PlantRecord[]>([]);
   const [departments, setDepartments] = useState<DepartmentRecord[]>([]);
-  const [data, setData] = useState<PortfolioResponse | null>(null);
+  const [loadedReport, setLoadedReport] = useState<{ key: string; data: PortfolioResponse } | null>(null);
+  const reportKey = JSON.stringify([plantId, departmentId, windowDays]);
+  const data = loadedReport?.key === reportKey ? loadedReport.data : null;
+  const loadSequence = useRef(0);
+  const exportController = useRef<AbortController | null>(null);
+  const [exporting, setExporting] = useState(false);
   const [loadingPlants, setLoadingPlants] = useState(true);
   const [loadingDepartments, setLoadingDepartments] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -177,8 +183,10 @@ export function PmPortfolioCompliancePanel() {
   }, [plantId]);
 
   const loadPortfolio = useCallback(async () => {
+    const sequence = ++loadSequence.current;
     if (!plantId) {
-      setData(null);
+      setLoadedReport(null);
+      setLoading(false);
       return;
     }
     setLoading(true);
@@ -193,16 +201,56 @@ export function PmPortfolioCompliancePanel() {
         { headers: { 'x-plant-id': plantId } },
       );
       if (!response.success) throw new Error(response.error || 'Failed to load PM portfolio compliance');
-      setData(response.data || null);
+      if (sequence === loadSequence.current) setLoadedReport(response.data ? { key: reportKey, data: response.data } : null);
     } catch (loadError) {
-      setData(null);
-      setError(loadError instanceof Error ? loadError.message : 'Failed to load PM portfolio compliance');
+      if (sequence === loadSequence.current) {
+        setLoadedReport(null);
+        setError(loadError instanceof Error ? loadError.message : 'Failed to load PM portfolio compliance');
+      }
     } finally {
-      setLoading(false);
+      if (sequence === loadSequence.current) setLoading(false);
     }
-  }, [departmentId, plantId, windowDays]);
+  }, [departmentId, plantId, windowDays, reportKey]);
 
-  useEffect(() => { void loadPortfolio(); }, [loadPortfolio]);
+  useEffect(() => {
+    void loadPortfolio();
+    return () => { loadSequence.current++; };
+  }, [loadPortfolio]);
+
+  useEffect(() => {
+    setExporting(false);
+    return () => { exportController.current?.abort(); exportController.current = null; };
+  }, [reportKey]);
+
+  const exportCsv = async () => {
+    if (!data || loading || exporting || exportController.current) return;
+    const controller = new AbortController();
+    exportController.current = controller;
+    setExporting(true);
+    try {
+      const params = new URLSearchParams({ plantId, windowDays, format: 'csv' });
+      if (departmentId) params.set('departmentId', departmentId);
+      const response = await api.getRaw(`/api/pm-assignments/compliance/portfolio?${params.toString()}`, {
+        headers: { 'x-plant-id': plantId }, signal: controller.signal, cache: 'no-store', timeout: 120000,
+      });
+      if (!response.ok || !response.headers.get('content-type')?.includes('text/csv')) throw new Error('Export could not be verified');
+      const blob = await response.blob();
+      if (controller.signal.aborted) return;
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      const date = new Date().toISOString().slice(0, 10);
+      link.href = url;
+      link.download = `iassetspro-pm-compliance-${windowDays}d-${date}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      if (!controller.signal.aborted) toast.error('PM compliance export failed. Refresh the report and try again.');
+    } finally {
+      if (exportController.current === controller) { exportController.current = null; setExporting(false); }
+    }
+  };
 
   const plantOptions: SearchableOption[] = useMemo(() => plants.map((plant) => ({
     value: plant.id,
@@ -225,12 +273,17 @@ export function PmPortfolioCompliancePanel() {
               <Factory className="h-4 w-4 text-emerald-600" />Maintenance Completion by Plant & Department
             </CardTitle>
             <CardDescription>
-              Select a plant or department to see maintenance tasks whose due dates have passed: completed, overdue and missed. Completion does not necessarily mean the job was finished on time.
+              Review recorded, generated direct-PM task cycles whose due dates have passed. This report excludes tasks for which no work order was generated; task completion is not proof of verified work-order closeout or on-time completion.
             </CardDescription>
           </div>
-          <Button type="button" variant="outline" size="sm" onClick={() => void loadPortfolio()} disabled={!plantId || loading}>
-            <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />Refresh
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={() => void loadPortfolio()} disabled={!plantId || loading || exporting}>
+              <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />Refresh
+            </Button>
+            <Button type="button" variant="outline" size="sm" onClick={() => void exportCsv()} disabled={!data || loading || exporting} aria-label="Export full PM compliance evidence CSV">
+              {exporting ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Download className="mr-1.5 h-3.5 w-3.5" />}Export CSV
+            </Button>
+          </div>
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -239,7 +292,7 @@ export function PmPortfolioCompliancePanel() {
             <Label className="text-xs font-semibold">Plant</Label>
             <SearchableSelect
               value={plantId}
-              onValueChange={setPlantId}
+              onValueChange={(value) => { setDepartmentId(''); setDepartments([]); setPlantId(value); }}
               options={plantOptions}
               placeholder="Select plant..."
               searchPlaceholder="Search plants..."
@@ -308,7 +361,7 @@ export function PmPortfolioCompliancePanel() {
                   <p className="mt-0.5 text-[10px] text-muted-foreground">Departments with the most overdue or missed maintenance are shown first.</p>
                 </div>
                 <div className="space-y-2 p-2 sm:hidden" data-testid="pm-department-risk-mobile">
-                  {data.departments.length === 0 ? <p className="p-3 text-xs text-muted-foreground">No maintenance tasks became due in this period.</p> : data.departments.map((department) => (
+                  {data.departments.length === 0 ? <p className="p-3 text-xs text-muted-foreground">No generated PM task cycles matured in this period.</p> : data.departments.map((department) => (
                     <div key={department.departmentId || '__unassigned__'} className="min-w-0 rounded-md border p-3">
                       <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
                         <div className="min-w-0 flex-1"><p className="break-words text-sm font-semibold">{department.departmentName}</p>
@@ -329,7 +382,7 @@ export function PmPortfolioCompliancePanel() {
                     <TableHeader><TableRow><TableHead className="text-xs">Department</TableHead><TableHead className="text-xs">Machines</TableHead><TableHead className="text-xs">Compliance</TableHead><TableHead className="text-xs">Exposure</TableHead><TableHead className="text-xs">Oldest</TableHead></TableRow></TableHeader>
                     <TableBody>
                       {data.departments.length === 0 ? (
-                        <TableRow><TableCell colSpan={5} className="py-6 text-center text-xs text-muted-foreground">No maintenance tasks became due in this period.</TableCell></TableRow>
+                        <TableRow><TableCell colSpan={5} className="py-6 text-center text-xs text-muted-foreground">No generated PM task cycles matured in this period.</TableCell></TableRow>
                       ) : data.departments.map((department) => (
                         <TableRow key={department.departmentId || '__unassigned__'}>
                           <TableCell><p className="text-xs font-medium">{department.departmentName}</p><p className="text-[9px] text-muted-foreground">{department.maturedCycles} matured · {department.completed} completed</p></TableCell>
@@ -350,7 +403,7 @@ export function PmPortfolioCompliancePanel() {
                   <p className="mt-0.5 text-[10px] text-muted-foreground">Machines with the most outstanding or missed maintenance appear first.</p>
                 </div>
                 <div className="space-y-2 p-2 sm:hidden" data-testid="pm-machine-risk-mobile">
-                  {topMachines.length === 0 ? <p className="p-3 text-xs text-muted-foreground">No machines had maintenance tasks become due in this period.</p> : topMachines.map((machine) => (
+                  {topMachines.length === 0 ? <p className="p-3 text-xs text-muted-foreground">No machines had generated PM task cycles mature in this period.</p> : topMachines.map((machine) => (
                     <div key={machine.assetId} className="min-w-0 rounded-md border p-3">
                       <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
                         <div className="min-w-0 flex-1">
@@ -373,7 +426,7 @@ export function PmPortfolioCompliancePanel() {
                     <TableHeader><TableRow><TableHead className="text-xs">Machine</TableHead><TableHead className="text-xs">Department</TableHead><TableHead className="text-xs">Compliance</TableHead><TableHead className="text-xs">Exposure</TableHead><TableHead className="text-xs">Oldest</TableHead></TableRow></TableHeader>
                     <TableBody>
                       {topMachines.length === 0 ? (
-                        <TableRow><TableCell colSpan={5} className="py-6 text-center text-xs text-muted-foreground">No machines had maintenance tasks become due in this period.</TableCell></TableRow>
+                        <TableRow><TableCell colSpan={5} className="py-6 text-center text-xs text-muted-foreground">No machines had generated PM task cycles mature in this period.</TableCell></TableRow>
                       ) : topMachines.map((machine) => (
                         <TableRow key={machine.assetId}>
                           <TableCell><p className="text-xs font-medium">{machine.assetName}</p><p className="font-mono text-[9px] text-muted-foreground">{machine.assetTag} · {machine.maturedCycles} due</p></TableCell>

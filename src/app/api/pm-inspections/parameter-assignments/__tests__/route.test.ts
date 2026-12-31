@@ -172,6 +172,34 @@ describe('plant-scoped bulk Action List parameter assignments', () => {
     expect((await result.json()).data).toMatchObject({created:0,reused:1,conflicted:0,mapped:1});
     expect(mocks.createPoint).not.toHaveBeenCalled();
   });
+  it('reuses equivalent JSON limits and does not alter historical evidence', async () => {
+    mocks.parts.mockResolvedValue([part(1)]);
+    mocks.oldPoints.mockResolvedValue([{id:'old-point',componentId:'p1',name:'Temperature',
+      parameterKey:'temperature',inspectionType:'measurement',
+      normalRange:' { "unit": "°C", "max": 85, "min": null } '}]);
+    const result = await POST(req({...body,componentIds:['p1']}));
+    expect(result.status).toBe(200);
+    expect((await result.json()).data).toMatchObject({created:0,reused:1,conflicted:0,mapped:1});
+    expect(mocks.updatePoint).not.toHaveBeenCalled();
+    expect(mocks.createPoint).not.toHaveBeenCalled();
+    expect(mocks.linkPoints).toHaveBeenCalledWith(expect.objectContaining({
+      data: [expect.objectContaining({inspectionPointId:'old-point',pmTaskId:'task-temp'})],
+    }));
+  });
+  it('blocks ambiguous checkpoint keys rather than mapping either record', async () => {
+    mocks.parts.mockResolvedValue([part(1)]);
+    const existing = {id:'old-point',componentId:'p1',name:'Temperature',
+      parameterKey:'temperature',inspectionType:'measurement',
+      normalRange:'{"min":null,"max":85,"unit":"°C"}'};
+    mocks.oldPoints.mockResolvedValue([existing,{...existing,id:'duplicate',parameterKey:' TEMPERATURE '}]);
+    const result = await POST(req({...body,componentIds:['p1'],reviseUnused:true}));
+    expect(result.status).toBe(200);
+    expect((await result.json()).data).toMatchObject({created:0,reused:0,updated:0,conflicted:1,mapped:0,
+      conflicts:[expect.stringContaining('multiple active checkpoints')]});
+    expect(mocks.createPoint).not.toHaveBeenCalled();
+    expect(mocks.updatePoint).not.toHaveBeenCalled();
+    expect(mocks.linkPoints).not.toHaveBeenCalled();
+  });
   it('refuses to overwrite an existing approved limit without revision', async () => {
     mocks.parts.mockResolvedValue([part(1)]);
     mocks.oldPoints.mockResolvedValue([{id:'old-point',componentId:'p1',name:'Temperature',
@@ -222,6 +250,15 @@ describe('plant-scoped bulk Action List parameter assignments', () => {
     expect((await POST(req({...body,equipmentState:'paused'}))).status).toBe(400);
     expect(mocks.transaction).not.toHaveBeenCalled();
   });
+  it.each(['   ','\t','0x50','0b101','1e309','1e-999'])(
+    'rejects malformed or missing approved limits before any transaction: %s', async (max) => {
+      const result = await POST(req({...body,parameters:[{...temp,max}]}));
+      expect(result.status).toBe(400);
+      expect(mocks.transaction).not.toHaveBeenCalled();
+      expect(mocks.createPoint).not.toHaveBeenCalled();
+      expect(mocks.linkPoints).not.toHaveBeenCalled();
+    },
+  );
   it('does not allow unsupplied instrument thresholds or visual criteria', async () => {
     expect((await POST(req({...body,parameters:[{...temp,max:null}]}))).status).toBe(400);
     expect((await POST(req({...body,parameters:[{

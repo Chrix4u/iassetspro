@@ -178,6 +178,34 @@ describe('GET /api/pm-assignments/compliance/portfolio', () => {
     });
   });
 
+  it('downloads a complete scoped CSV and refuses the export without full evidence', async () => {
+    const cycle = {
+      identity: 'task-1:cycle-1', pmScheduleTaskId: 'task-1', pmDueCycleKey: 'cycle-1',
+      taskNumber: 1, description: '=unsafe formula', pmType: 'tbm', maintenanceMode: 'tbm',
+      dueAt: '2026-10-15T00:00:00Z', outcome: 'overdue_open', completedAt: null, delayMinutes: 120,
+      workOrderId: 'wo-1', workOrderNumber: 'WO-1', workOrderStatus: 'in_progress',
+      assetId: 'asset-1', assetName: 'Machine', assetTag: 'M-001', departmentId: 'dept-a', departmentName: 'Maintenance',
+    };
+    mocks.getPmPortfolioCompliance.mockResolvedValue({ ...portfolio, summary: { ...portfolio.summary, maturedCycles: 1, completed: 0, openOverdue: 1, missed: 0, completionCompliancePct: 0 }, cycles: [cycle] });
+    const response = await GET(request('?plantId=plant-1&departmentId=dept-a&windowDays=90&format=csv'));
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('text/csv');
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect(response.headers.get('content-disposition')).toContain('iassetspro-pm-compliance-90d-2026-10-29.csv');
+    const content = await response.text();
+    expect(content).toContain('"Summary"');
+    expect(content).toContain('"M-001"');
+    expect(content).toContain('"\'=unsafe formula"');
+    expect(content).toContain('"in_progress"');
+    expect(mocks.getPmPortfolioCompliance).toHaveBeenCalledWith({ client: db, plantId: 'plant-1', departmentId: 'dept-a', windowDays: 90, includeCycles: true });
+    mocks.getPmPortfolioCompliance.mockResolvedValue(portfolio);
+    expect((await GET(request('?plantId=plant-1&format=csv'))).status).toBe(500);
+    mocks.canAccessPlantStrict.mockReturnValue(false);
+    expect((await GET(request('?plantId=plant-1&format=csv'))).status).toBe(403);
+    mocks.getSession.mockReturnValue(null);
+    expect((await GET(request('?plantId=plant-1&format=csv'))).status).toBe(401);
+  });
+
   it('omits an empty department filter and uses the 30-day default window', async () => {
     const response = await GET(request('?plantId=plant-1&departmentId=%20%20'));
 

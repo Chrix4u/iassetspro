@@ -217,6 +217,24 @@ describe('PM portfolio compliance', () => {
     expect(result.oldestOpenOverdue[0].delayMinutes).toBeGreaterThan(result.oldestOpenOverdue[9].delayMinutes ?? 0);
   });
 
+  it('collects every distinct matured cycle only for explicit export, beyond the preview cap', () => {
+    const rows = Array.from({ length: 500 }, (_, index) => openRow({
+      id: 'export-' + index, assetId: 'asset-' + (index % 25), assetName: 'Machine ' + (index % 25),
+      assetTag: 'M-' + (index % 25), departmentId: 'dept-a', departmentName: 'Crushing',
+      dueAt: '2026-10-10T00:00:00.000Z', taskNumber: index + 1,
+    }));
+    const completed = row({ id: 'completed-extra', pmScheduleTaskId: 'completed-extra' });
+    const missed = row({ id: 'missed-extra', pmScheduleTaskId: 'missed-extra', status: 'skipped', completedAt: null });
+    const result = summarizePmPortfolioCompliance([...rows, completed, missed, rows[0]], NOW, 30, true);
+    expect(result.summary).toMatchObject({ maturedCycles: 502, completed: 1, openOverdue: 500, missed: 1 });
+    expect(result.oldestOpenOverdue).toHaveLength(10);
+    expect(result.cycles).toHaveLength(502);
+    expect(new Set(result.cycles?.map(cycle => cycle.identity)).size).toBe(502);
+    expect(result.cycles?.find(cycle => cycle.pmScheduleTaskId === 'completed-extra')).toMatchObject({ outcome: 'completed', workOrderStatus: 'closed' });
+    expect(result.cycles?.find(cycle => cycle.pmScheduleTaskId === 'missed-extra')).toMatchObject({ outcome: 'missed' });
+    expect(summarizePmPortfolioCompliance(rows, NOW, 30).cycles).toBeUndefined();
+  });
+
   it('returns empty rankings and null compliance when no cycles matured', () => {
     const result = summarizePmPortfolioCompliance([], NOW, 90);
 

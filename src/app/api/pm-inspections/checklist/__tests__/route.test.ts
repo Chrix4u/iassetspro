@@ -44,7 +44,7 @@ describe('generated machine inspection checklist (read-only, plant-scoped)', () 
     mocks.plantAccess.mockReturnValue(true);
     mocks.asset.mockResolvedValue({ id: 'asset-1', name: 'Mercerizer C314', assetTag: 'C314', plantId: 'plant-1' });
     mocks.tasks.mockResolvedValue([{
-      id: 'assgn-1', assetId: 'asset-1', componentId: 'bearing-1',
+      id: 'assgn-1', assetId: 'asset-1', componentId: 'bearing-1', pmTaskId: 'pm-1',
       component: { id: 'bearing-1', assetId: 'asset-1', name: 'Drive bearing', componentCode: 'C314-21-02', componentType: 'part' },
       pmTask: { id: 'pm-1', taskNumber: 5, description: 'Measure bearing vibration', taskType: 'measure' },
       pmType: 'tbm', basis: 'calendar', nextDueDate: new Date(), nextDueReading: null,
@@ -113,6 +113,28 @@ describe('generated machine inspection checklist (read-only, plant-scoped)', () 
     expect(response.body.data.explicitTaskPointLinks).toEqual([{pmTaskId:'standstill-task',inspectionPointId:'vib'}]);
     expect(missingInspectionTaskMappings(response.body.data.groups,response.body.data.explicitTaskPointLinks))
       .toMatchObject({partCount:1,taskCount:1});
+  });
+  it('marks an unmapped part shared by another operating-state task without exposing its task details', async () => {
+    // First query returns the selected state; second checks registered part ownership across states.
+    const visible = await mocks.tasks();
+    mocks.tasks.mockClear();
+    mocks.tasks.mockResolvedValueOnce(visible).mockResolvedValueOnce([
+      {componentId:'bearing-1',pmTaskId:'pm-1'},
+      {componentId:'bearing-1',pmTaskId:'standstill-only'},
+    ]);
+    const response=await get();
+    expect(response.status).toBe(200);
+    expect(response.body.data.groups[0].requiresExplicitTaskMapping).toBe(true);
+    expect(missingInspectionTaskMappings(response.body.data.groups,response.body.data.explicitTaskPointLinks).taskCount).toBe(1);
+    expect(JSON.stringify(response.body)).not.toContain('standstill-only');
+    expect(mocks.tasks).toHaveBeenCalledWith(expect.objectContaining({
+      where:expect.objectContaining({
+        componentId:{in:['bearing-1']},
+        equipmentState:{in:['running','standstill','stopped']},
+        pmTask:{is:{isActive:true,plantId:'plant-1'}},
+      }),
+      take:15001,
+    }));
   });
   it('fails closed without exposing foreign-plant mapping identifiers', async () => {
     mocks.links.mockResolvedValue([{pmTaskId:'foreign-task',inspectionPointId:'vib',pmTask:{plantId:'plant-2'}}]);

@@ -4,7 +4,7 @@ import { db } from '@/lib/db';
 import { getSession, hasPermission, isAdmin } from '@/lib/auth';
 import { getPlantScope, canAccessPlantStrict } from '@/lib/plant-scope';
 import { sameSheetScope, paperSheetProgress, isRecordablePaperPoint } from '@/lib/pm-paper-worksheet-issue';
-import { plannedPaperInspectionScope, type InspectionTaskPointLink } from '@/lib/pm-task-point-scope';
+import { partsWithMultipleInspectionTasks, plannedPaperInspectionScope, type InspectionTaskPointLink } from '@/lib/pm-task-point-scope';
 import { inspectionPurpose, plannedFieldDate } from '@/lib/pm-early-field-inspection';
 
 const select = { id: true, requestKey: true, reference: true, assetId: true, plantId: true,
@@ -128,7 +128,19 @@ export async function POST(request: NextRequest) {
       pmTaskId: task.pmTaskId,
       componentId: task.component?.assetId === assetId ? task.componentId : null,
     }));
-    const scoped = plannedPaperInspectionScope(validAssignments, allPoints, linkRows);
+    const allStateAssignments = partIds.length ? await db.pmScheduleTask.findMany({
+      where: { assetId, isActive: true, activityMode: 'inspection',
+        equipmentState: { in: ['running', 'standstill', 'stopped'] },
+        componentId: { in: partIds },
+        pmTask: { is: { isActive: true, plantId: asset.plantId } },
+        OR: [{ scheduleId: null }, { schedule: { is: { isActive: true } } }] },
+      select: { componentId: true, pmTaskId: true }, take: 15001,
+    }) : [];
+    if (allStateAssignments.length > 15000) return NextResponse.json({
+      success: false, error: 'Too many cross-state inspection assignments for one sheet',
+    }, { status: 422 });
+    const sharedParts = partsWithMultipleInspectionTasks(allStateAssignments);
+    const scoped = plannedPaperInspectionScope(validAssignments, allPoints, linkRows, sharedParts);
     if (scoped.missingTaskMappings) return NextResponse.json({
       success: false,
       error: scoped.missingTaskMappings + ' PM task(s) have no exact check mapping on shared or previously mapped parts. Configure task/check associations before printing.',

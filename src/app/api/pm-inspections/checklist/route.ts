@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import { getSession, hasPermission, isAdmin } from '@/lib/auth';
 import { canAccessPlantStrict, getPlantScope } from '@/lib/plant-scope';
 import { inspectionDueState } from '@/lib/pm-inspection';
+import { partsWithMultipleInspectionTasks } from '@/lib/pm-task-point-scope';
 import {
   groupMachineInspectionChecklist,
   type MachineChecklistPoint,
@@ -233,7 +234,25 @@ export async function GET(request: NextRequest) {
     }, { status: 422 });
     // Return no other-plant identifiers or task metadata.
     const explicitTaskPointLinks = checkpointLinks.map(({ pmTaskId, inspectionPointId }) => ({ pmTaskId, inspectionPointId }));
+    // Even a completely unmapped part can be ambiguous if the other state
+    // has an active inspection task. Scope that check to the authorized parts.
+    const allStateAssignments = componentIds.length ? await db.pmScheduleTask.findMany({
+      where: {
+        ...assignmentWhere,
+        equipmentState: { in: ['running', 'standstill', 'stopped'] },
+        componentId: { in: componentIds },
+      },
+      select: { componentId: true, pmTaskId: true },
+      take: 15001,
+    }) : [];
+    if (allStateAssignments.length > 15000) return NextResponse.json({
+      success: false, error: 'Too many cross-state inspection assignments; split the machine checklist scope.',
+    }, { status: 422 });
+    const sharedParts = partsWithMultipleInspectionTasks(allStateAssignments);
     const grouped = groupMachineInspectionChecklist(tasks, items);
+    for (const group of grouped.groups) {
+      if (sharedParts.has(group.component.id)) group.requiresExplicitTaskMapping = true;
+    }
     return NextResponse.json({
       success: true,
       data: {

@@ -25,7 +25,7 @@ describe('enterprise PM explicit task/measurement flow contracts', () => {
     expect(printed).toContain('buildPaperInspectionTasks(data.groups, data.generalTasks, data.explicitTaskPointLinks || [])');
   });
   it('server verifies the mapping against stored records and snapshots the actual issue scope', () => {
-    expect(paper).toContain('plannedPaperInspectionScope(validAssignments, allPoints, linkRows)');
+    expect(paper).toContain('plannedPaperInspectionScope(validAssignments, allPoints, linkRows, sharedParts)');
     expect(paper).toContain('if (scoped.missingTaskMappings)');
     expect(paper).toContain('sameTaskPointPairs(verifiedPairs, requestPairs)');
     expect(paper).toContain('taskPointSnapshot: JSON.stringify(verifiedPairs)');

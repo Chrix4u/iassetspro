@@ -1,4 +1,4 @@
-import { actionListLimitJson, type ActionListParameter } from '@/lib/pm-action-list-parameters';
+import { actionListExistingKey, actionListLimitsMatch, type ActionListParameter } from '@/lib/pm-action-list-parameters';
 
 export type ActionListPreviewCheckpoint = {
   id: string;
@@ -41,8 +41,8 @@ export function buildActionListAssignmentPreview(input: {
   reviseUnused: boolean;
 }): ActionListPreviewItem[] {
   return input.parts.flatMap((part) => input.parameters.map((parameter) => {
-    const existing = part.parameters.find((point) =>
-      (point.parameterKey || point.name).trim().toLowerCase() === parameter.key.trim().toLowerCase());
+    const candidates = part.parameters.filter(point => actionListExistingKey(point) === parameter.key.trim().toLowerCase());
+    const existing = candidates.length === 1 ? candidates[0] : undefined;
     const base = {
       componentId: part.id,
       componentCode: part.componentCode,
@@ -57,6 +57,10 @@ export function buildActionListAssignmentPreview(input: {
       ...base, action: 'conflict' as const, mapping: 'blocked' as const,
       reason: 'Parent hierarchy is incomplete or inconsistent; correct the registered part hierarchy first.',
     };
+    if (candidates.length > 1) return {
+      ...base, action: 'conflict' as const, mapping: 'blocked' as const,
+      reason: 'Multiple active checkpoints share this parameter key; review the registered checks before mapping.',
+    };
     if (!existing) return {
       ...base, action: 'create' as const, mapping: 'not-applicable' as const, reason: null,
     };
@@ -64,8 +68,7 @@ export function buildActionListAssignmentPreview(input: {
     if (existing.inspectionType !== parameter.method) return {
       ...base, action: 'conflict' as const, mapping: 'blocked' as const, reason: 'Inspection method differs; an existing checkpoint cannot be converted in place.',
     };
-    const requestedRange = actionListLimitJson(parameter);
-    if (existing.normalRange === requestedRange) return {
+    if (actionListLimitsMatch(existing.normalRange, parameter)) return {
       ...base, action: 'reuse' as const, mapping, reason: null,
     };
     if (input.reviseUnused && existing.recordCount === 0) return {

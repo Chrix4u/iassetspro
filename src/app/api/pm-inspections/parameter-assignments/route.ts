@@ -7,7 +7,7 @@ import { isPmPartTarget, PM_PART_REQUIRED } from '@/lib/maintenance-target-polic
 import { PM_INSPECTION_FREQUENCIES } from '@/lib/pm-inspection';
 import { resolveComponentHierarchyPath, type ComponentHierarchyNode } from '@/lib/component-hierarchy-path';
 import {
-  actionListExistingKey, actionListLimitJson, parseActionListParameters,
+  actionListExistingKey, actionListLimitJson, actionListLimitsMatch, parseActionListParameters,
 } from '@/lib/pm-action-list-parameters';
 
 type Session = NonNullable<ReturnType<typeof getSession>>;
@@ -213,7 +213,13 @@ export async function POST(request: NextRequest) {
         where: { componentId: { in: ids as string[] }, isActive: true },
         select: { id: true, componentId: true, name: true, parameterKey: true, inspectionType: true, normalRange: true },
       });
-      const byKey = new Map(existing.map(point => [point.componentId + ':' + actionListExistingKey(point), point]));
+      const byKey = new Map<string, (typeof existing)[number]>();
+      const ambiguousKeys = new Set<string>();
+      for (const point of existing) {
+        const key = point.componentId + ':' + actionListExistingKey(point);
+        if (byKey.has(key)) ambiguousKeys.add(key);
+        else byKey.set(key, point);
+      }
       const links: { pmTaskId: string; inspectionPointId: string; createdById: string }[] = [];
       const conflicts: string[] = [];
       let created = 0;
@@ -222,6 +228,11 @@ export async function POST(request: NextRequest) {
       for (const part of parts) {
         for (const parameter of parameters) {
           const key = part.id + ':' + parameter.key;
+          if (ambiguousKeys.has(key)) {
+            conflicts.push(part.componentCode + ' / ' + parameter.name +
+              ': multiple active checkpoints share this parameter key; review before mapping');
+            continue;
+          }
           const current = byKey.get(key);
           if (current) {
             // Never change an inspection method or a calibrated threshold with
@@ -231,7 +242,7 @@ export async function POST(request: NextRequest) {
               continue;
             }
             const requestedRange = actionListLimitJson(parameter);
-            if (current.normalRange !== requestedRange) {
+            if (!actionListLimitsMatch(current.normalRange, parameter)) {
               const savedReadings = reviseUnused
                 ? await tx.componentInspectionRecord.count({ where: { inspectionPointId: current.id } })
                 : 1;

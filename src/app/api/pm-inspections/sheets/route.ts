@@ -4,7 +4,7 @@ import { db } from '@/lib/db';
 import { getSession, hasPermission, isAdmin } from '@/lib/auth';
 import { getPlantScope, canAccessPlantStrict } from '@/lib/plant-scope';
 import { sameSheetScope, paperSheetProgress, isRecordablePaperPoint } from '@/lib/pm-paper-worksheet-issue';
-import { plannedPaperInspectionScope, type InspectionTaskPointLink } from '@/lib/pm-task-point-scope';
+import { partsWithMultipleInspectionTasks, plannedPaperInspectionScope, type InspectionTaskPointLink } from '@/lib/pm-task-point-scope';
 import { inspectionPurpose, plannedFieldDate } from '@/lib/pm-early-field-inspection';
 
 const select = { id: true, requestKey: true, reference: true, assetId: true, plantId: true,
@@ -91,7 +91,7 @@ export async function POST(request: NextRequest) {
     const assigned = await db.pmScheduleTask.findMany({
       where: { assetId, isActive: true, activityMode: 'inspection',
         equipmentState: { in: state === 'running' ? ['running'] : ['standstill','stopped'] },
-        pmTask: { is: { isActive: true } },
+        pmTask: { is: { isActive: true, plantId: asset.plantId } },
         OR: [{ scheduleId: null },{ schedule: { is: { isActive: true } } }] },
       select: { id: true, pmTaskId: true, componentId: true, component: { select: { assetId: true } } },
       take: 1501,
@@ -110,26 +110,47 @@ export async function POST(request: NextRequest) {
     }, { status: 422 });
     // Keep unconfigured rows visible on the printed page, but exclude
     // unrecordable legacy/missing-parameter checks from completion totals.
-    const linkRows = allPoints.length ? await db.pmInspectionTaskPoint.findMany({
-      where: { pmTaskId: { in: assigned.map((item) => item.pmTaskId) },
-        inspectionPointId: { in: allPoints.map((item) => item.id) } },
-      select: { pmTaskId: true, inspectionPointId: true },
+    // Same mapping scope as the checklist: a link in another operating state
+    // or to an inactive task must prevent unsafe legacy fallback.
+    const allLinks = allPoints.length ? await db.pmInspectionTaskPoint.findMany({
+      where: { inspectionPointId: { in: allPoints.map((item) => item.id) } },
+      select: { pmTaskId: true, inspectionPointId: true, pmTask: { select: { plantId: true } } },
+      take: 15001,
     }) : [];
+    if (allLinks.length > 15000) return NextResponse.json({
+      success: false, error: 'Too many task/checkpoint mappings for one sheet',
+    }, { status: 422 });
+    if (allLinks.some(link => link.pmTask.plantId !== asset.plantId)) return NextResponse.json({
+      success: false, error: 'An inspection checkpoint has an inconsistent plant association. Ask the planner to review the mapping.',
+    }, { status: 422 });
+    const linkRows = allLinks.map(({ pmTaskId, inspectionPointId }) => ({ pmTaskId, inspectionPointId }));
     const validAssignments = assigned.map((task) => ({
       pmTaskId: task.pmTaskId,
       componentId: task.component?.assetId === assetId ? task.componentId : null,
     }));
-    const scoped = plannedPaperInspectionScope(validAssignments, allPoints, linkRows);
+    const allStateAssignments = partIds.length ? await db.pmScheduleTask.findMany({
+      where: { assetId, isActive: true, activityMode: 'inspection',
+        equipmentState: { in: ['running', 'standstill', 'stopped'] },
+        componentId: { in: partIds },
+        pmTask: { is: { isActive: true, plantId: asset.plantId } },
+        OR: [{ scheduleId: null }, { schedule: { is: { isActive: true } } }] },
+      select: { componentId: true, pmTaskId: true }, take: 15001,
+    }) : [];
+    if (allStateAssignments.length > 15000) return NextResponse.json({
+      success: false, error: 'Too many cross-state inspection assignments for one sheet',
+    }, { status: 422 });
+    const sharedParts = partsWithMultipleInspectionTasks(allStateAssignments);
+    const scoped = plannedPaperInspectionScope(validAssignments, allPoints, linkRows, sharedParts);
     if (scoped.missingTaskMappings) return NextResponse.json({
       success: false,
-      error: scoped.missingTaskMappings + ' PM task(s) share parts but have no exact check mapping. Configure task/check associations before printing.',
+      error: scoped.missingTaskMappings + ' PM task(s) have no exact check mapping on shared or previously mapped parts. Configure task/check associations before printing.',
     }, { status: 422 });
     const recordableSet = new Set(allPoints.filter(isRecordablePaperPoint).map((point) => point.id));
     const verifiedPairs = scoped.pairs.filter((pair) => recordableSet.has(pair.inspectionPointId));
     const recordablePointIds = [...new Set(verifiedPairs.map((pair) => pair.inspectionPointId))];
     // A task-association change can preserve the union of points. Check
     // the task/point pairs as well, not only the unique point IDs.
-    const hasSharedPart = new Set(validAssignments.filter((a) => a.componentId).map((a) => a.componentId)).size
+    const hasSharedPart = sharedParts.size > 0 || new Set(validAssignments.filter((a) => a.componentId).map((a) => a.componentId)).size
       < validAssignments.filter((a) => a.componentId).length;
     if ((hasSharedPart && !requestPairs) || (requestPairs && !sameTaskPointPairs(verifiedPairs, requestPairs))) {
       return NextResponse.json({ success: false,

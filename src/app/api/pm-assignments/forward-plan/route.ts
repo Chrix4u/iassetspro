@@ -5,11 +5,12 @@ import { getSession, hasPermission, isAdmin } from '@/lib/auth';
 import { getUnavailableOperationalModules } from '@/lib/module-access.server';
 import { isPmPartTarget } from '@/lib/maintenance-target-policy';
 import { canAccessPlantStrict, getPlantScope } from '@/lib/plant-scope';
-import type { PmForwardTask, PmForwardBasis } from '@/lib/pm-forward-capacity';
+import { currentPmForwardCycleKey, type PmForwardTask, type PmForwardBasis } from '@/lib/pm-forward-capacity';
 
 const MAX_TASKS = 10000;
 const MAX_LINKED_EXECUTIONS = 30000;
-const CLOSED_WO_STATUSES = ['closed', 'verified', 'cancelled'];
+// A verified WO still owns its due cycle until the planner formally closes it.
+const CLOSED_WO_STATUSES = ['closed', 'cancelled'];
 
 /**
  * Read-only, plant-isolated, company-wide PM demand feed. Calendar and Meter
@@ -100,18 +101,24 @@ export async function GET(request: NextRequest) {
       }, { status: 422 });
     }
     const executionMap = new Map<string, (typeof executions)[number]>();
-    const keys = new Map(assignments.map((row) => [row.id, {
-      cycle: row.lastGeneratedCycleKey,
-      assetId: row.assetId,
-      plantId: row.asset.plantId,
-    }]));
+    const keys = new Map(assignments.map((row) => {
+      const cycle = currentPmForwardCycleKey(row);
+      return [row.id, {
+        // Recalculate the current configured due cycle; an old generated key
+        // may still be stored after closeout or a legitimate schedule change.
+        cycle: cycle && row.lastGeneratedCycleKey === cycle ? cycle : null,
+        assetId: row.assetId,
+        plantId: row.asset.plantId,
+      }] as const;
+    }));
     for (const execution of executions) {
       if (!execution.pmScheduleTaskId) continue;
       const task = keys.get(execution.pmScheduleTaskId);
       if (!task) continue;
       // A wrongly linked cross-plant work order must never be exposed in
       // another plant's planning view, even if the PM task itself is visible.
-      if (!execution.workOrder.plantId || task.plantId !== execution.workOrder.plantId) continue;
+      if (!execution.workOrder.plantId || task.plantId !== execution.workOrder.plantId
+        || CLOSED_WO_STATUSES.includes(execution.workOrder.status)) continue;
       if (task.assetId !== execution.workOrder.assetId || !task.cycle || execution.pmDueCycleKey !== task.cycle) continue;
       if (!executionMap.has(execution.pmScheduleTaskId)) {
         executionMap.set(execution.pmScheduleTaskId, execution);
@@ -160,3 +167,4 @@ export async function GET(request: NextRequest) {
     }, { status: 500 });
   }
 }
+

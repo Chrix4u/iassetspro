@@ -184,7 +184,7 @@ export function PmEnterpriseForwardPlan() {
           <Metric label="Overdue calendar tasks" value={plan.summary.overdueCalendar} warning={plan.summary.overdueCalendar>0}/>
           <Metric label="Meter thresholds reached" value={plan.summary.meterDueNow} warning={plan.summary.meterDueNow>0}/>
           <Metric label="High / critical due" value={plan.summary.highOrCriticalDue} warning={plan.summary.highOrCriticalDue>0}/>
-          <Metric label="Linked to open WO" value={plan.summary.linkedOpenWorkOrders}/>
+          <Metric label="Current-cycle WO linked" value={plan.summary.linkedOpenWorkOrders}/>
           <Metric label="No current-cycle WO link" value={plan.summary.awaitingWorkOrder} warning={plan.summary.awaitingWorkOrder>0}/>
           <Metric label="Due with unknown effort" value={plan.summary.unestimatedDueTasks} warning={plan.summary.unestimatedDueTasks>0}/>
         </div>
@@ -327,6 +327,8 @@ export function PmEnterpriseForwardPlan() {
                   <td className="px-3 py-2 align-top">
                     {item.openWorkOrder?<><p className="font-medium">{item.openWorkOrder.woNumber}</p>
                       <p className="text-muted-foreground">{item.openWorkOrder.status}</p>
+                      {['completed','verified'].includes(item.openWorkOrder.status) &&
+                        <p className="text-xs font-medium text-amber-700 dark:text-amber-300">Awaiting authorized closeout; due cycle unchanged.</p>}
                       <PmForwardWorkOrderReadiness workOrderId={item.openWorkOrder.id}
                         workOrderNumber={item.openWorkOrder.woNumber}/></>:
                       <span className="text-muted-foreground">No current-cycle WO link</span>}
@@ -366,3 +368,4 @@ function CapacityInput({label,value,min,max,onChange}:{
       onChange={(event)=>onChange(event.target.value)}/>
   </div>;
 }
+

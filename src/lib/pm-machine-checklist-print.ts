@@ -1,5 +1,6 @@
 import { parseInspectionLimits } from '@/lib/pm-inspection';
 import { actionListAcceptance } from '@/lib/pm-action-list-parameters';
+import { inspectionPointsForPart, inspectionTaskLabelsForPoint } from '@/lib/pm-task-point-scope';
 import type { MachineChecklistGroup, MachineChecklistTask } from '@/lib/pm-machine-checklist';
 
 export interface PrintableMachineInspectionData {
@@ -59,13 +60,15 @@ export function buildMachineInspectionPrintRows(
   const rows: PrintableMachineInspectionRow[] = [];
   for (const group of data.groups) {
     const assignedTasks = group.tasks.map(taskText).join('; ');
-    if (group.points.length === 0) {
+    const links = data.explicitTaskPointLinks || [];
+    const scoped = inspectionPointsForPart(group, links);
+    if (scoped.mappingRequired || scoped.points.length === 0) {
       rows.push({
         id: `unconfigured-${group.component.id}`,
         partCode: group.component.componentCode,
         partName: group.component.name,
         assignedTasks,
-        checkName: 'Inspection point not configured',
+        checkName: scoped.mappingRequired ? 'Exact task/check mapping required' : 'Inspection point not configured',
         method: '—',
         reference: 'Requires planner setup',
         actual: '', outcome: 'UNCONFIGURED', remarks: '', recordedAt: '',
@@ -73,7 +76,7 @@ export function buildMachineInspectionPrintRows(
       });
     }
 
-    for (const point of group.points) {
+    for (const point of scoped.points) {
       const limits = parseInspectionLimits(point.normalRange);
       const reference = point.inspectionType === 'measurement'
         ? (limits.min === null && limits.max === null
@@ -94,7 +97,7 @@ export function buildMachineInspectionPrintRows(
         id: point.id,
         partCode: group.component.componentCode,
         partName: group.component.name,
-        assignedTasks,
+        assignedTasks: inspectionTaskLabelsForPoint(group, point.id, links).join('; '),
         checkName: point.name,
         method: point.inspectionType,
         reference,
@@ -145,3 +148,4 @@ export function machineInspectionPrintSummary(rows: PrintableMachineInspectionRo
     unconfigured: rows.filter(row => row.requiresConfiguration).length,
   };
 }
+

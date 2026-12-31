@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MachineChecklistGroup, MachineChecklistPoint, MachineChecklistTask } from '@/lib/pm-machine-checklist';
-import { inspectionPointsForTask, inspectionTaskLabelsForPoint, missingInspectionTaskMappings, partsWithMultipleInspectionTasks, plannedPaperInspectionScope } from '@/lib/pm-task-point-scope';
+import { inspectionPointsForPart, inspectionPointsForTask, inspectionTaskLabelsForPoint, missingInspectionTaskMappings, partsWithMultipleInspectionTasks, plannedPaperInspectionScope } from '@/lib/pm-task-point-scope';
 
 const part = { id: 'bearing', name: 'Drive bearing', componentCode: 'C314-21-02', componentType: 'part' };
 const task = (id: string): MachineChecklistTask => ({
@@ -120,5 +120,17 @@ describe('task-scoped industrial inspection checks', () => {
       { pmTaskId: 'same', inspectionPointId: 'a-check' },
       { pmTaskId: 'same', inspectionPointId: 'b-check' },
     ]);
+  });
+  it('uses the identical safe union for part entry, save scope and exports', () => {
+    const single = { ...group, tasks: [task('temperature')], requiresExplicitTaskMapping: true };
+    const other = {pmTaskId:'vibration', inspectionPointId:'v'};
+    expect(inspectionPointsForPart(single, [other])).toEqual({points:[],mappingRequired:true});
+    const mapped = [{pmTaskId:'temperature',inspectionPointId:'t'},other];
+    expect(inspectionPointsForPart(single,mapped)).toEqual({points:[point('t')],mappingRequired:false});
+    expect(inspectionPointsForPart(group,mapped).points.map(p=>p.id)).toEqual(['t','v']);
+    expect(inspectionPointsForPart(group, [
+      ...mapped, {pmTaskId:'vibration',inspectionPointId:'t'},
+    ]).points.map(p=>p.id)).toEqual(['t','v']);
+    expect(inspectionPointsForPart({ ...group, tasks:[task('temperature')] }, []).points).toHaveLength(2);
   });
 });

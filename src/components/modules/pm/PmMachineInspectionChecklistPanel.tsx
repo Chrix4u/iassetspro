@@ -29,7 +29,7 @@ import { buildPaperInspectionTasks, type PaperInspectionTask } from '@/lib/pm-ma
 import { assessMachineInspectionReadiness } from '@/lib/pm-machine-inspection-readiness';
 import { isRecordablePaperPoint } from '@/lib/pm-paper-worksheet-issue';
 import {
-  inspectionPointsForTask, inspectionTaskLabelsForPoint, missingInspectionTaskMappings, type InspectionTaskPointLink,
+  inspectionPointsForPart, inspectionPointsForTask, inspectionTaskLabelsForPoint, missingInspectionTaskMappings, type InspectionTaskPointLink,
 } from '@/lib/pm-task-point-scope';
 import { PmInspectionTaskPointMapper } from './PmInspectionTaskPointMapper';
 import { PmActionListParameterSetup } from './PmActionListParameterSetup';
@@ -236,7 +236,8 @@ export function PmMachineInspectionChecklistPanel({
     pendingIssueKey.current = null;
   }, [assetId, equipmentState]);
 
-  const points = useMemo(() => data?.groups.flatMap((group) => group.points) || [], [data]);
+  const points = useMemo(() => data?.groups.flatMap((group) =>
+    inspectionPointsForPart(group, data.explicitTaskPointLinks || []).points) || [], [data]);
   const taskSections = useMemo(
     () => data ? buildPaperInspectionTasks(data.groups, data.generalTasks, data.explicitTaskPointLinks || []) : [],
     [data],
@@ -259,7 +260,10 @@ export function PmMachineInspectionChecklistPanel({
     });
   }, [activeIssuedSheet, data]);
   const readiness = useMemo(
-    () => data ? assessMachineInspectionReadiness(data.groups, data.generalTasks) : null,
+    () => data ? assessMachineInspectionReadiness(
+      data.groups.map(group => ({
+        ...group, points: inspectionPointsForPart(group, data.explicitTaskPointLinks || []).points,
+      })), data.generalTasks) : null,
     [data],
   );
   const setupPointIds = useMemo(
@@ -269,12 +273,10 @@ export function PmMachineInspectionChecklistPanel({
   const visibleGroups = useMemo(() => {
     if (!data) return [];
     if (!showSetupIssues) return data.groups;
-    return data.groups
-      .filter((group) => group.points.length === 0 || group.points.some((point) => setupPointIds.has(point.id)))
-      .map((group) => ({
-        ...group,
-        points: group.points.filter((point) => setupPointIds.has(point.id)),
-      }));
+    return data.groups.filter((group) => {
+      const scoped = inspectionPointsForPart(group, data.explicitTaskPointLinks || []);
+      return scoped.points.length === 0 || scoped.points.some(point => setupPointIds.has(point.id));
+    });
   }, [data, showSetupIssues, setupPointIds]);
   const filteredPartGroups = useMemo(() => {
     const term = partSearch.trim().toLowerCase();
@@ -290,11 +292,15 @@ export function PmMachineInspectionChecklistPanel({
     };
     if (!data) return [] as DisplayGroup[];
     if (entryLayout === 'part') {
-      return filteredPartGroups.map((group) => ({
-        ...group, paperTask: null, showTaskHeading: false, mappingRequired: false,
-      }));
+      return filteredPartGroups.map((group) => {
+        const scoped = inspectionPointsForPart(group, data.explicitTaskPointLinks || []);
+        return {
+          ...group, paperTask: null, showTaskHeading: false, mappingRequired: scoped.mappingRequired,
+          points: scoped.points.filter(point => !showSetupIssues || setupPointIds.has(point.id)),
+        };
+      });
     }
-    const sectionList = buildPaperInspectionTasks(filteredPartGroups, showSetupIssues ? [] : data.generalTasks)
+    const sectionList = buildPaperInspectionTasks(filteredPartGroups, showSetupIssues ? [] : data.generalTasks, data.explicitTaskPointLinks || [])
       .filter((section) => taskFilter === 'all' || section.id === taskFilter);
     const byPart = new Map(filteredPartGroups.map((group) => [group.component.id, group]));
     return sectionList.flatMap((section) => {
@@ -305,7 +311,7 @@ export function PmMachineInspectionChecklistPanel({
         const scoped = inspectionPointsForTask(source, section.id, data.explicitTaskPointLinks || []);
         return [{
           ...source,
-          points: scoped.points,
+          points: scoped.points.filter(point => !showSetupIssues || setupPointIds.has(point.id)),
           mappingRequired: scoped.mappingRequired,
           tasks: source.tasks.filter((assignment) => assignment.pmTask.id === section.id),
           paperTask: section,
@@ -313,7 +319,7 @@ export function PmMachineInspectionChecklistPanel({
         }];
       });
     });
-  }, [data, entryLayout, filteredPartGroups, showSetupIssues, taskFilter]);
+  }, [data, entryLayout, filteredPartGroups, showSetupIssues, setupPointIds, taskFilter]);
 
   const getDraft = (id: string): EntryState => entries[id] || EMPTY_DRAFT;
   const edit = (id: string, patch: Partial<EntryState>) => {
@@ -342,6 +348,11 @@ export function PmMachineInspectionChecklistPanel({
 
   const save = async (selected: MachineChecklistPoint[]) => {
     if (busy || !canRecord || selected.length === 0) return;
+    const allowedPointIds = new Set(points.map(point => point.id));
+    if (selected.some(point => !allowedPointIds.has(point.id))) {
+      toast.error('Inspection assignments changed. Refresh the checklist and enter only mapped checks.');
+      return;
+    }
     const snapshot = selected.map((point) => {
       const draft = { ...getDraft(point.id) };
       const outcome = point.inspectionType === 'measurement' && draft.outcome !== 'not_measured'
@@ -466,8 +477,10 @@ export function PmMachineInspectionChecklistPanel({
     ];
     for (const group of data.groups) {
       const allAssignedTasks = group.tasks.map((item) => `#${item.pmTask.taskNumber} ${item.pmTask.description}`).join('; ');
-      if (!group.points.length) rows.push([group.component.componentCode, group.component.name, allAssignedTasks, 'UNCONFIGURED']);
-      for (const point of group.points) {
+      const scoped = inspectionPointsForPart(group, data.explicitTaskPointLinks || []);
+      if (scoped.mappingRequired) rows.push([group.component.componentCode, group.component.name, allAssignedTasks, 'EXACT MAPPING REQUIRED']);
+      else if (!scoped.points.length) rows.push([group.component.componentCode, group.component.name, allAssignedTasks, 'UNCONFIGURED']);
+      for (const point of scoped.points) {
         const limits = parseInspectionLimits(point.normalRange);
         const taskLabels = inspectionTaskLabelsForPoint(group, point.id, data.explicitTaskPointLinks || []);
         rows.push([
@@ -555,7 +568,7 @@ export function PmMachineInspectionChecklistPanel({
           <Badge variant="outline">{data.totalAssignments} part/task assignments</Badge>
           <Badge variant="outline">{taskSections.reduce((sum, task) => sum + task.rows.length, 0)} value/observation rows on printout</Badge>
           <Badge variant="outline">{data.groups.length} registered parts</Badge>
-          <Badge variant="outline">{data.totalConfiguredPoints} configured checks</Badge>
+          <Badge variant="outline">{points.length} configured checks in this state</Badge>
           {data.unconfiguredTasks > 0 && <Badge variant="secondary">{data.unconfiguredTasks} tasks need part/check configuration</Badge>}
         </div>
         {readiness && (

@@ -150,7 +150,7 @@ export async function POST(request: NextRequest) {
     const recordablePointIds = [...new Set(verifiedPairs.map((pair) => pair.inspectionPointId))];
     // A task-association change can preserve the union of points. Check
     // the task/point pairs as well, not only the unique point IDs.
-    const hasSharedPart = new Set(validAssignments.filter((a) => a.componentId).map((a) => a.componentId)).size
+    const hasSharedPart = sharedParts.size > 0 || new Set(validAssignments.filter((a) => a.componentId).map((a) => a.componentId)).size
       < validAssignments.filter((a) => a.componentId).length;
     if ((hasSharedPart && !requestPairs) || (requestPairs && !sameTaskPointPairs(verifiedPairs, requestPairs))) {
       return NextResponse.json({ success: false,

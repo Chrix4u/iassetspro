@@ -31,4 +31,10 @@ describe('enterprise PM explicit task/measurement flow contracts', () => {
     expect(paper).toContain('taskPointSnapshot: JSON.stringify(verifiedPairs)');
     expect(paper).toContain('taskPointSnapshot: i.taskPointSnapshot ? JSON.parse(i.taskPointSnapshot) : null');
   });
+  it('uses exact task scope for the part view, bulk save, export and paper requests across states', () => {
+    expect(machine).toContain('inspectionPointsForPart(group, data.explicitTaskPointLinks || []).points');
+    expect(machine).toContain('if (selected.some(point => !allowedPointIds.has(point.id)))');
+    expect(machine).toContain('for (const point of scoped.points)');
+    expect(paper).toContain('const hasSharedPart = sharedParts.size > 0 ||');
+  });
 });

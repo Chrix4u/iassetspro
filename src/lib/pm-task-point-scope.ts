@@ -45,6 +45,21 @@ export function inspectionPointsForTask(
   return { points: group.points, mappingRequired: false, explicit: false };
 }
 
+/** Unique recordable scope for the selected state's tasks, independent of the
+ * UI layout. Keep the original group for mapping diagnostics/administration. */
+export function inspectionPointsForPart(
+  group: MachineChecklistGroup,
+  links: readonly InspectionTaskPointLink[],
+): { points: MachineChecklistPoint[]; mappingRequired: boolean } {
+  const tasks = [...new Set(group.tasks.map(task => task.pmTask.id))];
+  const perTask = tasks.map(taskId => inspectionPointsForTask(group, taskId, links));
+  const allowed = new Set(perTask.flatMap(result => result.points.map(point => point.id)));
+  return {
+    points: group.points.filter(point => allowed.has(point.id)),
+    mappingRequired: perTask.some(result => result.mappingRequired),
+  };
+}
+
 /** A physical checkpoint is exported once, with only the PM tasks actually
  * authorized for that checkpoint. Never label a measured value with every
  * task on its part when the stored associations are more specific.

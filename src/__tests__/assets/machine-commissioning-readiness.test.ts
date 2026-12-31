@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {componentInspectionPointNeedsReview,evaluateMachineCommissioningReadiness,type MachineReadinessEvidence} from '@/lib/assets/machine-commissioning-readiness';
+import {componentInspectionPointNeedsReview,configuredPmAssignmentMode,evaluateMachineCommissioningReadiness,type MachineReadinessEvidence} from '@/lib/assets/machine-commissioning-readiness';
 
 const empty:MachineReadinessEvidence={
   nameplate:{manufacturer:null,model:null,serial:null,aiDraft:false},
@@ -53,13 +53,24 @@ describe('witnessed machine commissioning preflight semantics',()=>{
     expect(state({...configured,componentInspectionPointsNeedingReview:1},'parameters').state).toBe('review');
   });
   it('distinguishes valid part measurement limits from invalid or specialized points',()=>{
-    const point={inspectionType:'measurement',description:'Manual 7',normalRange:'{"min":0,"max":null,"unit":"bar"}'};
+    const point={inspectionType:'measurement',parameterKey:'pressure',description:'Manual 7',normalRange:'{"min":0,"max":null,"unit":"bar"}'};
     expect(componentInspectionPointNeedsReview(point)).toBe(false);
     for(const normalRange of [null,'{}','broken','{"min":5,"max":2,"unit":"bar"}','{"min":true,"unit":"bar"}','{"max":5,"unit":""}'])
       expect(componentInspectionPointNeedsReview({...point,normalRange})).toBe(true);
     expect(componentInspectionPointNeedsReview({...point,description:' '})).toBe(true);
+    for(const parameterKey of [null,' ',''])expect(componentInspectionPointNeedsReview({...point,parameterKey})).toBe(true);
+    for(const normalRange of ['{"min":0,"max":10,"warningMin":11,"unit":"bar"}','{"min":0,"max":10,"warningMin":8,"warningMax":2,"unit":"bar"}','{"max":10,"warningMax":"5","unit":"bar"}'])expect(componentInspectionPointNeedsReview({...point,normalRange})).toBe(true);
     expect(componentInspectionPointNeedsReview({...point,inspectionType:'visual',normalRange:null})).toBe(false);
     expect(componentInspectionPointNeedsReview({...point,inspectionType:'ndt'})).toBe(true);
+  });
+  it('validates exact part and task ownership, calendar configuration and observed meter evidence',()=>{
+    const now=new Date('2026-12-31T12:00:00Z');
+    const task={componentId:'part',component:{id:'part',assetId:'asset',componentType:'part',lifecycleStatus:'operational'},pmTask:{plantId:'plant',isActive:true},schedule:null,basis:'calendar',maintenanceMode:'tbm',frequencyInterval:1,frequencyUnit:'days',nextDueDate:now,nextDueReading:null,meterName:null,assetMeter:null};
+    expect(configuredPmAssignmentMode('asset','plant',task,now)).toBe('calendar');
+    for(const patch of [{nextDueDate:null},{frequencyInterval:0},{frequencyUnit:'cycles'},{pmTask:{plantId:'other',isActive:true}},{pmTask:{plantId:'plant',isActive:false}}])expect(configuredPmAssignmentMode('asset','plant',{...task,...patch},now)).toBeNull();
+    const meter={...task,basis:'meter',maintenanceMode:'ubm',frequencyUnit:'hours',nextDueReading:500,meterName:'Runtime',assetMeter:{assetId:'asset',componentId:null,name:'Runtime',unit:'hours',isActive:true,lastReadingAt:now,currentValue:0}};
+    expect(configuredPmAssignmentMode('asset','plant',meter,now)).toBe('meter');
+    for(const patch of [{assetMeter:null},{nextDueReading:null},{nextDueReading:-1},{assetMeter:{...meter.assetMeter,componentId:'foreign'}},{assetMeter:{...meter.assetMeter,lastReadingAt:null}},{assetMeter:{...meter.assetMeter,lastReadingAt:new Date('2027-01-01')}},{assetMeter:{...meter.assetMeter,isActive:false}}])expect(configuredPmAssignmentMode('asset','plant',{...meter,...patch},now)).toBeNull();
   });
   it('never treats a proposed AI make/model or uncommissioned parts as engineer approved',()=>{
     const draft={...configured,

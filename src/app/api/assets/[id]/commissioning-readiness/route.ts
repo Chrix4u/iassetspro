@@ -7,7 +7,7 @@ import { isKnownPmFrequencyType } from '@/lib/pm-frequency';
 import { readMachineParameters } from '@/lib/asset-onboarding';
 import { machinePhotoViewpoint } from '@/lib/machine-photo-views';
 import { allowedProductionMeter, allowedRuntimeMeter } from '@/lib/production-shift-survey';
-import { componentInspectionPointNeedsReview, evaluateMachineCommissioningReadiness } from '@/lib/assets/machine-commissioning-readiness';
+import { componentInspectionPointNeedsReview, configuredPmAssignmentMode, evaluateMachineCommissioningReadiness } from '@/lib/assets/machine-commissioning-readiness';
 
 import { assertPrivateCadStorageReady, privateCadStorageRoot } from '@/lib/smart-anatomy/private-cad-storage';
 
@@ -70,7 +70,11 @@ export async function GET(request:NextRequest,{params}:{params:Promise<{id:strin
       db.assetModel.findMany({where:{assetId:id,filePath:{startsWith:'/api/smart-anatomy/models/'}},
         select:{isActive:true},take:500}),
       db.pmScheduleTask.findMany({where:{assetId:id,isActive:true},
-        select:{basis:true,maintenanceMode:true,pmType:true,pmTaskId:true,component:{select:{id:true,assetId:true,componentType:true,lifecycleStatus:true}},
+        select:{basis:true,maintenanceMode:true,pmType:true,pmTaskId:true,componentId:true,
+          frequencyInterval:true,frequencyUnit:true,nextDueDate:true,nextDueReading:true,meterName:true,
+          pmTask:{select:{plantId:true,isActive:true}},
+          assetMeter:{select:{assetId:true,componentId:true,name:true,unit:true,isActive:true,lastReadingAt:true,currentValue:true}},
+          component:{select:{id:true,assetId:true,componentType:true,lifecycleStatus:true}},
           schedule:{select:{assetId:true,isActive:true,componentId:true}}}}),
       db.pmSchedule.findMany({where:{assetId:id,isActive:true},
         select:{recurrenceAuthority:true,frequencyType:true,frequencyValue:true,component:{select:{id:true,assetId:true,componentType:true,lifecycleStatus:true}}}}),
@@ -85,7 +89,7 @@ export async function GET(request:NextRequest,{params}:{params:Promise<{id:strin
       }}),
       db.productionShiftRecord.count({where:{assetId:id,status:'approved'}}),
       db.componentInspectionPoint.findMany({where:{isActive:true,component:{assetId:id,lifecycleStatus:{not:'decommissioned'}}},
-        select:{inspectionType:true,description:true,normalRange:true}}),
+        select:{inspectionType:true,description:true,normalRange:true,parameterKey:true}}),
     ]);
     let specification:Record<string,unknown>={};
     try {
@@ -109,11 +113,12 @@ export async function GET(request:NextRequest,{params}:{params:Promise<{id:strin
       try{await assertPrivateCadStorageReady(cadRoot);cadStorageState='ready';}
       catch{cadStorageState='unsafe';}
     }
-    const eligiblePm=pm.filter(task=>isPmPartTarget(id,task.component)&&(!task.schedule||(task.schedule.isActive&&task.schedule.assetId===id&&task.schedule.componentId===task.component?.id)));
-    // Match the actual due engine: direct assignments use basis; linked legacy
-    // tasks use maintenanceMode. Never normalize unsupported historical cadence.
-    const calendarPm=eligiblePm.filter(task=>task.schedule?task.maintenanceMode==='tbm':task.basis==='calendar').length;
-    const meterPm=eligiblePm.filter(task=>task.schedule?task.maintenanceMode==='ubm':task.basis==='meter').length;
+    // Match the actual direct/scheduled due engine and also require the data
+    // it needs to generate work. Legacy or missing meter evidence is reviewable.
+    const observedNow=new Date();
+    const pmModes=pm.map(task=>configuredPmAssignmentMode(id,asset.plantId,task,observedNow));
+    const calendarPm=pmModes.filter(mode=>mode==='calendar').length;
+    const meterPm=pmModes.filter(mode=>mode==='meter').length;
     const pmTargetsNeedingReview=pm.length-calendarPm-meterPm+legacySchedules.filter(schedule=>
       !isPmPartTarget(id,schedule.component)||
       !['legacy_header','task'].includes(schedule.recurrenceAuthority)||

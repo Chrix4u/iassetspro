@@ -3,7 +3,7 @@ import type { Prisma } from '@prisma/client';
 const DAY_MS = 86_400_000;
 
 /** This is a synthetic E2E-only policy, never a customer licensing operation. */
-export function assertIsolatedPlatformE2eDatabase(env: NodeJS.ProcessEnv): string {
+export function assertIsolatedPlatformE2eDatabase(env: Readonly<Record<string, string | undefined>>): string {
   if (env.CI !== 'true' || env.IASSETSPRO_PLATFORM_E2E_FIXTURE !== '1') {
     throw new Error('Explicit CI-only platform fixture authorization is required');
   }

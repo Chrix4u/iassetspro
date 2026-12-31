@@ -54,6 +54,27 @@ describe('task-scoped industrial inspection checks', () => {
     expect(inspectionPointsForTask(single, 'temperature', [{ pmTaskId: 'temperature', inspectionPointId: 't' }])
       .points.map((p) => p.id)).toEqual(['t']);
   });
+  it('blocks single-state fallback when a point is mapped to an absent or inactive task', () => {
+    const single = { ...group, tasks: [task('temperature')] };
+    const otherState = [{pmTaskId:'vibration',inspectionPointId:'v'}];
+    expect(inspectionPointsForTask(single,'temperature',otherState)).toMatchObject({
+      points: [], mappingRequired: true, explicit: false,
+    });
+    expect(missingInspectionTaskMappings([single], otherState)).toEqual({
+      partCount:1, taskCount:1, firstComponentId:'bearing',
+    });
+    expect(inspectionTaskLabelsForPoint(single,'v',otherState)).toEqual([]);
+    const assignments = [{pmTaskId:'temperature',componentId:'bearing'}];
+    const points = [{id:'t',componentId:'bearing'},{id:'v',componentId:'bearing'}];
+    expect(plannedPaperInspectionScope(assignments,points,otherState)).toEqual({
+      pointIds:[],pairs:[],missingTaskMappings:1,
+    });
+    const explicit = [...otherState,{pmTaskId:'temperature',inspectionPointId:'t'}];
+    expect(inspectionPointsForTask(single,'temperature',explicit).points.map(p => p.id)).toEqual(['t']);
+    expect(plannedPaperInspectionScope(assignments,points,explicit)).toEqual({
+      pointIds:['t'],pairs:[{pmTaskId:'temperature',inspectionPointId:'t'}],missingTaskMappings:0,
+    });
+  });
   it('server paper scope rejects missing shared-part assignments and deduplicates recorded point IDs', () => {
     const assignments = [{ pmTaskId: 'temperature', componentId: 'bearing' }, { pmTaskId: 'vibration', componentId: 'bearing' }];
     const points = [{ id: 't', componentId: 'bearing' }, { id: 'v', componentId: 'bearing' }];

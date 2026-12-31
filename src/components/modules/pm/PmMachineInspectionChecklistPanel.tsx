@@ -156,7 +156,7 @@ export function PmMachineInspectionChecklistPanel({
     }
     const unresolved = missingInspectionTaskMappings(data.groups, data.explicitTaskPointLinks || []);
     if (unresolved.taskCount) {
-      toast.error(unresolved.taskCount + ' shared-part PM tasks need exact inspection-check mapping before the paper sheet can be issued.');
+      toast.error(unresolved.taskCount + ' PM task(s) on shared or previously mapped parts need exact inspection-check mapping before issue.');
       if (canPlan) setMappingPartId(unresolved.firstComponentId);
       return;
     }
@@ -579,7 +579,7 @@ export function PmMachineInspectionChecklistPanel({
           <div role="note" className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300/70 p-3 text-xs text-amber-800 dark:text-amber-300"
             data-testid="pm-shared-check-task-warning">
             <p className="min-w-0 flex-1 break-words">
-              {unresolvedMapping.taskCount} task(s) across {unresolvedMapping.partCount} shared part(s)
+              {unresolvedMapping.taskCount} task(s) across {unresolvedMapping.partCount} part(s)
               still need explicit inspection-check mapping. Do not print or guess readings for those tasks.
             </p>
             {canPlan && unresolvedMapping.firstComponentId && <Button size="sm" variant="outline"

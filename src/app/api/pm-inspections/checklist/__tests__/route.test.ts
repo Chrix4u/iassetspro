@@ -25,6 +25,7 @@ vi.mock('@/lib/db', () => ({
 }));
 
 import { GET } from '@/app/api/pm-inspections/checklist/route';
+import { missingInspectionTaskMappings } from '@/lib/pm-task-point-scope';
 
 function request(assetId = 'asset-1', equipmentState = 'running') {
   const params = new URLSearchParams({ assetId, equipmentState });
@@ -101,6 +102,34 @@ describe('generated machine inspection checklist (read-only, plant-scoped)', () 
     }));
   });
 
+  it('retains same-plant links outside the visible operating state so fallback cannot misattribute a checkpoint', async () => {
+    mocks.links.mockResolvedValue([{pmTaskId:'standstill-task',inspectionPointId:'vib',pmTask:{plantId:'plant-1'}}]);
+    const response=await get();
+    expect(response.status).toBe(200);
+    expect(mocks.links).toHaveBeenCalledWith(expect.objectContaining({
+      where:{inspectionPointId:{in:['vib']}},
+      take:15001,
+    }));
+    expect(response.body.data.explicitTaskPointLinks).toEqual([{pmTaskId:'standstill-task',inspectionPointId:'vib'}]);
+    expect(missingInspectionTaskMappings(response.body.data.groups,response.body.data.explicitTaskPointLinks))
+      .toMatchObject({partCount:1,taskCount:1});
+  });
+  it('fails closed without exposing foreign-plant mapping identifiers', async () => {
+    mocks.links.mockResolvedValue([{pmTaskId:'foreign-task',inspectionPointId:'vib',pmTask:{plantId:'plant-2'}}]);
+    const response=await get();
+    expect(response.status).toBe(422);
+    expect(response.body.error).toMatch(/inconsistent plant/);
+    expect(JSON.stringify(response.body)).not.toContain('foreign-task');
+    expect(JSON.stringify(response.body)).not.toContain('plant-2');
+  });
+  it('refuses incomplete link lists when the safe mapping bound is exceeded', async () => {
+    mocks.links.mockResolvedValue(Array.from({length:15001},(_,i)=>({
+      pmTaskId:'task-'+i,inspectionPointId:'vib',pmTask:{plantId:'plant-1'},
+    })));
+    const response=await get();
+    expect(response.status).toBe(422);
+    expect(response.body.error).toMatch(/Too many task\/checkpoint mappings/);
+  });
   it('normalizes the legacy stopped mode into standstill', async () => {
     mocks.tasks.mockResolvedValueOnce([{
       id: 'assgn-2', componentId: null, component: null,

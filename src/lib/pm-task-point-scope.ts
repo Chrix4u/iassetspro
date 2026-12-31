@@ -5,7 +5,9 @@ export interface InspectionTaskPointLink {
   inspectionPointId: string;
 }
 
-/** Only a single-task part has an unambiguous legacy point-to-task association. */
+/** Legacy fallback is allowed only for a single visible task on a completely
+ * unmapped part. An explicit link to any other task (including another operating
+ * state or a historical task) is evidence that inference is unsafe. */
 export function inspectionPointsForTask(
   group: MachineChecklistGroup,
   pmTaskId: string,
@@ -20,7 +22,8 @@ export function inspectionPointsForTask(
   if (mapped.size) {
     return { points: group.points.filter((point) => mapped.has(point.id)), mappingRequired: false, explicit: true };
   }
-  if (assignedIds.size > 1 && group.points.length) {
+  const hasExplicitLink = links.some(link => ownIds.has(link.inspectionPointId));
+  if (group.points.length && (assignedIds.size > 1 || hasExplicitLink)) {
     return { points: [], mappingRequired: true, explicit: false };
   }
   return { points: group.points, mappingRequired: false, explicit: false };
@@ -59,7 +62,6 @@ export function missingInspectionTaskMappings(
   for (const group of groups) {
     if (!group.points.length) continue;
     const ids = [...new Set(group.tasks.map((task) => task.pmTask.id))];
-    if (ids.length <= 1) continue;
     const missing = ids.filter((id) => inspectionPointsForTask(group, id, links).mappingRequired).length;
     if (missing) {
       partCount += 1;
@@ -95,10 +97,11 @@ export function plannedPaperInspectionScope<
   for (const [componentId, taskIds] of tasksByPart) {
     const partPoints = pointsByPart.get(componentId) || [];
     const pointSet = new Set(partPoints.map((point) => point.id));
+    const hasExplicitLink = links.some(link => pointSet.has(link.inspectionPointId));
     for (const pmTaskId of taskIds) {
       const explicitlySelected = new Set(links.filter((link) =>
         link.pmTaskId === pmTaskId && pointSet.has(link.inspectionPointId)).map((link) => link.inspectionPointId));
-      if (taskIds.size > 1 && partPoints.length && !explicitlySelected.size) {
+      if (partPoints.length && !explicitlySelected.size && (taskIds.size > 1 || hasExplicitLink)) {
         missingTaskMappings += 1;
         continue;
       }

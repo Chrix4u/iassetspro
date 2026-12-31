@@ -55,7 +55,7 @@ export async function GET(request: NextRequest) {
       isActive: true,
       activityMode: 'inspection',
       equipmentState: { in: equipmentState === 'running' ? ['running'] : ['standstill', 'stopped'] },
-      pmTask: { is: { isActive: true } },
+      pmTask: { is: { isActive: true, plantId: asset.plantId } },
       OR: [
         { scheduleId: null },
         { schedule: { is: { isActive: true } } },
@@ -213,18 +213,26 @@ export async function GET(request: NextRequest) {
         : null,
       openCorrectiveWorkOrder: openByPoint.get(point.id) || null,
     }));
-    // Return only explicit links for already-authorized tasks and checkpoints.
-    // Existing paper and digital capture remain unchanged until the planner
-    // deliberately maps task instructions to the exact configured checks.
-    const explicitTaskPointLinks = items.length && assignments.length
+    // Inspect all links on the authorized machine's points, including links to
+    // tasks in the other operating state or inactive tasks. Hiding those links
+    // would make a single visible task appear eligible for legacy fallback.
+    const checkpointLinks = items.length && assignments.length
       ? await db.pmInspectionTaskPoint.findMany({
         where: {
-          pmTaskId: { in: assignments.map((assignment) => assignment.pmTaskId) },
           inspectionPointId: { in: items.map((point) => point.id) },
         },
-        select: { pmTaskId: true, inspectionPointId: true },
+        select: { pmTaskId: true, inspectionPointId: true, pmTask: { select: { plantId: true } } },
+        take: 15001,
       })
       : [];
+    if (checkpointLinks.length > 15000) return NextResponse.json({
+      success: false, error: 'Too many task/checkpoint mappings; split the machine checklist scope.',
+    }, { status: 422 });
+    if (checkpointLinks.some(link => link.pmTask.plantId !== asset.plantId)) return NextResponse.json({
+      success: false, error: 'An inspection checkpoint has an inconsistent plant association. Ask the planner to review the mapping.',
+    }, { status: 422 });
+    // Return no other-plant identifiers or task metadata.
+    const explicitTaskPointLinks = checkpointLinks.map(({ pmTaskId, inspectionPointId }) => ({ pmTaskId, inspectionPointId }));
     const grouped = groupMachineInspectionChecklist(tasks, items);
     return NextResponse.json({
       success: true,

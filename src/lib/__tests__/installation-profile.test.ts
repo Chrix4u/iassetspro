@@ -19,7 +19,7 @@ describe('deployment-owned Repairs pilot entitlement',()=>{
  it('hides all nonpilot page aliases and controls even if the client module set otherwise allows them',()=>{
   const set=new Set([...REPAIRS_PILOT_MODULES,REPAIRS_PILOT_MARKER,'pm_schedules','production']);
   for(const page of Object.keys(PAGE_MODULES).filter(p=>!REPAIRS_PILOT_PAGES.has(p)))expect(pageModuleIsEnabled(page,set),page).toBe(false);
-  for(const page of ['maintenance-work-orders','maintenance-requests','planner-workbench','repairs-material-requests','repairs-tool-requests','repairs-reports','inventory-items','asset-detail'])expect(pageModuleIsEnabled(page,set),page).toBe(true);
+  for(const page of ['maintenance-work-orders','maintenance-requests','planner-workbench','repairs-material-requests','repairs-tool-requests','repairs-reports','inventory-items','asset-detail','settings-modules'])expect(pageModuleIsEnabled(page,set),page).toBe(true);
   expect(pageModuleIsEnabled('pm-schedules',new Set(['pm_schedules','assets']))).toBe(true);
  });
  it.each(['/api/pm-assignments','/api/pm-tasks','/api/pm-templates','/api/pm-triggers/evaluate','/api/pm-guide','/api/pm-automation/status','/api/pm-schedules/check-due-cron','/api/pm-inspections','/api/work-orders/abc/pm-planning-readiness','/api/work-orders/abc/claim-planning','/api/assets/ai-generate','/api/assets/onboard-bulk','/api/assets/abc/meters','/api/component-registry/abc/inspections','/api/ai/copilot','/api/v1/work-orders','/api/sync','/api/admin','/api/backups','/api/production-orders','/api/reports/maintenance'])('denies hidden route %s for reads and writes',(path)=>{

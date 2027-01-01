@@ -125,11 +125,11 @@ describe('PM shutdown bundling', () => {
     expect(() => assertCompatiblePmBundle([item({ id: 'a' }), item({ id: 'b', inspectionType: 'running' })], 7)).toThrow(/Running.*Standstill|inspection/i);
   });
 
-  it('creates one Standstill WO for due and planned-early TBM work with original due provenance', async () => {
+  it.each(['tbm','cbm','ubm'])('creates a Standstill WO for due and planned-early calendar %s work with original due provenance', async (classification) => {
     const row = assignment();
     const plannedEarlyRow = assignment({
       id: 'pm-2',
-      pmTaskId: 'task-2',
+      pmTaskId: 'task-2', pmType: classification, maintenanceMode: classification, basis:'calendar',
       nextDueDate: new Date('2026-11-02T00:00:00.000Z'),
       pmTask: { id: 'task-2', taskNumber: 102, description: 'Lubricate bearing', taskType: 'lubrication' },
     });
@@ -165,7 +165,8 @@ describe('PM shutdown bundling', () => {
     });
 
     expect(tx.workOrder.create).toHaveBeenCalledWith({ data: expect.objectContaining({
-      assetId: 'asset-1', type: 'preventive', status: 'waiting_shutdown', plannerId: 'planner-1',
+      assetId: 'asset-1', type: 'preventive', status: 'draft', plannerId: 'planner-1',
+      safetyNotes: expect.stringContaining('standstill'),
       plannedStart: new Date('2026-11-01T08:00:00.000Z'),
     }) });
     expect(tx.workOrderComponent.upsert).toHaveBeenCalledWith(expect.objectContaining({
@@ -277,7 +278,7 @@ describe('PM shutdown bundling', () => {
     expect(result.checked).toBe(4);
     expect(result.generated).toBe(3);
     expect(tx.workOrder.create).toHaveBeenCalledTimes(3);
-    expect(tx.workOrder.create.mock.calls.map((call: any[]) => call[0].data.status).sort()).toEqual(['draft', 'waiting_shutdown', 'waiting_shutdown']);
+    expect(tx.workOrder.create.mock.calls.map((call: any[]) => call[0].data.status).sort()).toEqual(['draft', 'draft', 'draft']);
     const materializedIds = mocks.materialize.mock.calls.flatMap((call) => call[2].map((candidate: any) => candidate.task.id)).sort();
     expect(materializedIds).toEqual(['pm-running', 'pm-standstill', 'pm-standstill-old']);
     expect(materializedIds).not.toContain('pm-future');

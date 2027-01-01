@@ -82,13 +82,13 @@ function buildTechnicalPath(
 }
 
 function planningAt(task: PmScheduleTask, due: ScheduledTaskDueResult, now: Date): Date | null {
-  if (task.maintenanceMode === 'tbm') return task.nextDueDate ? new Date(task.nextDueDate) : null;
+  if (task.basis === 'calendar') return task.nextDueDate ? new Date(task.nextDueDate) : null;
   return due.due ? now : null;
 }
 
 function dueStatus(task: PmScheduleTask, due: ScheduledTaskDueResult, windowEnd: Date): PmRollupDueStatus {
   if (due.due) return 'due';
-  if (task.maintenanceMode === 'tbm' && task.nextDueDate && task.nextDueDate.getTime() <= windowEnd.getTime()) return 'near_due';
+  if (task.basis === 'calendar' && due.reason === 'tbm_not_due' && task.nextDueDate && task.nextDueDate.getTime() <= windowEnd.getTime()) return 'near_due';
   return 'not_due';
 }
 
@@ -180,7 +180,7 @@ export async function getPmMachineRollup(input: {
       planningAt: planningAt(row as PmScheduleTask, due, now),
       isBundleEligible: validPart&&Boolean(due.dueCycleKey) && (
         status === 'due'
-        || (status === 'near_due' && row.maintenanceMode === 'tbm')
+        || (status === 'near_due' && row.basis === 'calendar')
       ),
       blockingWorkOrderId: null,
     });

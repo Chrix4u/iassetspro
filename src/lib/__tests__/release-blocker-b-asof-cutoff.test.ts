@@ -70,10 +70,11 @@ describe('release blocker B — injectable asOf cutoff for open outages', () => 
   });
 
   it('default asOf = now: an open outage that started in the past counts real elapsed time only', () => {
-    const occurred = new Date(Date.now() - 30 * 60000); // 30 minutes ago
+    const now = Date.now();
+    const occurred = new Date(now - 30 * 60000); // 30 minutes ago
     const m = computeMachineDowntimeInPeriod(
       [{ ...breakdown, occurredAt: occurred }],
-      { since: d('2026-11-01T00:00Z'), until: d('2027-01-01T00:00Z') },
+      { since: new Date(now - 60 * 60000), until: new Date(now + 60 * 60000) },
     );
     expect(m.get('m1')?.downtimeMinutes).toBeGreaterThanOrEqual(30);
     expect(m.get('m1')?.downtimeMinutes).toBeLessThan(60); // ~30 min, not 26 days

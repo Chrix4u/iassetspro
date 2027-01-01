@@ -67,15 +67,18 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: true, data: assignments }, { status: 201 });
     }
 
-    const assignment = await createPmAssignment(db, { plantId: asset.plantId, actorId: session.userId, input: body });
-    await db.auditLog.create({
-      data: {
-        userId: session.userId,
-        action: 'create',
-        entityType: 'pm_assignment',
-        entityId: assignment.id,
-        newValues: JSON.stringify({ assetId: assignment.assetId, componentId: assignment.componentId, pmTaskId: assignment.pmTaskId, pmType: assignment.pmType }),
-      },
+    const assignment = await db.$transaction(async (tx) => {
+      const created = await createPmAssignment(tx, { plantId: asset.plantId, actorId: session.userId, input: body });
+      await tx.auditLog.create({
+        data: {
+          userId: session.userId,
+          action: 'create',
+          entityType: 'pm_assignment',
+          entityId: created.id,
+          newValues: JSON.stringify({ assetId: created.assetId, componentId: created.componentId, pmTaskId: created.pmTaskId, pmType: created.pmType }),
+        },
+      });
+      return created;
     });
     return NextResponse.json({ success: true, data: assignment }, { status: 201 });
   } catch (error: unknown) {

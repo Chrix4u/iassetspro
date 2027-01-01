@@ -100,6 +100,7 @@ async function upsertStatusTransition(
 const UAT_USERS: UatUserDef[] = [
   { username: 'uat_requester', fullName: 'UAT Requester', email: 'uat_requester@test.com', roleSlugs: ['requester', 'production_operator'], plantCodes: ['PLANT-A', 'PLANT-B'], isPrimaryPlant: 'PLANT-A' },
   { username: 'uat_supervisor', fullName: 'UAT Supervisor', email: 'uat_supervisor@test.com', roleSlugs: ['maintenance_supervisor'], plantCodes: ['PLANT-A', 'PLANT-B'], isPrimaryPlant: 'PLANT-A' },
+  { username: 'uat_maintenance_manager', fullName: 'UAT Maintenance Manager', email: 'uat_maintenance_manager@test.com', roleSlugs: ['maintenance_manager'], plantCodes: ['PLANT-A'], isPrimaryPlant: 'PLANT-A' },
   { username: 'uat_planner', fullName: 'UAT Planner', email: 'uat_planner@test.com', roleSlugs: ['planner', 'maintenance_planner'], plantCodes: ['PLANT-A', 'PLANT-B'], isPrimaryPlant: 'PLANT-A' },
   { username: 'uat_tech_single', fullName: 'UAT Tech Single', email: 'uat_tech_single@test.com', roleSlugs: ['maintenance_technician'], plantCodes: ['PLANT-A', 'PLANT-B'], isPrimaryPlant: 'PLANT-A', primaryTrade: 'Mechanical' },
   { username: 'uat_tech_leader', fullName: 'UAT Tech Leader', email: 'uat_tech_leader@test.com', roleSlugs: ['team_leader', 'maintenance_technician'], plantCodes: ['PLANT-A', 'PLANT-B'], isPrimaryPlant: 'PLANT-A', primaryTrade: 'Mechanical' },

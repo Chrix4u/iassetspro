@@ -60,24 +60,25 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     }
     const patch = await request.json();
     const merged = { ...existingInput(scoped.assignment), ...patch };
-    const updated = await updatePmAssignment(db, {
-      id,
-      plantId: scoped.assignment.asset.plantId,
-      actorId: scoped.session.userId,
-      input: merged,
-    });
-    await db.auditLog.create({
-      data: {
-        userId: scoped.session.userId,
-        action: 'update',
-        entityType: 'pm_assignment',
-        entityId: id,
-        oldValues: JSON.stringify(existingInput(scoped.assignment)),
-        newValues: JSON.stringify(patch),
-      },
+    const updated = await db.$transaction(async (tx) => {
+      const revised = await updatePmAssignment(tx, {
+        id, plantId: scoped.assignment.asset.plantId, actorId: scoped.session.userId,
+        input: merged, previous: scoped.assignment,
+      });
+      await tx.auditLog.create({
+        data: {
+          userId: scoped.session.userId, action: 'update', entityType: 'pm_assignment', entityId: id,
+          oldValues: JSON.stringify(existingInput(scoped.assignment)),
+          newValues: JSON.stringify(patch),
+        },
+      });
+      return revised;
     });
     return NextResponse.json({ success: true, data: updated });
   } catch (error: unknown) {
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'P2025') {
+      return NextResponse.json({ success: false, error: 'PM assignment changed. Refresh before editing again.' }, { status: 409 });
+    }
     const message = error instanceof Error ? error.message : 'Failed to update PM assignment';
     return NextResponse.json({ success: false, error: message }, { status: /required|must|invalid|belong|active|positive|greater/i.test(message) ? 400 : 500 });
   }
@@ -91,19 +92,24 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
     if (!isAdmin(scoped.session) && !hasPermission(scoped.session, 'pm_schedules.update') && !hasPermission(scoped.session, 'work_orders.update')) {
       return NextResponse.json({ success: false, error: 'Insufficient permissions' }, { status: 403 });
     }
-    const updated = await db.pmScheduleTask.update({ where: { id }, data: { isActive: false } });
-    await db.auditLog.create({
-      data: {
-        userId: scoped.session.userId,
-        action: 'deactivate',
-        entityType: 'pm_assignment',
-        entityId: id,
-        oldValues: JSON.stringify({ isActive: scoped.assignment.isActive }),
-        newValues: JSON.stringify({ isActive: false }),
-      },
+    const updated = await db.$transaction(async (tx) => {
+      const revised = await tx.pmScheduleTask.update({
+        where: { id, updatedAt: scoped.assignment.updatedAt }, data: { isActive: false },
+      });
+      await tx.auditLog.create({
+        data: {
+          userId: scoped.session.userId, action: 'deactivate', entityType: 'pm_assignment', entityId: id,
+          oldValues: JSON.stringify({ isActive: scoped.assignment.isActive }),
+          newValues: JSON.stringify({ isActive: false }),
+        },
+      });
+      return revised;
     });
     return NextResponse.json({ success: true, data: updated });
   } catch (error: unknown) {
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'P2025') {
+      return NextResponse.json({ success: false, error: 'PM assignment changed. Refresh before deactivating.' }, { status: 409 });
+    }
     return NextResponse.json({ success: false, error: error instanceof Error ? error.message : 'Failed to deactivate PM assignment' }, { status: 500 });
   }
 }

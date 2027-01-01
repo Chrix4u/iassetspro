@@ -32,6 +32,9 @@ export async function PATCH(request: NextRequest) {
     });
     return NextResponse.json({ success: true, data });
   } catch (error: unknown) {
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'P2025') {
+      return NextResponse.json({ success: false, error: 'PM assignment changed. Refresh before saving the target.' }, { status: 409 });
+    }
     const message = error instanceof Error ? error.message : 'Failed to update PM target';
     return NextResponse.json({ success: false, error: message }, { status: /required|must|invalid|belong|active|positive|greater|target/i.test(message) ? 400 : 500 });
   }

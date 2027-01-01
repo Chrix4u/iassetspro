@@ -270,7 +270,13 @@ async function materializePmAssignmentBundleInTransaction(
       description: `Direct PM work bundle for ${asset.name || asset.assetTag}.\n\nPM Assignments:\n${lines.join('\n')}`,
       type: 'preventive',
       priority: 'medium',
-      status: inspectionType === 'standstill' ? 'waiting_shutdown' : 'draft',
+      // A newly generated order is not an active technician session.
+      // waiting_shutdown is an execution pause (after in_progress), not a
+      // planning status; it has no valid path to initial assignment.
+      status: 'draft',
+      ...(inspectionType === 'standstill' ? {
+        safetyNotes: 'Standstill PM: confirm the machine is at standstill and all required isolation, LOTO and permits are in place before starting work. Do not proceed if shutdown is unavailable.',
+      } : {}),
       assetId: input.assetId,
       assetName: asset.name,
       ...input.locationSnapshot,

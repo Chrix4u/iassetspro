@@ -165,7 +165,8 @@ describe('PM shutdown bundling', () => {
     });
 
     expect(tx.workOrder.create).toHaveBeenCalledWith({ data: expect.objectContaining({
-      assetId: 'asset-1', type: 'preventive', status: 'waiting_shutdown', plannerId: 'planner-1',
+      assetId: 'asset-1', type: 'preventive', status: 'draft', plannerId: 'planner-1',
+      safetyNotes: expect.stringContaining('standstill'),
       plannedStart: new Date('2026-11-01T08:00:00.000Z'),
     }) });
     expect(tx.workOrderComponent.upsert).toHaveBeenCalledWith(expect.objectContaining({
@@ -277,7 +278,7 @@ describe('PM shutdown bundling', () => {
     expect(result.checked).toBe(4);
     expect(result.generated).toBe(3);
     expect(tx.workOrder.create).toHaveBeenCalledTimes(3);
-    expect(tx.workOrder.create.mock.calls.map((call: any[]) => call[0].data.status).sort()).toEqual(['draft', 'waiting_shutdown', 'waiting_shutdown']);
+    expect(tx.workOrder.create.mock.calls.map((call: any[]) => call[0].data.status).sort()).toEqual(['draft', 'draft', 'draft']);
     const materializedIds = mocks.materialize.mock.calls.flatMap((call) => call[2].map((candidate: any) => candidate.task.id)).sort();
     expect(materializedIds).toEqual(['pm-running', 'pm-standstill', 'pm-standstill-old']);
     expect(materializedIds).not.toContain('pm-future');

@@ -81,6 +81,12 @@ test('PM: fresh machine direct meter and calendar assignments survive edits, clo
     const wo = await plannerCall('GET',`/api/work-orders/${woId}`,undefined);
     expect(wo.assetId).toBe(asset.id);
     expect(wo.pmScheduleId ?? null).toBeNull();
+    expect(wo.status).toBe('draft');
+    expect(wo.safetyNotes).toContain('standstill');
+    const unassigned = await apiCall(technician,'POST',`/api/work-orders/${woId}/start`,{});
+    expect(unassigned.status).toBeGreaterThanOrEqual(400);
+    expect(unassigned.status).toBeLessThan(500);
+    expect((await plannerCall('GET',`/api/work-orders/${woId}`,undefined)).status).toBe('draft');
     await assignWO(planner,woId,{assignedTo:techId,assignedSupervisorId:supervisorId,teamLeaderId:techId,teamMembers:[{userId:techId,role:'team_leader'}]});
     await startWO(technician,woId);
     const tasks = await apiCall(technician,'GET',`/api/work-orders/${woId}/tasks`);

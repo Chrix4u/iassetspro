@@ -125,11 +125,11 @@ describe('PM shutdown bundling', () => {
     expect(() => assertCompatiblePmBundle([item({ id: 'a' }), item({ id: 'b', inspectionType: 'running' })], 7)).toThrow(/Running.*Standstill|inspection/i);
   });
 
-  it('creates one Standstill WO for due and planned-early TBM work with original due provenance', async () => {
+  it.each(['tbm','cbm','ubm'])('creates a Standstill WO for due and planned-early calendar %s work with original due provenance', async (classification) => {
     const row = assignment();
     const plannedEarlyRow = assignment({
       id: 'pm-2',
-      pmTaskId: 'task-2',
+      pmTaskId: 'task-2', pmType: classification, maintenanceMode: classification, basis:'calendar',
       nextDueDate: new Date('2026-11-02T00:00:00.000Z'),
       pmTask: { id: 'task-2', taskNumber: 102, description: 'Lubricate bearing', taskType: 'lubrication' },
     });

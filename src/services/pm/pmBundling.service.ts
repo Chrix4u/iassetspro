@@ -236,7 +236,7 @@ async function materializePmAssignmentBundleInTransaction(
 
     const canPlanEarly = input.allowPlannedEarly
       && rollupItem.dueStatus === 'near_due'
-      && row.maintenanceMode === 'tbm'
+      && row.basis === 'calendar'
       && row.nextDueDate
       && row.nextDueDate.getTime() <= planningHorizonEnd.getTime();
     if (!canPlanEarly) throw new Error(`PM assignment ${row.id} is no longer due or eligible for planned-early execution`);

@@ -65,6 +65,16 @@ describe('PM machine roll-up', () => {
     }));
   });
 
+  it('plans calendar assignments independently of classification and refuses stale event dates', async () => {
+    client.pmScheduleTask.findMany.mockResolvedValue([
+      assignment({ id:'calendar-cbm', pmType:'cbm', maintenanceMode:'cbm', basis:'calendar', nextDueDate:new Date('2026-11-02T00:00:00Z') }),
+      assignment({ id:'event-tbm', pmType:'tbm', maintenanceMode:'tbm', basis:null, nextDueDate:new Date('2026-11-02T00:00:00Z') }),
+    ]);
+    const result=await getPmMachineRollup({client:client as never,assetId:'asset-1',now:new Date('2026-10-28T00:00:00Z'),planningWindowDays:7});
+    expect(result.assignments.find(row=>row.id==='calendar-cbm')).toMatchObject({dueStatus:'near_due',isBundleEligible:true,planningAt:new Date('2026-11-02T00:00:00.000Z')});
+    expect(result.assignments.find(row=>row.id==='event-tbm')).toMatchObject({dueStatus:'not_due',isBundleEligible:false,planningAt:null});
+  });
+
   it('classifies due and near-due work inside the requested planning window', async () => {
     client.pmScheduleTask.findMany.mockResolvedValue([
       assignment({ id: 'due', nextDueDate: new Date('2026-10-27T00:00:00.000Z') }),

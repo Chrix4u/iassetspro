@@ -15,8 +15,8 @@ function harness() {
     assetMeter: { findUnique: vi.fn() },
     pmScheduleTask: {
       findMany: vi.fn().mockResolvedValue([
-        { id: 'assignment-1', assetId: 'asset-1', componentId: 'component-1', pmTaskId: 'task-1', pmType: 'tbm', isActive: true },
-        { id: 'assignment-2', assetId: 'asset-1', componentId: 'component-1', pmTaskId: 'task-2', pmType: 'tbm', isActive: true },
+        { id: 'assignment-1', scheduleId:null, updatedAt:new Date('2026-12-30T09:00:00Z'), assetId: 'asset-1', componentId: 'component-1', pmTaskId: 'task-1', pmType: 'tbm', isActive: true },
+        { id: 'assignment-2', scheduleId:null, updatedAt:new Date('2026-12-30T09:00:00Z'), assetId: 'asset-1', componentId: 'component-1', pmTaskId: 'task-2', pmType: 'tbm', isActive: true },
       ]),
       update: vi.fn().mockImplementation(async ({ where, data }: any) => ({ id: where.id, ...data })),
       create: vi.fn().mockImplementation(async ({ data }: any) => ({ id: 'assignment-new', ...data })),
@@ -36,7 +36,7 @@ describe('PM assignment target mutations', () => {
     });
     expect(host.$transaction).toHaveBeenCalledTimes(1);
     expect(result).toHaveLength(2);
-    expect(tx.pmScheduleTask.update).toHaveBeenCalledWith({ where: { id: 'assignment-1' }, data: expect.objectContaining({ frequencyInterval: 60, isActive: true }) });
+    expect(tx.pmScheduleTask.update).toHaveBeenCalledWith({ where: { id: 'assignment-1', updatedAt:new Date('2026-12-30T09:00:00Z') }, data: expect.objectContaining({ frequencyInterval: 60, isActive: true }) });
     expect(tx.pmScheduleTask.create).toHaveBeenCalledWith({ data: expect.objectContaining({ assetId: 'asset-1', componentId: 'component-1', frequencyInterval: 90 }) });
     expect(tx.pmScheduleTask.update).toHaveBeenCalledWith({ where: { id: 'assignment-2' }, data: { isActive: false } });
   });

@@ -1,5 +1,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { buildVendorPlan, type VendorManifest } from "./vendor-entitlement-plan";
+import { parseRenewalReference,validateCustomerRenewalManifest } from './vendor-module-renewal-draft';
+import { parseVendorRenewalRecord } from './vendor-customer-renewals';
 import { installationProfile, installationAllowsModule } from "./installation-profile";
 
 /** Called only from the vendor-owned operator process or an isolated fixture. */
@@ -13,9 +15,19 @@ export async function executeVendorOperation(db: PrismaClient, manifest: VendorM
       if(companies.length!==1 || companies[0].id!==manifest.companyId) throw new Error('Company identity is missing, ambiguous or mismatched');
       const actor=await tx.user.findUnique({where:{id:manifest.actorId},select:{status:true,isVendorAdmin:true}});
       if(!actor?.isVendorAdmin || actor.status!=='active') throw new Error('Active vendor administrator audit identity required');
+      const renewalRef=parseRenewalReference(manifest.reference);
+      let renewal:ReturnType<typeof parseVendorRenewalRecord>|undefined;
+      if(renewalRef){
+        if(mode==='--apply'&&(!approval?.requestId||!approval.approvalFingerprint||!approval.operators.length))throw Error('Signed renewal approval required');
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'module-renewal-company:'+manifest.companyId}))`;
+        const requests=await tx.$queryRaw<Record<string,unknown>[]>`SELECT id::text,"companyId",months,"moduleIds",items,status,"createdAt" FROM public.vendor_inspection_module_renewals WHERE id=${renewalRef.id}::uuid AND "companyId"=${manifest.companyId}`;
+        if(requests.length!==1)throw Error('Exact renewal request unavailable');
+        renewal=parseVendorRenewalRecord(requests[0],{companyId:manifest.companyId,profile:installationProfile()});
+      }
       const candidates=await tx.systemModule.findMany({where:{code:{in:manifest.changes.map(c=>c.code)}},select:{id:true},orderBy:{id:'asc'}});
       for(const row of candidates) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`module-entitlement:${row.id}`}))`;
       const rows=await tx.systemModule.findMany({where:{code:{in:manifest.changes.map(c=>c.code)}},select:{id:true,code:true,isSystemLicensed:true,validFrom:true,validUntil:true,updatedAt:true,companyModules:{select:{id:true,companyId:true,isActive:true,isEnabled:true,licensedAt:true,updatedAt:true},orderBy:{id:'asc'}}}});
+      if(renewal)validateCustomerRenewalManifest(manifest,renewal,rows,new Date());
       const plan=buildVendorPlan(manifest,rows,new Date());
       if(mode==='--preview') return {mode,company:companies[0],...plan};
       if(digest!==plan.digest) throw new Error('Plan changed; preview and review again');
@@ -38,6 +50,10 @@ export async function executeVendorOperation(db: PrismaClient, manifest: VendorM
       }
       if(approval?.authorizationType==='owner_mfa'&&(!approval.requestId||approval.operators.length!==1||!approval.policyRevision||!approval.brokerId||!approval.reviewFingerprint||Date.parse(approval.expiresAt)<=Date.now()))throw new Error('Owner authorization expired or incomplete before commit');
       if(approval?.requestId)await tx.auditLog.create({data:{userId:manifest.actorId,entityType:'vendor_license_request_completion',entityId:approval.requestId,action:'create',newValues:JSON.stringify({reference:manifest.reference,digest:plan.digest,approval,modules:plan.entries.map(e=>e.code)})}});
+      if(renewal){
+        const changed=await tx.$executeRaw`UPDATE public.module_renewal_requests SET status='completed' WHERE id=${renewal.id}::uuid AND "companyId"=${manifest.companyId} AND status='pending'`;
+        if(changed!==1)throw Error('Exact renewal completion could not be recorded');
+      }
       return {mode,company:companies[0],digest:plan.digest,updated:plan.entries.map(e=>e.code)};
   },{isolationLevel:'Serializable',timeout:30000});
 }

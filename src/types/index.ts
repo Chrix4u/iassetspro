@@ -98,6 +98,7 @@ export interface Module {
   activatedAt?: string;
   activationLocked?: boolean;
   installationProfile?: 'full' | 'repairs-pilot';
+  renewalEligible?: boolean;
 }
 
 // Maintenance Requests

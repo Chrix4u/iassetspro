@@ -1,6 +1,7 @@
 import { installationAllowsModule, isRepairsPilot } from '@/lib/installation-profile';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import {buildRenewalRequestItems} from '@/lib/module-renewal-request';
 import { getSession, hasPermission, isAdmin } from '@/lib/auth';
 import { isControlPlaneCoreModule, isSystemModuleLicensed, isSystemModuleOperational, pickEffectiveCompanyModule } from '@/lib/module-access';
 
@@ -45,8 +46,13 @@ export async function GET(request: NextRequest) {
     const data = modules.map((m, idx) => {
       const companyModule = picked[idx];
       const isLicensed = isSystemModuleLicensed(m, now);
+      let renewalEligible = false;
+      if (activationView && canManageCatalog && process.env.IASSETSPRO_MODULE_RENEWALS_ENABLED === 'true') {
+        try { buildRenewalRequestItems([m.id], [m]); renewalEligible = true; } catch { /* ineligible */ }
+      }
       return {
         id: m.id,
+        renewalEligible,
         code: m.code,
         name: m.name,
         description: m.description,

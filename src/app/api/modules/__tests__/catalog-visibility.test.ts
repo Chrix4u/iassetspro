@@ -37,5 +37,17 @@ describe('module catalog visibility',()=>{
   expect(data.map((m:{code:string})=>m.code)).toEqual(['core','repairs']);
   expect(data.find((m:{code:string})=>m.code==='repairs')).toMatchObject({installationProfile:'repairs-pilot',validUntil:'2099-01-07T01:36:34.000Z'});
  });
+ it('advertises renewal only to authorized managers when commissioned, never outside activation catalog',async()=>{
+  vi.stubEnv('IASSETSPRO_MODULE_RENEWALS_ENABLED','true');
+  f.find.mockResolvedValue([mod('core',true),{...mod('repairs',true),validFrom:new Date('2026-01-01'),validUntil:new Date('2099-01-07')},mod('inventory',true)]);
+  f.session.mockReturnValue({roles:['admin'],permissions:[]});
+  let data=(await (await request('?view=activation')).json()).data;
+  expect(data.find((m:{code:string})=>m.code==='repairs')).toMatchObject({renewalEligible:true});
+  expect(data.find((m:{code:string})=>m.code==='core')).toMatchObject({renewalEligible:false});
+  expect(data.find((m:{code:string})=>m.code==='inventory')).toMatchObject({renewalEligible:false});
+  expect((await (await request()).json()).data.every((m:{renewalEligible?:boolean})=>!m.renewalEligible)).toBe(true);
+  f.session.mockReturnValue({roles:[],permissions:['system_settings.view']});
+  data=(await (await request('?view=activation')).json()).data;expect(data.every((m:{renewalEligible?:boolean})=>!m.renewalEligible)).toBe(true);
+ });
  it('requires authentication',async()=>{f.session.mockReturnValue(null);expect((await request()).status).toBe(401);expect(f.find).not.toHaveBeenCalled();});
 });

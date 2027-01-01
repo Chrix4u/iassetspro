@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequestLedger } from '../src/lib/vendor-request-ledger';
 import { classifyRequestCompletion } from '../src/lib/vendor-request-status';
-import { generateKeyPairSync, sign } from 'node:crypto';
+import { generateKeyPairSync, sign,randomUUID } from 'node:crypto';
 import { prepareReviewedHandoff } from '../src/lib/vendor-reviewed-handoff';
 import { approvalSigningBytes, parseApprovalAuthorities, verifyVendorLicenseApproval } from '../src/lib/vendor-license-approval';
 import { spawnSync } from 'node:child_process';
@@ -24,6 +24,8 @@ import { readInspectionCompanies,readInspectionModules,readInspectionCompletions
 import { preflightInspectionRole,verifyInspectionRole } from '../src/lib/vendor-inspection-role';
 import { inspectVendorCustomer } from '../src/lib/vendor-customer-inspection';
 import { parseVendorIdentityManifest, provisionVendorAuditIdentity } from '../src/lib/vendor-audit-identity';
+import {submitModuleRenewal,listModuleRenewals} from '../src/lib/module-renewal-store';
+import {createCustomerRenewalDraft} from '../src/lib/vendor-module-renewal-draft';
 import type { VendorCustomer } from '../src/lib/vendor-customer-registry';
 
 const url=process.env.DATABASE_URL;
@@ -193,6 +195,35 @@ async function main(){
  console.log('Rollback-only least-privilege role accepted; base audit, users and license tables inaccessible.');
  await verifyVendorConsoleServiceFixture(db,customer,receipt,url!);
 
+ // A bulk customer renewal uses actual PostgreSQL, exact approved request scope and
+ // atomic status completion. These grants and actors are disposable CI records.
+ const customerActor=await db.user.findFirstOrThrow({where:{status:'active',isVendorAdmin:false,userRoles:{some:{roleId:adminRole.id}}}});
+ const repair=await db.systemModule.findUniqueOrThrow({where:{code:'repairs'}});
+ const assetNow=await db.systemModule.findUniqueOrThrow({where:{code:'assets'}});
+ const fixtureDates={validFrom:new Date(Date.now()-86400000).toISOString(),validUntil:new Date(Date.now()+86400000*10).toISOString()};
+ for(const code of ['repairs','assets']){
+  const manifest=make({code,action:'grant',...fixtureDates}),preview=await executeVendorOperation(db,manifest,'--preview');
+  await executeVendorOperation(db,manifest,'--apply',preview.digest);
+ }
+ const intent={requestId:randomUUID(),months:3,moduleIds:[repair.id,assetNow.id].sort()};
+ const requests=await Promise.allSettled([submitModuleRenewal(customerActor.id,intent,db),submitModuleRenewal(customerActor.id,{...intent,requestId:randomUUID()},db)]);
+ assert.equal(requests.filter(r=>r.status==='fulfilled').length,1);
+ const created=requests.find(r=>r.status==='fulfilled');assert.ok(created?.status==='fulfilled');
+ const saved=created.value,actualIntent={...intent,requestId:saved.id};
+ assert.deepEqual(await submitModuleRenewal(customerActor.id,actualIntent,db),saved);
+ assert.equal((await listModuleRenewals(db)).find(r=>r.id===saved.id)?.status,'pending');
+ const renewalSnapshot=await inspectVendorCustomer(db,customer);
+ const bulkDraft=createCustomerRenewalDraft(customer,{id:'ci-requester',customers:[customer.id],tokenHash:'a'.repeat(64),requesterActors:{[customer.id]:actor.id}},renewalSnapshot,saved);
+ const bulkReceipt=ledger.submit(bulkDraft);
+ const bulkPreview=await executeVendorOperation(db,bulkDraft.manifest,'--preview');
+ await assert.rejects(executeVendorOperation(db,bulkDraft.manifest,'--apply',bulkPreview.digest),/Signed renewal approval/);
+ const bulkApproval={operators:['ci-requester','ci-approver'],approvalFingerprint:'f'.repeat(64),requestId:bulkReceipt.id,expiresAt:new Date(Date.now()+60000).toISOString()};
+ await executeVendorOperation(db,bulkDraft.manifest,'--apply',bulkPreview.digest,bulkApproval);
+ assert.equal((await listModuleRenewals(db)).find(r=>r.id===saved.id)?.status,'completed');
+ const afterBulk=await db.systemModule.findMany({where:{id:{in:intent.moduleIds}}});
+ for(const mod of afterBulk)assert.equal(mod.validUntil?.toISOString(),bulkDraft.manifest.changes.find(x=>x.code===mod.code)?.validUntil);
+ await assert.rejects(executeVendorOperation(db,bulkDraft.manifest,'--apply',bulkPreview.digest,bulkApproval));
+ console.log('Bulk renewal PostgreSQL race, idempotency, exact signed completion and replay denial verified.');
  // After the isolated vendor lifecycle, exercise the exact production refresh.
  const entitlements=()=>db.systemModule.findMany({orderBy:{code:'asc'},select:{id:true,code:true,isSystemLicensed:true,licenseKey:true,validFrom:true,validUntil:true,companyModules:{orderBy:{id:'asc'},select:{id:true,companyId:true,isActive:true,isEnabled:true,licensedAt:true,licensedBy:true,activatedAt:true,activatedBy:true,activationLocked:true}}}});
  const prior=await entitlements();

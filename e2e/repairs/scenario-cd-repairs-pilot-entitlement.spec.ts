@@ -62,6 +62,27 @@ test('Repairs pilot: licensed PM hidden and forbidden to admin, planner and cron
   await page.goto('/#/maintenance-work-orders');
   await expect(page.getByRole('main').getByRole('heading',{name:'Work Orders',exact:true})).toBeVisible({timeout:30000});
   await expect(page.getByText(/PM drafts awaiting planner/)).toHaveCount(0);
+  if(process.env.IASSETSPRO_MODULE_RENEWALS_ENABLED==='true'){
+   if(!await db.companyProfile.count())await db.companyProfile.create({data:{companyName:'Synthetic renewal test company',isSetupComplete:true}});
+   await page.goto('/#/settings-modules');
+   await expect(page.getByRole('heading',{name:'Module renewals',exact:true})).toBeVisible({timeout:30000});
+   await expect(page.getByLabel('Select all eligible')).toBeEnabled();
+   await page.getByLabel('Select all eligible').check();
+   const bulkButton=page.getByRole('button',{name:/Request renewal \(\d+\)/});
+   await expect(bulkButton).toBeEnabled();
+   await bulkButton.click();
+   await expect(page.getByRole('dialog').getByRole('heading',{name:'Review renewal request'})).toBeVisible();
+   const submit=page.getByRole('dialog').getByRole('button',{name:'Submit request'});
+   await submit.click();
+   await expect(page.getByText('Pending Lightworld review',{exact:true})).toBeVisible({timeout:15000});
+   const requests=await apiCall(admin,'GET','/api/modules/renewals');expect(requests.status).toBe(200);
+   const observed=requests.data.data.find((r:{status:string;items:{code:string}[]})=>r.status==='pending');expect(observed.items.length).toBeGreaterThanOrEqual(2);
+   expect(observed.items.every((m:{code:string})=>REPAIRS_PILOT_MODULES.has(m.code))).toBe(true);
+   expect((await apiCall(admin,'POST','/api/modules/renewals',{requestId:'d2f99f10-c390-489d-a089-cb3195e5f211',months:3,moduleIds:[licensed.id]})).status).toBe(409);
+   await page.setViewportSize({width:390,height:844});await expect(page.getByRole('heading',{name:'Module renewals',exact:true})).toBeVisible();
+   await expect(page.getByText('Pending Lightworld review',{exact:true})).toBeVisible();
+   expect((await db.systemModule.findUniqueOrThrow({where:{code:'repairs'}})).validUntil).toEqual(repairLicense.validUntil);
+  }
   expect(await db.pmSchedule.count()).toBe(0);expect(await db.pmScheduleTask.count()).toBe(0);
   expect(await db.workOrder.count({where:{type:{in:['preventive','predictive']}}})).toBe(0);
  }finally{await db.$disconnect();}

@@ -13,7 +13,7 @@ export function parseRenewalReference(reference:string){
  if(!m)throw Error('Invalid customer renewal reference');
  return {id:m[1],anchor:new Date(Number(m[2]))};
 }
-function extendUtc(start:Date,months:number){
+export function extendUtc(start:Date,months:number){
  const date=new Date(start),day=date.getUTCDate();date.setUTCDate(1);date.setUTCMonth(date.getUTCMonth()+months);
  const last=new Date(date);last.setUTCMonth(last.getUTCMonth()+1,0);date.setUTCDate(Math.min(day,last.getUTCDate()));return date.toISOString();
 }

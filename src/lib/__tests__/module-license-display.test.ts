@@ -1,10 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { getModuleLicenseDisplay } from '@/lib/module-license-display';
+import { getModuleLicenseDisplay, getModuleLicenseTone } from '@/lib/module-license-display';
 
 const now = Date.parse('2026-12-31T00:00:00Z');
 const display = (validUntil: string | null, validFrom?: string) => getModuleLicenseDisplay({ isCore: false, validUntil, validFrom }, now);
 
 describe('customer module license expiry display', () => {
+  it('uses success green for current expiry, amber for near expiry, red for expired, with dark mode variants', () => {
+    expect(getModuleLicenseTone('current')).toBe('text-emerald-700 dark:text-emerald-400');
+    expect(getModuleLicenseTone('soon')).toBe('text-amber-700 dark:text-amber-400');
+    expect(getModuleLicenseTone('scheduled')).toBe('text-amber-700 dark:text-amber-400');
+    expect(getModuleLicenseTone('expired')).toBe('text-red-600 dark:text-red-400');
+    for (const state of ['core', 'no-expiry', 'unknown'] as const) {
+      expect(getModuleLicenseTone(state)).toBe('text-foreground');
+    }
+  });
   it('shows the real GTP expiry instant and rounded-up days remaining in UTC', () => {
     expect(display('2027-01-07T01:36:34Z')).toEqual({ state: 'soon', expiry: '7 Jan 2027, 01:36 UTC', detail: 'Expiring soon · 8 days remaining' });
   });

@@ -3,7 +3,7 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { formatUiDate, formatUiDateTime, normalizeDayFirstDateFormat } from '@/lib/date-display';
 import { formatDistanceToNow } from 'date-fns';
-import { getModuleLicenseDisplay } from '@/lib/module-license-display';
+import { getModuleLicenseDisplay, getModuleLicenseTone } from '@/lib/module-license-display';
 import { toast } from 'sonner';
 import { useAuthStore } from '@/stores/authStore';
 import { useNavigationStore } from '@/stores/navigationStore';
@@ -1085,7 +1085,7 @@ export function SettingsModulesPage() {
             const isEnabled = mod.isOperational || mod.isCore;
             const license = getModuleLicenseDisplay(mod);
             const licenseValid = mod.isLicensed === true || mod.isCore;
-            const licenseTone = license.state === 'expired' ? 'text-red-600 dark:text-red-400' : license.state === 'soon' || license.state === 'scheduled' ? 'text-amber-700 dark:text-amber-400' : 'text-foreground';
+            const licenseTone = getModuleLicenseTone(license.state);
 
             return (
               <Card key={mod.id} className={`shadow-sm transition-all hover:shadow-md ${borderStyle}`}>

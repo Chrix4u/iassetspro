@@ -3,6 +3,7 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { formatUiDate, formatUiDateTime, normalizeDayFirstDateFormat } from '@/lib/date-display';
 import { formatDistanceToNow } from 'date-fns';
+import { getModuleLicenseDisplay } from '@/lib/module-license-display';
 import { toast } from 'sonner';
 import { useAuthStore } from '@/stores/authStore';
 import { useNavigationStore } from '@/stores/navigationStore';
@@ -902,7 +903,7 @@ export function SettingsModulesPage() {
     setLoading(true);
     setLoadError('');
     try {
-      const res = await api.get<Module[]>('/api/modules');
+      const res = await api.get<Module[]>('/api/modules?view=activation');
       if (!res.success || !Array.isArray(res.data)) throw new Error(res.error || 'Module catalog unavailable');
       setModules(res.data);
     } catch {
@@ -934,8 +935,10 @@ export function SettingsModulesPage() {
     );
   }, [modules, searchQuery]);
 
-  // Only owner-licensed modules can be activated by customer administrators.
-  const activationModules = filteredModules.filter(m => m.isLicensed || m.isCore);
+  // The activation catalog includes assigned expired/future licenses for renewal planning.
+  // It excludes the vendor-only catalog; only currently licensed modules can be activated.
+  const activationModules = filteredModules;
+  const isPilot = modules.some(m => m.installationProfile === 'repairs-pilot');
 
   const handleEnableToggle = async (mod: Module) => {
     if (activationInFlight.current || !canManage || mod.isCore || mod.activationLocked || mod.installationProfile === 'repairs-pilot' || mod.isLicensed !== true) return;
@@ -948,7 +951,7 @@ export function SettingsModulesPage() {
         toast.error(res.error || 'Failed to update module');
         return;
       }
-      const snapshot = await api.get<Module[]>('/api/modules');
+      const snapshot = await api.get<Module[]>('/api/modules?view=activation');
       if (!snapshot.success || !Array.isArray(snapshot.data)) {
         setLoadError('Activation was submitted, but the resulting module state could not be verified. Retry the catalog before making another change.');
         setModules([]);
@@ -976,6 +979,7 @@ export function SettingsModulesPage() {
   const getCardBorderStyle = (mod: Module): string => {
     const isEnabled = mod.isOperational || mod.isCore;
     const isActive = mod.isActive || mod.isCore;
+    if (!mod.isLicensed && !mod.isCore) return 'ring-1 ring-red-200 dark:ring-red-900 border-0';
     if (isEnabled) return 'ring-1 ring-emerald-200 dark:ring-emerald-800 border-0';
     if (isActive) return 'ring-1 ring-amber-200 dark:ring-amber-800 border-0';
     return 'border-0';
@@ -1000,7 +1004,7 @@ export function SettingsModulesPage() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Module Activation</h1>
         <p className="text-muted-foreground text-sm mt-0.5">
-          Activate or deactivate modules licensed by the system owner. Contact Lightworld Technologies for license changes.
+          {isPilot ? 'View your licensed modules and their expiry dates. Activation is managed by the deployment owner.' : 'View license expiry dates and activate or deactivate currently licensed modules.'} Contact Lightworld Technologies for renewals or license changes.
         </p>
       </div>
 
@@ -1079,6 +1083,9 @@ export function SettingsModulesPage() {
             const Icon = moduleIconMap[mod.code] || Boxes;
             const borderStyle = getCardBorderStyle(mod);
             const isEnabled = mod.isOperational || mod.isCore;
+            const license = getModuleLicenseDisplay(mod);
+            const licenseValid = mod.isLicensed === true || mod.isCore;
+            const licenseTone = license.state === 'expired' ? 'text-red-600 dark:text-red-400' : license.state === 'soon' || license.state === 'scheduled' ? 'text-amber-700 dark:text-amber-400' : 'text-foreground';
 
             return (
               <Card key={mod.id} className={`shadow-sm transition-all hover:shadow-md ${borderStyle}`}>
@@ -1103,11 +1110,11 @@ export function SettingsModulesPage() {
                         <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">{mod.description}</p>
                       </div>
                     </div>
-                    {canManage && (
+                    {canManage && !isPilot && (
                       <Switch
-                        checked={mod.isCore || mod.isEnabled === true}
+                        checked={mod.isCore || (licenseValid && mod.isEnabled === true)}
                         onCheckedChange={() => handleEnableToggle(mod)}
-                        disabled={pendingId !== null || mod.isCore || mod.activationLocked || mod.installationProfile === 'repairs-pilot'}
+                        disabled={pendingId !== null || mod.isCore || mod.activationLocked || !licenseValid}
                         className="shrink-0"
                         aria-label={`${mod.isEnabled ? 'Deactivate' : 'Activate'} ${mod.name}`}
                       />
@@ -1137,14 +1144,22 @@ export function SettingsModulesPage() {
                     <div>
                       <p className="text-[10px] text-muted-foreground mb-0.5">Licensed</p>
                       <div className="flex items-center gap-1.5">
-                        <CheckCircle2 className="h-3 w-3 text-emerald-500" />
-                        <span className="text-[11px] font-medium text-emerald-700">Yes</span>
+                        {licenseValid ? <CheckCircle2 className="h-3 w-3 text-emerald-500" /> : <AlertTriangle className="h-3 w-3 text-amber-600 dark:text-amber-400" />}
+                        <span className={`text-[11px] font-medium ${licenseValid ? 'text-emerald-700 dark:text-emerald-400' : licenseTone}`}>{licenseValid ? 'Yes' : license.state === 'expired' ? 'Expired' : license.state === 'scheduled' ? 'Not yet valid' : 'No'}</span>
                       </div>
                     </div>
                   </div>
 
+                  {/* Owner-controlled licensing; dates are displayed in UTC for every customer. */}
+                  <div className="mt-3 pt-3 border-t min-w-0">
+                    <p className="text-xs text-muted-foreground mb-1 flex items-center gap-1.5"><Calendar className="h-3.5 w-3.5 shrink-0" />License expiry</p>
+                    <p className={`text-sm font-semibold break-words ${licenseTone}`}>{license.expiry}</p>
+                    {license.detail && <p className={`text-xs mt-1 ${licenseTone}`}>{license.detail}</p>}
+                    {license.state === 'expired' && <p className="text-xs text-muted-foreground mt-1">Contact Lightworld Technologies to renew.</p>}
+                  </div>
+
                   {/* Activated date */}
-                  {mod.activatedAt && (
+                  {licenseValid && mod.activatedAt && (
                     <div className="mt-2.5 pt-2.5 border-t">
                       <p className="text-[10px] text-muted-foreground">
                         <CheckCircle2 className="inline h-3 w-3 mr-1 -mt-px text-emerald-500" />
@@ -1154,7 +1169,7 @@ export function SettingsModulesPage() {
                   )}
 
                   {/* Inactive notice */}
-                  {!isEnabled && !mod.isCore && (
+                  {!isEnabled && !mod.isCore && licenseValid && (
                     <div className="mt-2.5 pt-2.5 border-t">
                       <p className="text-[10px] text-amber-600 bg-amber-50 rounded px-2 py-1">
                         <AlertTriangle className="inline h-3 w-3 mr-1 -mt-px" />
@@ -1176,7 +1191,7 @@ export function SettingsModulesPage() {
         </div>
 
       {/* Permission notice */}
-      {!canManage && (
+      {!canManage && !isPilot && (
         <Card className="border-0 shadow-sm bg-amber-50">
           <CardContent className="p-4 flex items-center gap-3">
             <ShieldAlert className="h-5 w-5 text-amber-500 shrink-0" />

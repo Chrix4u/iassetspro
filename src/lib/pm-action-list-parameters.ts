@@ -14,10 +14,19 @@ export const ACTION_LIST_PARAMETER_PRESETS = [
 
 /** Parsing is deliberately strict: never treat empty or malformed limits as zero. */
 function optionalNumber(value: unknown): number | null {
-  if (value === null || value === undefined || value === '') return null;
+  if (value === null || value === undefined) return null;
   if (typeof value !== 'number' && typeof value !== 'string') throw new Error('Enter a valid numeric limit');
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed)) throw new Error('Enter a finite numeric limit');
+  const text = typeof value === 'string' ? value.trim() : null;
+  if (text === '') return null;
+  // Number() alone accepts hexadecimal/binary notation and silently rounds
+  // a nonzero underflow to 0. Neither represents a confirmed decimal limit.
+  if (text !== null && !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text)) {
+    throw new Error('Enter a finite decimal numeric limit');
+  }
+  const parsed = text === null ? Number(value) : Number(text);
+  if (!Number.isFinite(parsed) || (text !== null && parsed === 0 && /[1-9]/.test(text.split(/[eE]/)[0]))) {
+    throw new Error('Enter a finite representable numeric limit');
+  }
   return parsed;
 }
 
@@ -85,6 +94,25 @@ export function actionListLimitJson(parameter: ActionListParameter) {
       ...(parameter.warningMin != null ? { warningMin: parameter.warningMin } : {}),
       ...(parameter.warningMax != null ? { warningMax: parameter.warningMax } : {}),
     });
+}
+
+/** Equivalent serialized limits can be reused without altering historical evidence.
+ * Accept only the same complete set of scalar keys and values; do not discard
+ * unknown legacy metadata, coerce value types, or reinterpret malformed data.
+ */
+export function actionListLimitsMatch(current: string | null, parameter: ActionListParameter): boolean {
+  if (current === null) return false;
+  try {
+    const stored: unknown = JSON.parse(current);
+    const expected = JSON.parse(actionListLimitJson(parameter)) as Record<string, unknown>;
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return false;
+    const actual = stored as Record<string, unknown>;
+    const keys = Object.keys(expected);
+    return Object.keys(actual).length === keys.length
+      && keys.every(key => Object.prototype.hasOwnProperty.call(actual, key) && actual[key] === expected[key]);
+  } catch {
+    return false;
+  }
 }
 
 export function actionListExistingKey(point: {

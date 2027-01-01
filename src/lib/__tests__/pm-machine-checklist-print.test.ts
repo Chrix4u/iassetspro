@@ -118,4 +118,26 @@ describe('print machine inspection checklist — paper-style evidence snapshot',
     expect(rows[1]).toMatchObject({ partCode: 'UNASSIGNED', outcome: 'UNCONFIGURED' });
     expect(machineInspectionPrintSummary(rows)).toMatchObject({ checks: 0, unconfigured: 2 });
   });
+  it('prints only current-state mapped checkpoints and exact task labels for shared parts', () => {
+    const standby = point({ id: 'guard', name: 'Stationary guard' });
+    const scoped = data({
+      groups: [{ component, tasks: [task], points: [point(), standby], requiresExplicitTaskMapping: true }],
+      explicitTaskPointLinks: [
+        { pmTaskId: 'task-1', inspectionPointId: 'vib' },
+        { pmTaskId: 'standstill-task', inspectionPointId: 'guard' },
+      ],
+    });
+    const rows = buildMachineInspectionPrintRows(scoped);
+    expect(rows.map(row => row.id)).toEqual(['vib']);
+    expect(rows[0].assignedTasks).toBe('#4 Measure vibration');
+    const missing = buildMachineInspectionPrintRows({
+      ...scoped,
+      explicitTaskPointLinks: [{ pmTaskId: 'standstill-task', inspectionPointId: 'guard' }],
+    });
+    expect(missing).toHaveLength(1);
+    expect(missing[0]).toMatchObject({
+      checkName: 'Exact task/check mapping required', outcome: 'UNCONFIGURED', actual: '',
+    });
+  });
 });
+

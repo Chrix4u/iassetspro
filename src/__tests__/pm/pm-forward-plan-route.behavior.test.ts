@@ -118,9 +118,36 @@ describe('plant-scoped enterprise PM forward register', () => {
     expect(mock.executions).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
         pmScheduleTaskId: { in: ['pm-1'] },
-        workOrder: { is: { type: 'preventive', status: { notIn: ['closed', 'verified', 'cancelled'] }, plantId: { in: ['plant-1'] } } },
+        workOrder: { is: { type: 'preventive', status: { notIn: ['closed', 'cancelled'] }, plantId: { in: ['plant-1'] } } },
       }),
     }));
+  });
+  it('preserves supervisor-verified work-order ownership until planner closeout', async () => {
+    mock.executions.mockResolvedValue([{
+      pmScheduleTaskId: 'pm-1', pmDueCycleKey: fixture.lastGeneratedCycleKey,
+      workOrder: { id: 'verified-wo', woNumber: 'WO-VERIFIED', status: 'verified', plantId: 'plant-1', assetId: 'asset-1' },
+    }]);
+    const response = await GET(request());
+    expect(response.status).toBe(200);
+    expect((await response.json()).data.items[0].openWorkOrder).toMatchObject({id:'verified-wo',status:'verified'});
+    // Even with corrupt/mock rows returned outside the query, terminal WOs
+    // cannot be presented as open execution ownership.
+    mock.executions.mockResolvedValue([{
+      pmScheduleTaskId:'pm-1',pmDueCycleKey:fixture.lastGeneratedCycleKey,
+      workOrder:{id:'closed-wo',woNumber:'WO-CLOSED',status:'closed',plantId:'plant-1',assetId:'asset-1'},
+    }]);
+    expect((await (await GET(request())).json()).data.items[0].openWorkOrder).toBeNull();
+  });
+  it('does not link a prior generated key after the configured calendar or usage cycle changes', async () => {
+    const calendar={...fixture,nextDueDate:new Date('2026-12-09T19:00:00Z')};
+    const meter={...fixture,id:'meter-1',basis:'meter',nextDueDate:null,nextDueReading:2000,lastGeneratedCycleKey:'ubm:meter-1:1000'};
+    mock.assignments.mockResolvedValue([calendar,meter]);
+    mock.executions.mockResolvedValue([calendar,meter].map(row=>({
+      pmScheduleTaskId:row.id,pmDueCycleKey:row.lastGeneratedCycleKey,
+      workOrder:{id:'old-'+row.id,woNumber:'WO-OLD',status:'verified',plantId:'plant-1',assetId:'asset-1'},
+    })));
+    const {data}=await (await GET(request())).json();
+    expect(data.items.map((item:{openWorkOrder:unknown})=>item.openWorkOrder)).toEqual([null,null]);
   });
   it('does not disclose a work order belonging to another plant even when linked incorrectly', async () => {
     mock.executions.mockResolvedValue([
@@ -174,3 +201,4 @@ describe('plant-scoped enterprise PM forward register', () => {
     expect(mock.executions).not.toHaveBeenCalled();
   });
 });
+

@@ -34,6 +34,7 @@ export interface PmForwardTask {
   meterName: string | null;
   meterLastReadingAt: string | null;
   estimatedMinutes: number | null;
+  /** Current-cycle non-closed/non-cancelled WO, including verified awaiting planner closeout. */
   openWorkOrder: { id: string; woNumber: string; status: string } | null;
 }
 export type PmForwardStatus =
@@ -105,6 +106,21 @@ function workloadMinutes(minutes: number | null): number | null {
   // Missing, zero and negative estimates are NOT zero effort; don't fabricate capacity.
   return n !== null && n > 0 ? n : null;
 }
+/** Match the due engine's stable task-level cycle identities. A persisted
+ * lastGeneratedCycleKey is only history if the configured due has moved on. */
+export function currentPmForwardCycleKey(input: {
+  id: string; basis: string | null; nextDueDate: Date | null; nextDueReading: number | null;
+}): string | null {
+  if (input.basis === 'calendar' && input.nextDueDate && Number.isFinite(input.nextDueDate.getTime())) {
+    return `tbm:${input.id}:${input.nextDueDate.toISOString()}`;
+  }
+  if (input.basis === 'meter' && input.nextDueReading !== null
+    && Number.isFinite(input.nextDueReading) && input.nextDueReading >= 0) {
+    return `ubm:${input.id}:${input.nextDueReading}`;
+  }
+  return null;
+}
+
 export function buildPmForwardPlan(
   tasks: readonly PmForwardTask[],
   days: 7 | 30 | 90,
@@ -216,3 +232,4 @@ export function pmCapacityForWeek(
     loadPercent: availableHours > 0 ? Math.round(demandHours / availableHours * 100) : null,
     overCapacity: demandHours > availableHours };
 }
+

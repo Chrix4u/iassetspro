@@ -49,6 +49,8 @@ export interface MachineChecklistGroup {
   component: NonNullable<MachineChecklistTask['component']>;
   tasks: MachineChecklistTask[];
   points: MachineChecklistPoint[];
+  /** More than one active inspection task targets this part across operating states. */
+  requiresExplicitTaskMapping?: boolean;
 }
 
 /**

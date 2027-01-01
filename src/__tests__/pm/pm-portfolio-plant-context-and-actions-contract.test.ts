@@ -13,9 +13,19 @@ const assignmentList = source('src/components/modules/pm/PmAssignmentTargetList.
 describe('PM portfolio plant context and compact actions', () => {
   it('scopes both department and portfolio reads to the report plant, not a stale global header', () => {
     expect(portfolioPanel).toContain("window.localStorage.getItem('user_plant_id')");
-    expect(portfolioPanel.match(/headers: \{ 'x-plant-id': plantId \}/g)).toHaveLength(2);
+    expect(portfolioPanel.match(/headers: \{ 'x-plant-id': plantId \}/g)).toHaveLength(3);
     expect(portfolioPanel).toContain('/api/pm-assignments/compliance/portfolio?');
     expect(portfolioPanel).toContain('/api/departments?plantId=');
+  });
+
+  it('uses a complete authenticated evidence export and rejects stale scope responses', () => {
+    expect(portfolioPanel).toContain("format: 'csv'");
+    expect(portfolioPanel).toContain('api.getRaw(');
+    expect(portfolioPanel).toContain('loadedReport?.key === reportKey');
+    expect(portfolioPanel).toContain('sequence === loadSequence.current');
+    expect(portfolioPanel).toContain('exportController.current?.abort()');
+    expect(portfolioRoute).toContain('includeCycles: true');
+    expect(portfolioRoute).toContain('buildPmPortfolioComplianceCsv(data, plantId, departmentId)');
   });
 
   it('preserves strict server authorization of the selected plant', () => {

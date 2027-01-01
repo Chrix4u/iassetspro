@@ -25,6 +25,20 @@ describe('bulk Action List assignment preview', () => {
     expect(result.map((item) => item.action)).toEqual(['reuse', 'create']);
     expect(result[0]).toMatchObject({ checkpointId: 'point-1', mapping: 'already-linked' });
   });
+  it('reuses equivalent formatted limits and blocks ambiguous duplicate checkpoint keys', () => {
+    const formatted = { ...part, parameters: [{ ...part.parameters[0],
+      normalRange: ' { "unit": "°C", "max": 85, "min": null } ' }] };
+    expect(buildActionListAssignmentPreview({
+      parts: [formatted], parameters: [temperature], pmTaskId: 'task-2', reviseUnused: false,
+    })[0]).toMatchObject({ action: 'reuse', checkpointId: 'point-1', mapping: 'will-link' });
+    const duplicate = { ...formatted, parameters: [...formatted.parameters, {
+      ...formatted.parameters[0], id: 'duplicate', parameterKey: ' TEMPERATURE ',
+    }] };
+    expect(buildActionListAssignmentPreview({
+      parts: [duplicate], parameters: [temperature], pmTaskId: 'task-2', reviseUnused: true,
+    })[0]).toMatchObject({ action: 'conflict', mapping: 'blocked', checkpointId: null,
+      reason: expect.stringContaining('Multiple active checkpoints') });
+  });
   it('requires an explicit unused-checkpoint revision and never revises a point with saved readings', () => {
     const changed = { ...temperature, max: 90 };
     const result = buildActionListAssignmentPreview({

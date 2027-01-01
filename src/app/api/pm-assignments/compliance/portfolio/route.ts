@@ -4,6 +4,7 @@ import { getSession, hasPermission, isAdmin } from '@/lib/auth';
 import { getUnavailableOperationalModules } from '@/lib/module-access.server';
 import { canAccessPlantStrict, getPlantScope } from '@/lib/plant-scope';
 import { getPmPortfolioCompliance } from '@/services/pm/pmPortfolioCompliance.service';
+import { buildPmPortfolioComplianceCsv } from '@/lib/pm-portfolio-compliance-csv';
 
 export async function GET(request: NextRequest) {
   try {
@@ -39,12 +40,26 @@ export async function GET(request: NextRequest) {
 
     const departmentId = String(searchParams.get('departmentId') || '').trim() || undefined;
     const windowDays = Number(searchParams.get('windowDays') || 30);
+    const csvExport = searchParams.get('format') === 'csv';
     const data = await getPmPortfolioCompliance({
       client: db,
       plantId,
       departmentId,
       windowDays,
+      ...(csvExport ? { includeCycles: true } : {}),
     });
+
+    if (csvExport) {
+      const filename = `iassetspro-pm-compliance-${data.window.days}d-${data.window.end.slice(0, 10)}.csv`;
+      return new NextResponse(buildPmPortfolioComplianceCsv(data, plantId, departmentId), {
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': `attachment; filename="${filename}"`,
+          'Cache-Control': 'private, no-store',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
+    }
 
     return NextResponse.json({ success: true, data }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch {

@@ -39,6 +39,12 @@ const machine='machine-a',request=()=>new NextRequest(
   'http://localhost/api/assets/'+machine+'/commissioning-readiness',
 );
 const params={params:Promise.resolve({id:machine})};
+const component={id:'part-1',assetId:machine,componentType:'part',lifecycleStatus:'operational'};
+const master={plantId:'plant-a',isActive:true};
+const goodMeter={assetId:machine,componentId:null,name:'Runtime',unit:'hours',isActive:true,lastReadingAt:new Date('2026-01-01'),currentValue:0};
+const calendar={basis:'calendar',pmType:'tbm',maintenanceMode:'tbm',pmTaskId:'task-1',pmTask:master,componentId:component.id,component,schedule:null,frequencyInterval:1,frequencyUnit:'days',nextDueDate:new Date('2026-11-09'),nextDueReading:null,meterName:null,assetMeter:null};
+const usage={...calendar,basis:'meter',pmType:'ubm',maintenanceMode:'ubm',pmTaskId:'task-2',frequencyUnit:'hours',nextDueReading:100,meterName:'Runtime',assetMeter:goodMeter};
+
 
 beforeEach(()=>{
   vi.resetAllMocks();
@@ -74,13 +80,11 @@ beforeEach(()=>{
       imageUrl:'https://example.com/generated.jpg'},
   ]);
   mocks.models.mockResolvedValue([{isActive:false},{isActive:true}]);
-  const component={id:'part-1',assetId:machine,componentType:'part',lifecycleStatus:'operational'};
-  mocks.pm.mockResolvedValue([{basis:'calendar',pmType:'tbm',pmTaskId:'task-1',component,schedule:null},
-    {basis:'meter',pmType:'ubm',pmTaskId:'task-2',component,schedule:null}]);
+  mocks.pm.mockResolvedValue([calendar,usage]);
   mocks.schedules.mockResolvedValue([]);
   mocks.plans.mockResolvedValueOnce(2).mockResolvedValueOnce(1);
   mocks.records.mockResolvedValue(0);
-  mocks.componentPoints.mockResolvedValue([{inspectionType:'visual',description:'OEM manual',normalRange:null}]);
+  mocks.componentPoints.mockResolvedValue([{inspectionType:'visual',description:'OEM manual',normalRange:null,parameterKey:null}]);
 });
 
 describe('plant-scoped live machine commissioning readiness API',()=>{
@@ -126,12 +130,12 @@ describe('plant-scoped live machine commissioning readiness API',()=>{
     expect(response.headers.get('cache-control')).toContain('no-store');
   });
   it('never counts invalid part targets or mismatched parent schedules as ready',async()=>{
-    const part={id:'part-1',assetId:machine,componentType:'part',lifecycleStatus:'operational'};
+    const part=component;
     mocks.pm.mockResolvedValue([
-      {basis:'calendar',component:part,schedule:null},
-      {basis:'meter',component:{...part,componentType:'assembly'},schedule:null},
-      {basis:'calendar',component:part,schedule:{assetId:machine,isActive:true,componentId:'other'}},
-      {basis:'condition',component:part,schedule:null},
+      calendar,
+      {...usage,component:{...part,componentType:'assembly'}},
+      {...calendar,schedule:{assetId:machine,isActive:true,componentId:'other'}},
+      {...calendar,basis:'condition'},
     ]);
     mocks.schedules.mockResolvedValue([{component:null}]);
     const response=await GET(request(),params);
@@ -142,12 +146,12 @@ describe('plant-scoped live machine commissioning readiness API',()=>{
     expect(row.detail).toContain('4 active task or schedule records');
   });
   it('flags unsupported schedule headers and effective legacy/direct cadence without rewriting history',async()=>{
-    const part={id:'part-1',assetId:machine,componentType:'part',lifecycleStatus:'operational'};
+    const part=component;
     mocks.pm.mockResolvedValue([
-      {basis:'calendar',maintenanceMode:'cbm',component:part,schedule:null},
-      {basis:null,pmType:'tbm',maintenanceMode:'tbm',component:part,schedule:null},
-      {basis:'calendar',maintenanceMode:'cbm',component:part,schedule:{assetId:machine,isActive:true,componentId:part.id}},
-      {basis:'calendar',maintenanceMode:'ubm',component:part,schedule:{assetId:machine,isActive:true,componentId:part.id}},
+      {...calendar,maintenanceMode:'cbm'},
+      {...calendar,basis:null},
+      {...calendar,maintenanceMode:'cbm',schedule:{assetId:machine,isActive:true,componentId:part.id}},
+      {...usage,basis:'calendar',schedule:{assetId:machine,isActive:true,componentId:part.id}},
     ]);
     mocks.schedules.mockResolvedValue([
       {component:part,recurrenceAuthority:'legacy_header',frequencyType:'event',frequencyValue:1},
@@ -161,6 +165,22 @@ describe('plant-scoped live machine commissioning readiness API',()=>{
     expect(row.state).toBe('review');
     expect(row.detail).toContain('1 calendar/time and 1 meter/usage');
     expect(row.detail).toContain('4 active task or schedule records');
+  });
+  it('flags missing measurement identity and non-executable calendar/meter configurations',async()=>{
+    mocks.componentPoints.mockResolvedValue([{inspectionType:'measurement',description:'OEM manual',normalRange:'{"max":10,"unit":"bar"}',parameterKey:null}]);
+    mocks.pm.mockResolvedValue([
+      calendar,usage,{...calendar,nextDueDate:null},{...calendar,pmTask:{...master,isActive:false}},
+      {...usage,assetMeter:{...goodMeter,assetId:'foreign'}},{...usage,assetMeter:{...goodMeter,lastReadingAt:null}},
+      {...usage,pmTask:{...master,plantId:'foreign'}},{...usage,nextDueReading:null},
+    ]);
+    const response=await GET(request(),params);
+    expect(response.status).toBe(200);
+    const rows=(await response.json()).data.checks;
+    expect(rows.find((c:{key:string})=>c.key==='parameters')).toMatchObject({state:'review'});
+    const pmRow=rows.find((c:{key:string})=>c.key==='pm');
+    expect(pmRow.state).toBe('review');
+    expect(pmRow.detail).toContain('1 calendar/time and 1 meter/usage');
+    expect(pmRow.detail).toContain('6 active task or schedule records');
   });
   it('identifies disabled storage without exposing internal paths',async()=>{
     mocks.cadRoot.mockReturnValue(null);
@@ -199,8 +219,8 @@ describe('plant-scoped live machine commissioning readiness API',()=>{
   });
   it('flags unsourced active part inspection points independently of machine parameters',async()=>{
     mocks.componentPoints.mockResolvedValue([
-      {inspectionType:'visual',description:'OEM manual',normalRange:null},
-      {inspectionType:'measurement',description:null,normalRange:'{"max":10,"unit":"bar"}'},
+      {inspectionType:'visual',description:'OEM manual',normalRange:null,parameterKey:null},
+      {inspectionType:'measurement',description:null,normalRange:'{"max":10,"unit":"bar"}',parameterKey:'pressure'},
     ]);
     const response=await GET(request(),params);
     expect(response.status).toBe(200);
@@ -209,7 +229,7 @@ describe('plant-scoped live machine commissioning readiness API',()=>{
     expect(row.state).toBe('review');
     expect(row.detail).toContain('1 of 2 active part checkpoints');
     expect(mocks.componentPoints).toHaveBeenCalledWith({where:{isActive:true,component:{assetId:machine,lifecycleStatus:{not:'decommissioned'}}},
-      select:{inspectionType:true,description:true,normalRange:true}});
+      select:{inspectionType:true,description:true,normalRange:true,parameterKey:true}});
   });
   it('does not count unrelated observed meters as production or hour-counter evidence',async()=>{
     mocks.meters.mockResolvedValue([
@@ -263,7 +283,11 @@ describe('plant-scoped live machine commissioning readiness API',()=>{
     }));
     expect(mocks.pm).toHaveBeenCalledWith(expect.objectContaining({
       where:{assetId:machine,isActive:true},
-      select:{basis:true,maintenanceMode:true,pmType:true,pmTaskId:true,component:{select:{id:true,assetId:true,componentType:true,lifecycleStatus:true}},
+      select:{basis:true,maintenanceMode:true,pmType:true,pmTaskId:true,componentId:true,
+        frequencyInterval:true,frequencyUnit:true,nextDueDate:true,nextDueReading:true,meterName:true,
+        pmTask:{select:{plantId:true,isActive:true}},
+        assetMeter:{select:{assetId:true,componentId:true,name:true,unit:true,isActive:true,lastReadingAt:true,currentValue:true}},
+        component:{select:{id:true,assetId:true,componentType:true,lifecycleStatus:true}},
         schedule:{select:{assetId:true,isActive:true,componentId:true}}},
     }));
     expect(mocks.plans).toHaveBeenCalledTimes(2);

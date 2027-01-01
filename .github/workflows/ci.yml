@@ -510,6 +510,7 @@ jobs:
           DATABASE_URL: postgresql://repairs_uat:repairs_uat_pass@127.0.0.1:5432/repairs_pilot_uat?schema=public
           REDIS_URL: redis://127.0.0.1:6379/1
           IASSETSPRO_DEPLOYMENT_PROFILE: repairs-pilot
+          IASSETSPRO_MODULE_RENEWALS_ENABLED: 'true' # disposable CI pilot only
           PM_CRON_SECRET: pilot-ci-only-cron-secret-not-for-production
           PLAYWRIGHT_HTML_REPORT: pilot-playwright-report
         run: |

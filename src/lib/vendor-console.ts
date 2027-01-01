@@ -1,3 +1,6 @@
+import {createCustomerRenewalDraft} from './vendor-module-renewal-draft';
+import {customerRenewalInbox,type VendorRenewalEntry} from './vendor-console-views';
+import type {VendorRenewalRequest} from './vendor-customer-renewals';
 import {privatePortalRoute,type PortalGateway} from './vendor-portal-gateway';
 import {ownerProfileForm,type OwnerProfileStore} from './vendor-owner-profile';
 import {reviewCommercialRequest,type CommercialRequestRegister} from './vendor-commercial-requests';
@@ -28,7 +31,7 @@ import type { VendorCustomer } from './vendor-customer-registry';
 import type { inspectVendorCustomer } from './vendor-customer-inspection';
 
 type Snapshot = Awaited<ReturnType<typeof inspectVendorCustomer>>;
-export type ConsoleDependencies = { gateway?:PortalGateway; gatewayIdentity?:(proof:unknown,method:string,target:string)=>string|null; portal?:import('./vendor-portal-client').PortalClient; host: string; httpsProxy?: {host:string; token:string}; operators: () => VendorConsoleOperator[]; mfa?:OwnerMfaStore; passwords?:OwnerPasswordStore; profiles?:OwnerProfileStore; audit: (event: {operatorId:string;action:'list'|'inspect'|'draft'|'requests'|'overview'|'sessions-revoked'|'login'|'logout'|'review'|'commercial'|'commercial-draft'|'mfa-enroll'|'mfa-recovery'|'approval-handoff'|'execution-queue'|'password-change'|'profile-update'|'license-confirm';customerId?:string;outcome:'allowed'|'denied'|'failed'}) => void; commercialJournal?:()=>unknown; commercialRequests?:CommercialRequestRegister; contracts?:()=>ContractReference[]; ownerReview?:(customer:VendorCustomer,receipt:RequestReceipt)=>OwnerTransactionReview|null; ownerBrokerEnabled?:boolean; executionQueue?:ExecutionQueue; approvalHandoff?:{store:ApprovalHandoffStore;authorities:()=>ApprovalAuthority[];target:(customer:VendorCustomer)=>{host:string;port:number;database:string}}; ledger: RequestLedger; statuses: (customer:VendorCustomer,receipts:RequestReceipt[])=>Promise<Map<string,RequestStatus>>; list: () => VendorCustomer[]; inspect: (customer: VendorCustomer) => Promise<Snapshot> };
+export type ConsoleDependencies = { gateway?:PortalGateway; gatewayIdentity?:(proof:unknown,method:string,target:string)=>string|null; portal?:import('./vendor-portal-client').PortalClient; host: string; httpsProxy?: {host:string; token:string}; operators: () => VendorConsoleOperator[]; mfa?:OwnerMfaStore; passwords?:OwnerPasswordStore; profiles?:OwnerProfileStore; audit: (event: {operatorId:string;action:'list'|'inspect'|'draft'|'requests'|'overview'|'sessions-revoked'|'login'|'logout'|'review'|'commercial'|'commercial-draft'|'mfa-enroll'|'mfa-recovery'|'approval-handoff'|'execution-queue'|'password-change'|'profile-update'|'license-confirm';customerId?:string;outcome:'allowed'|'denied'|'failed'}) => void; renewals?:(customer:VendorCustomer)=>Promise<VendorRenewalRequest[]|null>; commercialJournal?:()=>unknown; commercialRequests?:CommercialRequestRegister; contracts?:()=>ContractReference[]; ownerReview?:(customer:VendorCustomer,receipt:RequestReceipt)=>OwnerTransactionReview|null; ownerBrokerEnabled?:boolean; executionQueue?:ExecutionQueue; approvalHandoff?:{store:ApprovalHandoffStore;authorities:()=>ApprovalAuthority[];target:(customer:VendorCustomer)=>{host:string;port:number;database:string}}; ledger: RequestLedger; statuses: (customer:VendorCustomer,receipts:RequestReceipt[])=>Promise<Map<string,RequestStatus>>; list: () => VendorCustomer[]; inspect: (customer: VendorCustomer) => Promise<Snapshot> };
 function sendReceipt(res:ServerResponse,receipt:RequestReceipt){res.setHeader('Content-Type','application/json; charset=utf-8');res.setHeader('Content-Disposition','attachment; filename=license-request-'+receipt.id+'.json');res.statusCode=200;res.end(JSON.stringify(receipt,null,2));}
 async function readDraftForm(req:IncomingMessage,limit=16384){let size=0;const parts:Buffer[]=[];for await(const chunk of req){const b=Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk);size+=b.length;if(size>limit)throw new Error('Request too large');parts.push(b);}return new URLSearchParams(Buffer.concat(parts).toString('utf8'));}
 export function createVendorConsoleHandler(deps:ConsoleDependencies){
@@ -130,12 +133,13 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
   }catch{return send(503,page('Unavailable','<h1>Operator registry unavailable</h1>'));}
   const confirmPath=proxy&&deps.portal?/^\/customer\/([A-Za-z0-9_-]{1,63})\/requests\/([a-f0-9]{64})\/confirm$/.exec(req.url??''):null;
   const handoffPath=/^\/customer\/([A-Za-z0-9_-]{1,63})\/requests\/([a-f0-9]{64})\/approval-handoff$/.exec(req.url??'');
+  const renewalReviewPath=/^\/customer\/([a-zA-Z0-9_-]{1,63})\/renewal-requests\/([a-f0-9-]{36})\/review$/.exec(req.url??'');
   const draftPath=/^\/customer\/([a-zA-Z0-9_-]{1,63})\/license-draft(?:\?renew=([a-z][a-z0-9_]{0,63})|\?reference=([A-Za-z0-9_-]{1,128})|\?review=(1))?$/.exec(req.url??'');
   const settlementDraftPath=/^\/commercial\/customer\/([A-Za-z0-9_-]{1,63})\/invoice\/([A-Za-z0-9_-]{1,128})\/settlement-draft$/.exec(req.url??'');
   const billingPath=/^\/commercial\/customer\/([A-Za-z0-9_-]{1,63})\/(subscription|invoice)-draft$/.exec(req.url??'');
   const priceDraft=req.url==='/commercial/catalog/price-draft';
-  if(req.method!=='GET'&&!(req.method==='POST'&&(draftPath||settlementDraftPath||billingPath||priceDraft||handoffPath||confirmPath))){res.setHeader('Allow','GET');return send(405,page('Read only','<h1>Read-only console</h1>'));}
-  if((draftPath||settlementDraftPath||billingPath||priceDraft||handoffPath||confirmPath)&&req.method==='POST'&&(req.headers.origin!==expectedOrigin||req.headers['content-type']!=='application/x-www-form-urlencoded'))return send(403,page('Forbidden','<h1>Same-origin form required</h1>'));
+  if(req.method!=='GET'&&!(req.method==='POST'&&(draftPath||settlementDraftPath||billingPath||priceDraft||handoffPath||confirmPath||renewalReviewPath))){res.setHeader('Allow','GET');return send(405,page('Read only','<h1>Read-only console</h1>'));}
+  if((draftPath||settlementDraftPath||billingPath||priceDraft||handoffPath||confirmPath||renewalReviewPath)&&req.method==='POST'&&(req.headers.origin!==expectedOrigin||req.headers['content-type']!=='application/x-www-form-urlencoded'))return send(403,page('Forbidden','<h1>Same-origin form required</h1>'));
   try{
    if(confirmPath){
     const id=confirmPath[1],requestId=confirmPath[2],client=deps.portal;
@@ -238,12 +242,46 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
     catch{deps.audit({operatorId:operator.id,action:'commercial',outcome:'failed'});return send(503,commercialPage(null));}
    }
    if(req.url==='/security')return send(200,securityPage(operator,proxy?sessions.count(operator):null,operator.mfaGeneration?deps.mfa?.status(operator.id,operator.mfaGeneration):undefined,!!(proxy&&deps.passwords&&operator.passwordManagement)));
+   if(renewalReviewPath){
+    if(req.method!=='POST')return send(405,page('Read only','<h1>Submit renewal review from the inbox</h1>'));
+    const [_,id,requestId]=renewalReviewPath;
+    const c=canInspectCustomer(operator,id)&&Object.hasOwn(operator.requesterActors??{},id)?deps.list().find(x=>x.id===id):undefined;
+    if(!c||c.profile!=='full'||!deps.renewals)return send(404,page('Unavailable','<h1>Protected renewal review unavailable</h1>'));
+    if(busy)return send(503,page('Busy','<h1>Another inspection is in progress</h1>'));busy=true;
+    try{
+     const form=await readDraftForm(req,512);
+     if([...form.keys()].join(',')!=='review'||form.get('review')!=='yes')throw Error('Exact review request required');
+     const entries=await deps.renewals(c),record=entries?.find(r=>r.id===requestId);
+     if(!record||record.status!=='pending')throw Error('Pending renewal not observed');
+     const snapshot=await deps.inspect(c);
+     const draft=createCustomerRenewalDraft(c,operator,snapshot,record);
+     const receipt=deps.ledger.submit(draft);
+     deps.audit({operatorId:operator.id,action:'draft',customerId:id,outcome:'allowed'});return redirect('/customer/'+encodeURIComponent(id)+'/requests/'+receipt.id+'/review');
+    }catch{deps.audit({operatorId:operator.id,action:'draft',customerId:id,outcome:'failed'});return send(409,page('Renewal review unavailable','<h1>Renewal review unavailable</h1><p>Refresh the request and verify current module dates. No license change was made.</p><a href="/renewals">Return to inbox</a>'));}
+    finally{busy=false;}
+   }
+   const renewalInbox=/^\/renewals(?:\?offset=(0|[1-9][0-9]{0,3}))?$/.exec(req.url??'');
+   if(renewalInbox){
+    const scoped=deps.list().filter(c=>canInspectCustomer(operator,c.id)&&mayReadRequests(operator,c.id)),offset=Number(renewalInbox[1]??0);
+    if(offset%5!==0||(offset>0&&offset>=scoped.length))return send(404,page('Not found','<h1>Renewal inbox unavailable</h1>'));
+    if(busy)return send(503,page('Busy','<h1>Another inspection is in progress</h1>'));busy=true;
+    try{
+     const entries:VendorRenewalEntry[]=[],started=Date.now();
+     for(const c of scoped.slice(offset,offset+5)){
+      const entry:VendorRenewalEntry={customer:c,requests:null};
+      try{if(deps.renewals&&Date.now()-started<2000)entry.requests=await deps.renewals(c);else if(deps.renewals)entry.unavailable=true;}
+      catch{entry.unavailable=true;deps.audit({operatorId:operator.id,action:'requests',customerId:c.id,outcome:'failed'});}
+      entries.push(entry);
+     }
+     deps.audit({operatorId:operator.id,action:'requests',outcome:'allowed'});return send(200,customerRenewalInbox(entries,offset,scoped.length,operator));
+    }finally{busy=false;}
+   }
    const portfolio=/^\/(overview|licensing)(?:\?offset=(0|[1-9][0-9]{0,3}))?$/.exec(req.url??'');
    if(portfolio){
     const scoped=deps.list().filter(c=>canInspectCustomer(operator,c.id)),offset=Number(portfolio[2]??0);
     if(offset%5!==0||(offset>0&&offset>=scoped.length))return send(404,page('Not found','<h1>Portfolio page unavailable</h1>'));
     if(busy)return send(503,page('Busy','<h1>Another inspection is in progress</h1>'));busy=true;
-    try{const entries:PortfolioEntry[]=[],started=Date.now();for(const c of scoped.slice(offset,offset+5)){const entry:PortfolioEntry={customer:c};try{if(Date.now()-started<2000)entry.snapshot=await deps.inspect(c);}catch{deps.audit({operatorId:operator.id,action:'inspect',customerId:c.id,outcome:'failed'});}try{if(mayReadRequests(operator,c.id))entry.receipts=deps.ledger.list(c,operator).length;}catch{deps.audit({operatorId:operator.id,action:'requests',customerId:c.id,outcome:'failed'});}entries.push(entry);}
+    try{const entries:PortfolioEntry[]=[],started=Date.now();for(const c of scoped.slice(offset,offset+5)){const entry:PortfolioEntry={customer:c};try{if(Date.now()-started<2000)entry.snapshot=await deps.inspect(c);}catch{deps.audit({operatorId:operator.id,action:'inspect',customerId:c.id,outcome:'failed'});}try{if(mayReadRequests(operator,c.id)){entry.receipts=deps.ledger.list(c,operator).length;if(deps.renewals){entry.renewals=null;if(Date.now()-started<2000)entry.renewals=await deps.renewals(c);}}}catch{deps.audit({operatorId:operator.id,action:'requests',customerId:c.id,outcome:'failed'});}entries.push(entry);}
      deps.audit({operatorId:operator.id,action:'overview',outcome:'allowed'});return send(200,portfolioPage(operator,entries,scoped.length,offset,portfolio[1]==='licensing'));
     }finally{busy=false;}
    }

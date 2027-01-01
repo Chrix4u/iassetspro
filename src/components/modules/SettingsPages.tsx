@@ -31,6 +31,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
 } from '@/components/ui/dialog'
 import { ResponsiveDialog } from '@/components/shared/ResponsiveDialog';
+import { ModuleRenewalPanel } from '@/components/modules/ModuleRenewalPanel';
 import { UserLaborRateDialog } from '@/components/modules/UserLaborRateDialog';
 import { OperationalIntegrityPanel } from '@/components/modules/OperationalIntegrityPanel';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet';
@@ -1004,7 +1005,7 @@ export function SettingsModulesPage() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Module Activation</h1>
         <p className="text-muted-foreground text-sm mt-0.5">
-          {isPilot ? 'View your licensed modules and their expiry dates. Activation is managed by the deployment owner.' : 'View license expiry dates and activate or deactivate currently licensed modules.'} Contact Lightworld Technologies for renewals or license changes.
+          {isPilot ? 'View your licensed modules and their expiry dates. Activation is managed by the deployment owner.' : 'View license expiry dates and activate or deactivate currently licensed modules.'} {modules.some(m => m.renewalRequestsEnabled) ? 'Request renewals below or contact Lightworld Technologies for other license changes.' : 'Contact Lightworld Technologies for renewals or license changes.'}
         </p>
       </div>
 
@@ -1077,6 +1078,7 @@ export function SettingsModulesPage() {
         </div>
       </div>
 
+      {canManage && <ModuleRenewalPanel modules={modules} />}
       {/* Owner-licensed modules */}
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {activationModules.map(mod => {

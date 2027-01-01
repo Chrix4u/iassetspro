@@ -240,6 +240,42 @@ describe('private vendor browser console HTTP boundary',()=>{
  });
  it('shows a scoped measured portfolio with unavailable inspection evidence, not fake zeros',async()=>{const result=await call('/overview',{authorization:auth});expect(result.status).toBe(200);expect(result.body).toContain('License expiry watchlist');expect(result.body).toContain('pilot.example.test');expect(result.body).not.toContain('other.example.test');expect(result.body).not.toContain('pilot_db');expect(inspect).toHaveBeenCalledExactlyOnceWith(customer);inspect.mockRejectedValueOnce(new Error('private failure'));const unavailable=await call('/licensing',{authorization:auth});expect(unavailable.status).toBe(200);expect(unavailable.body).toContain('Unavailable');expect(unavailable.body).not.toContain('private failure');expect((await call('/overview?offset=5',{authorization:auth})).status).toBe(404);expect((await call('/security/revoke-sessions',{authorization:auth},'POST')).status).toBe(405);});
 
+ it('shows scoped customer renewal inbox and rejects unapproved submissions',async()=>{
+  const id='d2f99f10-c390-489d-a089-cb3195e5f211',renewals=vi.fn().mockResolvedValue([{id,months:12,items:[{moduleId:'a',code:'repairs',validFrom:'2026-01-01T00:00:00.000Z',validUntil:'2027-01-07T00:00:00.000Z'}],status:'pending',createdAt:'2027-01-01T00:00:00.000Z'}]);
+  handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses,renewals});
+  try{
+   expect((await call('/renewals')).status).toBe(401);
+   expect((await call('/renewals',{authorization:auth},'POST')).status).toBe(405);
+   const response=await call('/renewals',{authorization:auth});expect(response.status).toBe(200);expect(response.body).toContain(id);expect(response.body).toContain('Pending review');expect(response.body).toContain('2027-01-07');expect(response.body).not.toContain('other.example.test');expect(renewals).toHaveBeenCalledExactlyOnceWith(customer);
+   renewals.mockResolvedValueOnce(null);expect((await call('/renewals',{authorization:auth})).body).toContain('Not commissioned');
+   renewals.mockRejectedValueOnce(new Error('private password'));const failure=await call('/renewals',{authorization:auth});expect(failure.body).toContain('Unavailable');expect(failure.body).not.toContain('private password');
+  }finally{handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses});}
+ });
+ it('surfaces pending customer renewal notification on the scoped overview without pretending unavailable counts are zero',async()=>{
+  const renewals=vi.fn().mockResolvedValue([{id:'d2f99f10-c390-489d-a089-cb3195e5f211',months:3,status:'pending',items:[],createdAt:'2027-01-01T00:00:00.000Z'}]);
+  handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses,renewals});
+  try{
+   const response=await call('/overview',{authorization:auth});expect(response.body).toContain('1 pending customer renewal request');expect(response.body).toContain('href="/renewals"');expect(renewals).toHaveBeenCalledExactlyOnceWith(customer);
+   renewals.mockResolvedValueOnce(null);expect((await call('/overview',{authorization:auth})).body).toContain('Renewal counts unavailable');
+  }finally{handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses});}
+ });
+ it('prepares the exact bulk renewal receipt only from a scoped pending request and same-origin form',async()=>{
+  const id='d2f99f10-c390-489d-a089-cb3195e5f212',from='2026-01-01T00:00:00.000Z',until=new Date(Date.now()+86400000*10).toISOString();
+  const item={moduleId:'a',code:'repairs',validFrom:from,validUntil:until};
+  const renewals=vi.fn().mockResolvedValue([{id,months:3,items:[item],status:'pending',createdAt:new Date(Date.now()-1000).toISOString()}]);
+  inspect.mockResolvedValue({...snapshot,modules:[{...snapshot.modules[0],validFrom:new Date(from),validUntil:new Date(until)}]});
+  handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses,renewals});
+  const path='/customer/pilot/renewal-requests/'+id+'/review',headers={authorization:auth,origin:'http://'+host,'content-type':'application/x-www-form-urlencoded'};
+  try{
+   expect((await call(path,headers)).status).toBe(405);
+   expect((await call(path,{...headers,origin:'https://foreign.example'},'POST','review=yes')).status).toBe(403);
+   expect((await call(path,{...headers,authorization:secondAuth},'POST','review=yes')).status).toBe(404);
+   expect((await call(path,headers,'POST','review=yes&months=12')).status).toBe(409);
+   const saved=await call(path,headers,'POST','review=yes');expect(saved.status).toBe(303);
+   const receipt=JSON.parse((await call(saved.headers.location!.replace('/review',''),{authorization:auth})).body);
+   expect(receipt.status).toBe('unsigned');expect(receipt.draft.manifest.reference).toContain('RENEWAL-'+id);expect(receipt.draft.manifest.changes).toHaveLength(1);expect(receipt.draft.manifest.changes[0]).toMatchObject({code:'repairs',action:'grant',validFrom:from});
+  }finally{handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses});}
+ });
  it('requires explicit commercial scope, shows scoped journal and distinguishes unavailable evidence',async()=>{
   const at='2026-01-01T00:00:00.000Z',base={at,actor:'fixture-owner'},journal=[{...base,id:'p',kind:'price',packageId:'repairs',priceId:'price1',currency:'GHS',amount:10000,modules:['repairs']},{...base,id:'s',kind:'subscription',customerId:'pilot',subscriptionId:'sub1',priceId:'price1',startsAt:at,endsAt:new Date(Date.now()+14*86400000).toISOString()},{...base,id:'i',kind:'invoice',customerId:'pilot',subscriptionId:'sub1',invoiceId:'private-invoice',dueAt:'2027-01-01T00:00:00.000Z'},{...base,id:'receipt1',kind:'payment',customerId:'pilot',invoiceId:'private-invoice',currency:'GHS',amount:2000,reference:'private-provider-reference'},{...base,id:'refund1',kind:'refund',customerId:'pilot',invoiceId:'private-invoice',currency:'GHS',amount:500,reference:'private-refund-reference',paymentReference:'private-provider-reference'}];
   const commercialJournal=vi.fn(()=>journal);

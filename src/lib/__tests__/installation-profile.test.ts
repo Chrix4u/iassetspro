@@ -29,6 +29,10 @@ describe('deployment-owned Repairs pilot entitlement',()=>{
   for(const path of ['/api/modules','/api/assets','/api/maintenance-requests','/api/work-orders/abc','/api/work-orders/abc/materials','/api/repairs/material-requests/reconcile','/api/repairs/tool-requests','/api/repairs/reports/xlsx','/api/purchase-orders','/api/shift-handovers/abc/confirm'])expect(pilotApiAllowed(path,'GET'),path).toBe(true);
   expect(pilotApiAllowed('/api/modules/abc','PATCH')).toBe(false);
   expect(pilotApiAllowed('/api/modules/ensure-repairs','POST')).toBe(false);
+  expect(pilotApiAllowed('/api/modules/renewals','GET')).toBe(true);
+  expect(pilotApiAllowed('/api/modules/renewals','POST')).toBe(true);
+  expect(pilotApiAllowed('/api/modules/renewals','PATCH')).toBe(true);
+  expect(pilotApiAllowed('/api/modules/renewals/anything','POST')).toBe(false);
   for(const type of ['corrective','breakdown','emergency'])expect(pilotRepairType(type)).toBe(true);
   for(const type of ['preventive','predictive','inspection','project','other',null])expect(pilotRepairType(type)).toBe(false);
  });

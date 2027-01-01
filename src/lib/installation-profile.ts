@@ -25,7 +25,7 @@ const PILOT_API_ROOTS = new Set(['auth','setup','health','modules','dashboard','
 export function pilotApiAllowed(path:string,method:string):boolean {
  const root=path.split('/')[2];
  if(!PILOT_API_ROOTS.has(root))return false;
- if(root==='modules')return path==='/api/modules'&&method==='GET';
+ if(root==='modules')return (path==='/api/modules'&&method==='GET')||(path==='/api/modules/renewals'&&['GET','POST','PATCH'].includes(method));
  if(root==='reports')return /^\/api\/reports\/(?:labor-utilization|downtime|repeat-failures)(?:\/|$)/.test(path);
  if(root==='settings')return /^\/api\/settings\/(?:work-order-defaults|smtp-config|smtp-status|test-email|test-sms)(?:\/|$)/.test(path);
  if(root==='assets'&&(/\/ai-generate(?:\/|$)|\/identify-nameplate(?:\/|$)|\/(?:engineering-evidence|engineering-sources|hierarchy-refinement|industrial-analysis|meters|commissioning-readiness|onboard-bulk|setup-review)(?:\/|$)/.test(path)))return false;

@@ -6095,3 +6095,19 @@ model WeeklyRecordRevision {
   @@unique([recordId, revision])
   @@map("weekly_record_revisions")
 }
+
+// Customer renewal requests are untrusted intent, not license authorization.
+// Vendor-signed execution and reconciliation remain separate.
+model ModuleRenewalRequest {
+  id          String   @id @db.Uuid
+  companyId   String
+  requestedBy String
+  months      Int
+  moduleIds   String[]
+  items       Json
+  status      String   @default("pending")
+  createdAt   DateTime @default(now())
+
+  @@index([companyId, createdAt])
+  @@map("module_renewal_requests")
+}

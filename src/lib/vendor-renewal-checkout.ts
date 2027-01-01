@@ -21,7 +21,7 @@ export function createRenewalCheckoutRegister(root:string,uid:number){
   const s=lstatSync(root);
   if(!isAbsolute(root)||realpathSync(root)!==root||!s.isDirectory()||s.uid!==uid||(s.mode&0o7777)!==0o700)throw Error('Private checkout register required');
  }
- const filename=(id:string,kind:'claim'|'ready')=>{if(!uuid(id))throw Error('Exact checkout request required');return join(root,id+'.'+kind+'.json');};
+ const filename=(id:string,kind:'claim'|'ready'|'fulfillment'|'fulfilled')=>{if(!uuid(id))throw Error('Exact checkout request required');return join(root,id+'.'+kind+'.json');};
  function read(path:string):unknown|null{
   check();let fd:number;
   try{fd=openSync(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return null;throw e;}
@@ -48,9 +48,30 @@ export function createRenewalCheckoutRegister(root:string,uid:number){
   if(!x||Object.keys(x).sort().join(',')!=='quoteDigest,reference,url'||x.quoteDigest!==c.quoteDigest||x.reference!==c.reference||!safeCheckoutUrl(x.url))throw Error('Checkout result mismatch');
   return {status:'checkout_ready',reference:c.reference,url:x.url};
  }
+ function forQuote(q:Quote){
+  const c=read(filename(q.requestId,'claim')) as Claim|null;
+  if(!c||Object.keys(c).sort().join(',')!=='customerId,emailDigest,environment,quoteDigest,reference,requestId'||c.requestId!==q.requestId||c.customerId!==q.customerId||c.environment!==q.environment||c.quoteDigest!==sha(renewalPaymentQuoteSigningBytes(q)))throw Error('Exact initialized checkout required');
+  assertClaim(c);
+  if(!result(c))throw Error('Verified checkout URL not recorded');
+  return c;
+ }
+ function verifyFingerprint(v:string){if(!/^[a-f0-9]{64}$/.test(v))throw Error('Invalid protected fulfillment fingerprint');}
+ const fulfillment=(q:Quote)=>{
+  const c=forQuote(q),raw=read(filename(q.requestId,'fulfillment')) as {reference:string;quoteDigest:string;fingerprint:string}|null;
+  if(raw===null)return null;
+  if(Object.keys(raw).sort().join(',')!=='fingerprint,quoteDigest,reference'||raw.reference!==q.reference||raw.quoteDigest!==c.quoteDigest)throw Error('Fulfillment claim mismatch');
+  verifyFingerprint(raw.fingerprint);
+  const done=read(filename(q.requestId,'fulfilled'));
+  if(done!==null&&JSON.stringify(done)!==JSON.stringify(raw))throw Error('Fulfillment completion mismatch');
+  return {...raw,done:done!==null};
+ };
  return {
   claim(c:Claim){verifyClaim(c);const reserved=writeOnce(filename(c.requestId,'claim'),c);assertClaim(c);return reserved;},
   result,
+  assertReadyForQuote:forQuote,
+  fulfillment,
+  claimFulfillment(q:Quote,fingerprint:string){const c=forQuote(q);verifyFingerprint(fingerprint);return writeOnce(filename(q.requestId,'fulfillment'),{reference:q.reference,quoteDigest:c.quoteDigest,fingerprint});},
+  markFulfilled(q:Quote,fingerprint:string){const prior=fulfillment(q);if(!prior||prior.fingerprint!==fingerprint)throw Error('Exact fulfillment claim required');const record={reference:prior.reference,quoteDigest:prior.quoteDigest,fingerprint};if(!writeOnce(filename(q.requestId,'fulfilled'),record)&&!fulfillment(q)?.done)throw Error('Completion recording uncertain');},
   ready(c:Claim,url:string){assertClaim(c);if(!safeCheckoutUrl(url))throw Error('Untrusted checkout link');const record={quoteDigest:c.quoteDigest,reference:c.reference,url};if(!writeOnce(filename(c.requestId,'ready'),record)&&JSON.stringify(read(filename(c.requestId,'ready')))!==JSON.stringify(record))throw Error('Checkout result already differs');return result(c)!;}
  };
 }

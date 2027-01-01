@@ -5,7 +5,12 @@ import { parseVendorRenewalRecord } from './vendor-customer-renewals';
 import { installationProfile, installationAllowsModule } from "./installation-profile";
 
 /** Called only from the vendor-owned operator process or an isolated fixture. */
-export async function executeVendorOperation(db: PrismaClient, manifest: VendorManifest, mode: "--preview" | "--apply", digest?: string, approval?: {operators:string[];approvalFingerprint:string;expiresAt:string;requestId?:string;authorizationType?:'owner_mfa';policyRevision?:string;brokerId?:string;reviewFingerprint?:string}) {
+export async function executeVendorOperation(db: PrismaClient, manifest: VendorManifest, mode: "--preview" | "--apply", digest?: string, approval?: {operators:string[];approvalFingerprint:string;expiresAt:string;requestId?:string;authorizationType?:'owner_mfa'|'sandbox_payment_confirmed';policyRevision?:string;brokerId?:string;reviewFingerprint?:string;policyFingerprint?:string;paymentFingerprint?:string}) {
+  if(approval?.authorizationType==='sandbox_payment_confirmed'){
+    if(process.env.CI!=='true'||process.env.IASSETSPRO_AUTO_RENEWAL_SANDBOX!=='true'||manifest.database!=='repairs_standalone_uat'||!parseRenewalReference(manifest.reference)||
+       !approval.requestId||!approval.policyFingerprint||!approval.paymentFingerprint||
+       !/^[a-f0-9]{64}$/.test(approval.policyFingerprint)||!/^[a-f0-9]{64}$/.test(approval.paymentFingerprint)||! /^[a-f0-9]{64}$/.test(approval.approvalFingerprint)||approval.operators.length!==2||new Set(approval.operators).size!==2)throw Error('Restricted sandbox payment authority required');
+  }
   if (installationProfile()!=="full" || manifest.changes.some(c=>!installationAllowsModule(c.code))) throw new Error("Fixed installation profile cannot be expanded through this tool");
   return db.$transaction(async tx=>{
       if(mode==='--preview') await tx.$executeRaw`SET TRANSACTION READ ONLY`;

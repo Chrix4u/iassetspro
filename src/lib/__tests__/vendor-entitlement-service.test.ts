@@ -35,5 +35,10 @@ describe('vendor transaction boundary (mocked persistence)',()=>{
   tx.systemModule.update.mockClear();tx.$queryRaw.mockResolvedValueOnce([{name:'test_company'}]).mockResolvedValueOnce([{...r,status:'completed'}]);
   await expect(executeVendorOperation(db,grant,'--apply',preview.digest,approval)).rejects.toThrow();expect(tx.systemModule.update).not.toHaveBeenCalled();
  });
+ it('refuses sandbox payment authority for non-fixture databases',async()=>{
+  const approval={operators:['owner','reviewer'],approvalFingerprint:'b'.repeat(64),requestId:'c'.repeat(64),expiresAt:new Date(Date.now()+60000).toISOString(),authorizationType:'sandbox_payment_confirmed' as const,policyFingerprint:'d'.repeat(64),paymentFingerprint:'e'.repeat(64)};
+  await expect(executeVendorOperation(db,manifest,'--apply','0'.repeat(64),approval)).rejects.toThrow(/sandbox/i);
+  expect(tx.systemModule.update).not.toHaveBeenCalled();expect(tx.$queryRaw).not.toHaveBeenCalled();
+ });
  it('cannot expand a fixed pilot installation',async()=>{vi.stubEnv('IASSETSPRO_DEPLOYMENT_PROFILE','repairs-pilot');await expect(executeVendorOperation(db,manifest,'--preview')).rejects.toThrow(/Fixed installation/);expect(tx.$queryRaw).not.toHaveBeenCalled();});
 });

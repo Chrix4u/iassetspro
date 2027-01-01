@@ -24,6 +24,22 @@ describe('Repairs UAT PM Task Library regression contracts', () => {
     }
   });
 
+  it('commissions meters with canonical maintenance manager grants, not planner-only fixture elevation', () => {
+    const productionManager = roleBlock(productionSeed, 'maintenance_manager', 'maintenance_planner');
+    const uatManager = roleBlock(uatSeed, 'maintenance_manager', 'maintenance_planner');
+    const uatPlanner = roleBlock(uatSeed, 'maintenance_planner', 'maintenance_supervisor');
+    for (const permission of ['meters.view', 'meters.create', 'meters.update']) {
+      expect(productionManager).toContain(`'${permission}'`);
+      expect(uatManager).toContain(`'${permission}'`);
+    }
+    expect(uatPlanner).not.toContain("'meters.create'");
+    expect(uatPlanner).not.toContain("'meters.update'");
+    const scenario = fs.readFileSync('e2e/repairs/scenario-ci-direct-pm-edit-lifecycle.spec.ts', 'utf8');
+    expect(scenario).toContain("getToken('maintenance_manager')");
+    expect(scenario).toContain("meterCall('POST'");
+    expect(scenario).toContain("meterCall('PATCH'");
+  });
+
   it('asserts the rendered Task Description label used by the template task list', () => {
     expect(governanceUat).toContain("getByText(`Task Description: ${firstTask}`, { exact: true })");
     expect(governanceUat).toContain("getByText(`Task Description: ${lastTask}`, { exact: true })");

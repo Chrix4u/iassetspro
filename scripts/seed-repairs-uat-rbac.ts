@@ -80,6 +80,13 @@ const ROLE_PERMISSIONS: Record<string, string[]> = {
     'analytics.view', 'operations.view',
   ],
 
+  // Canonical maintenance manager owns meter commissioning in prisma/seed.ts.
+  // Only the subset needed by the fixture is granted; no planner/technician
+  // elevation or production role changes.
+  maintenance_manager: [
+    'assets.view', 'assets.view_all', 'meters.view', 'meters.create', 'meters.update',
+  ],
+
   maintenance_planner: [
     'dashboard.view', 'dashboard.stats', 'chat.view',
     'documents.view', 'documents.upload', 'documents.download',
@@ -335,6 +342,8 @@ async function main() {
     ['production_manager', 'work_centers.create'],
     ['maintenance_planner', 'maintenance_requests.convert_to_wo'],
     ['maintenance_planner', 'pm_tasks.create'],
+    ['maintenance_manager', 'meters.create'],
+    ['maintenance_manager', 'meters.update'],
     ['maintenance_supervisor', 'maintenance_requests.approve'],
     ['maintenance_technician', 'work_orders.start'],
     ['reliability_engineer', 'digital_twin.manage'],

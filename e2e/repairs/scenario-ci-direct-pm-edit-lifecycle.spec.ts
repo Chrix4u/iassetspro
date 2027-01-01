@@ -17,6 +17,7 @@ test('PM: fresh machine direct meter and calendar assignments survive edits, clo
   } catch { /* never run outside this disposable database */ }
   test.skip(!isolated, 'Synthetic full-module Repairs UAT database only');
   const planner = await getToken('planner');
+  const manager = await getToken('maintenance_manager');
   const technician = await getToken('tech_single');
   const supervisor = await getToken('supervisor');
   const techId = await lookupUserByKey(planner, 'tech_single');
@@ -26,7 +27,12 @@ test('PM: fresh machine direct meter and calendar assignments survive edits, clo
   const tag = 'CI-PM-EDIT-' + stamp;
   const plannerCall = async (method:string, path:string, body:unknown, status = 200) => {
     const r = await apiCallWithPlant(planner,method,path,plantId,body);
-    expect(r.status, JSON.stringify(r.data)).toBe(status);
+    expect(r.status, method+' '+path+': '+JSON.stringify(r.data)).toBe(status);
+    return r.data.data;
+  };
+  const meterCall = async (method:string, path:string, body:unknown, status = 200) => {
+    const r = await apiCallWithPlant(manager,method,path,plantId,body);
+    expect(r.status, method+' '+path+': '+JSON.stringify(r.data)).toBe(status);
     return r.data.data;
   };
   const categories = await plannerCall('GET','/api/asset-categories',undefined);
@@ -39,7 +45,7 @@ test('PM: fresh machine direct meter and calendar assignments survive edits, clo
   const part = await plannerCall('POST','/api/component-registry',{
     assetId:asset.id,parentId:assembly.id,componentCode:tag+'-PART',name:'Synthetic drive bearing',componentType:'part',criticality:'high',
   },201);
-  const meter = await plannerCall('POST',`/api/assets/${asset.id}/meters`,{
+  const meter = await meterCall('POST',`/api/assets/${asset.id}/meters`,{
     name:'Operating hours '+stamp,unit:'hours',meterType:'runtime',initialValue:1000,
   },201);
   expect(Number(meter.currentValue)).toBe(1000);
@@ -50,7 +56,7 @@ test('PM: fresh machine direct meter and calendar assignments survive edits, clo
   const calendar = await plannerCall('POST','/api/pm-assignments',{...shared,pmTaskId:calendarTask.id,pmType:'cbm',frequencyType:'time_day',value:7,unit:'days',nextDueDate:calendarDue},201);
   const usage = await plannerCall('POST','/api/pm-assignments',{...shared,pmTaskId:meterTask.id,pmType:'fbm',frequencyType:'meter',value:100,assetMeterId:meter.id},201);
   expect(Number(usage.nextDueReading)).toBe(1100);
-  await plannerCall('PATCH',`/api/assets/${asset.id}/meters/${meter.id}`,{value:1150,notes:'Synthetic observed reading'});
+  await meterCall('PATCH',`/api/assets/${asset.id}/meters/${meter.id}`,{value:1150,notes:'Synthetic observed reading'});
   const editedCalendar = await plannerCall('PATCH',`/api/pm-assignments/${calendar.id}`,{estimatedMinutes:25});
   const editedUsage = await plannerCall('PATCH',`/api/pm-assignments/${usage.id}`,{estimatedMinutes:30});
   expect(editedCalendar).toMatchObject({basis:'calendar',pmType:'cbm',estimatedMinutes:25});

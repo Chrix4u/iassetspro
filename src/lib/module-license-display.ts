@@ -26,3 +26,14 @@ export function getModuleLicenseDisplay(module: LicenseDatum, now = Date.now()):
   if (days <= 30) return { state: 'soon', expiry, detail: days === 0 ? 'Expires now' : 'Expiring soon · ' + days + (days === 1 ? ' day remaining' : ' days remaining') };
   return { state: 'current', expiry, detail: days + ' days remaining' };
 }
+
+/** Semantic, theme-aware colors; never infer license validity from activation. */
+export function getModuleLicenseTone(state: LicenseDisplay['state']): string {
+  switch (state) {
+    case 'current': return 'text-emerald-700 dark:text-emerald-400';
+    case 'expired': return 'text-red-600 dark:text-red-400';
+    case 'soon':
+    case 'scheduled': return 'text-amber-700 dark:text-amber-400';
+    default: return 'text-foreground';
+  }
+}

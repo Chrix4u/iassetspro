@@ -99,6 +99,7 @@ export interface Module {
   activationLocked?: boolean;
   installationProfile?: 'full' | 'repairs-pilot';
   renewalEligible?: boolean;
+  renewalRequestsEnabled?: boolean;
 }
 
 // Maintenance Requests

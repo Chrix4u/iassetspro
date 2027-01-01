@@ -251,6 +251,14 @@ describe('private vendor browser console HTTP boundary',()=>{
    renewals.mockRejectedValueOnce(new Error('private password'));const failure=await call('/renewals',{authorization:auth});expect(failure.body).toContain('Unavailable');expect(failure.body).not.toContain('private password');
   }finally{handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses});}
  });
+ it('surfaces pending customer renewal notification on the scoped overview without pretending unavailable counts are zero',async()=>{
+  const renewals=vi.fn().mockResolvedValue([{id:'d2f99f10-c390-489d-a089-cb3195e5f211',months:3,status:'pending',items:[],createdAt:'2027-01-01T00:00:00.000Z'}]);
+  handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses,renewals});
+  try{
+   const response=await call('/overview',{authorization:auth});expect(response.body).toContain('1 pending customer renewal request');expect(response.body).toContain('href="/renewals"');expect(renewals).toHaveBeenCalledExactlyOnceWith(customer);
+   renewals.mockResolvedValueOnce(null);expect((await call('/overview',{authorization:auth})).body).toContain('Renewal counts unavailable');
+  }finally{handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses});}
+ });
  it('prepares the exact bulk renewal receipt only from a scoped pending request and same-origin form',async()=>{
   const id='d2f99f10-c390-489d-a089-cb3195e5f212',from='2026-01-01T00:00:00.000Z',until=new Date(Date.now()+86400000*10).toISOString();
   const item={moduleId:'a',code:'repairs',validFrom:from,validUntil:until};

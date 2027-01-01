@@ -281,7 +281,7 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
     const scoped=deps.list().filter(c=>canInspectCustomer(operator,c.id)),offset=Number(portfolio[2]??0);
     if(offset%5!==0||(offset>0&&offset>=scoped.length))return send(404,page('Not found','<h1>Portfolio page unavailable</h1>'));
     if(busy)return send(503,page('Busy','<h1>Another inspection is in progress</h1>'));busy=true;
-    try{const entries:PortfolioEntry[]=[],started=Date.now();for(const c of scoped.slice(offset,offset+5)){const entry:PortfolioEntry={customer:c};try{if(Date.now()-started<2000)entry.snapshot=await deps.inspect(c);}catch{deps.audit({operatorId:operator.id,action:'inspect',customerId:c.id,outcome:'failed'});}try{if(mayReadRequests(operator,c.id))entry.receipts=deps.ledger.list(c,operator).length;}catch{deps.audit({operatorId:operator.id,action:'requests',customerId:c.id,outcome:'failed'});}entries.push(entry);}
+    try{const entries:PortfolioEntry[]=[],started=Date.now();for(const c of scoped.slice(offset,offset+5)){const entry:PortfolioEntry={customer:c};try{if(Date.now()-started<2000)entry.snapshot=await deps.inspect(c);}catch{deps.audit({operatorId:operator.id,action:'inspect',customerId:c.id,outcome:'failed'});}try{if(mayReadRequests(operator,c.id)){entry.receipts=deps.ledger.list(c,operator).length;if(deps.renewals){entry.renewals=null;if(Date.now()-started<2000)entry.renewals=await deps.renewals(c);}}}catch{deps.audit({operatorId:operator.id,action:'requests',customerId:c.id,outcome:'failed'});}entries.push(entry);}
      deps.audit({operatorId:operator.id,action:'overview',outcome:'allowed'});return send(200,portfolioPage(operator,entries,scoped.length,offset,portfolio[1]==='licensing'));
     }finally{busy=false;}
    }

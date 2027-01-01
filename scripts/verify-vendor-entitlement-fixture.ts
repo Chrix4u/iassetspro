@@ -24,7 +24,7 @@ import { readInspectionCompanies,readInspectionModules,readInspectionCompletions
 import { preflightInspectionRole,verifyInspectionRole } from '../src/lib/vendor-inspection-role';
 import { inspectVendorCustomer } from '../src/lib/vendor-customer-inspection';
 import { parseVendorIdentityManifest, provisionVendorAuditIdentity } from '../src/lib/vendor-audit-identity';
-import {submitModuleRenewal,listModuleRenewals} from '../src/lib/module-renewal-store';
+import {submitModuleRenewal,listModuleRenewals,cancelModuleRenewal} from '../src/lib/module-renewal-store';
 import {createCustomerRenewalDraft} from '../src/lib/vendor-module-renewal-draft';
 import type { VendorCustomer } from '../src/lib/vendor-customer-registry';
 
@@ -223,6 +223,26 @@ async function main(){
  const afterBulk=await db.systemModule.findMany({where:{id:{in:intent.moduleIds}}});
  for(const mod of afterBulk)assert.equal(mod.validUntil?.toISOString(),bulkDraft.manifest.changes.find(x=>x.code===mod.code)?.validUntil);
  await assert.rejects(executeVendorOperation(db,bulkDraft.manifest,'--apply',bulkPreview.digest,bulkApproval));
+ const cancelIntent={...intent,requestId:randomUUID()};
+ await submitModuleRenewal(customerActor.id,cancelIntent,db);
+ assert.equal((await cancelModuleRenewal(customerActor.id,cancelIntent.requestId,db)).status,'cancelled');
+ assert.equal((await cancelModuleRenewal(customerActor.id,cancelIntent.requestId,db)).status,'cancelled');
+ assert.equal((await listModuleRenewals(db)).find(r=>r.id===cancelIntent.requestId)?.status,'cancelled');
+ await assert.rejects(cancelModuleRenewal(customerActor.id,saved.id,db),/Only pending/);
+ // The renewal inbox projection is independently readable, but its base table
+ // and all write privileges remain unavailable to the console role.
+ await assert.rejects(db.$transaction(async tx=>{
+  await tx.$executeRaw`CREATE ROLE iassetspro_ci_renewal_reader NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`;
+  await tx.$executeRaw`GRANT USAGE ON SCHEMA public TO iassetspro_ci_renewal_reader`;
+  await tx.$executeRaw`GRANT SELECT ON public.vendor_inspection_company,public.vendor_inspection_modules,public.vendor_inspection_completions,public.vendor_inspection_module_renewals TO iassetspro_ci_renewal_reader`;
+  await tx.$executeRaw`SET LOCAL ROLE iassetspro_ci_renewal_reader`;
+  await verifyInspectionRole(tx,{customerId:customer.id,host:target.hostname,port:Number(target.port||5432),database:customer.database,user:'iassetspro_ci_renewal_reader'});
+  const observed=await tx.$queryRaw<{status:string}[]>`SELECT status FROM public.vendor_inspection_module_renewals WHERE id=${saved.id}::uuid`;
+  assert.deepEqual(observed,[{status:'completed'}]);
+  const privileges=await tx.$queryRaw<{base:boolean;write:boolean}[]>`SELECT has_table_privilege(current_user,'public.module_renewal_requests','SELECT') AS base,has_table_privilege(current_user,'public.vendor_inspection_module_renewals','INSERT,UPDATE,DELETE') AS write`;
+  assert.deepEqual(privileges,[{base:false,write:false}]);
+  throw rollback;
+ },{timeout:15000}),error=>error===rollback);
  console.log('Bulk renewal PostgreSQL race, idempotency, exact signed completion and replay denial verified.');
  // After the isolated vendor lifecycle, exercise the exact production refresh.
  const entitlements=()=>db.systemModule.findMany({orderBy:{code:'asc'},select:{id:true,code:true,isSystemLicensed:true,licenseKey:true,validFrom:true,validUntil:true,companyModules:{orderBy:{id:'asc'},select:{id:true,companyId:true,isActive:true,isEnabled:true,licensedAt:true,licensedBy:true,activatedAt:true,activatedBy:true,activationLocked:true}}}});

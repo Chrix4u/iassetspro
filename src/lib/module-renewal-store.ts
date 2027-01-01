@@ -15,7 +15,7 @@ async function companyIdentity(tx:Prisma.TransactionClient){
 export async function listModuleRenewals(database:PrismaClient=db){
   return database.$transaction(async tx=>{
     const companyId=await companyIdentity(tx);
-    const records=await tx.$queryRaw<RecordRow[]>`SELECT id::text, "companyId", "requestedBy", months, "moduleIds", items, status, "createdAt" FROM public.module_renewal_requests WHERE "companyId"=${companyId} ORDER BY "createdAt" DESC,id DESC LIMIT 100`;
+    const records=await tx.$queryRaw<RecordRow[]>`SELECT id::text, "companyId", "requestedBy", months, "moduleIds", items, status, "createdAt" FROM public.module_renewal_requests WHERE "companyId"=${companyId} ORDER BY (status='pending') DESC,"createdAt" DESC,id DESC LIMIT 100`;
     return records.map(summary);
   },{isolationLevel:'RepeatableRead'});
 }
@@ -45,4 +45,24 @@ export async function submitModuleRenewal(userId:string,intent:ModuleRenewalInte
     await tx.auditLog.create({data:{userId,entityType:'module_renewal_request',entityId:intent.requestId,action:'create',newValues:JSON.stringify({months:intent.months,items})}});
     return summary(records[0]);
   },{isolationLevel:'ReadCommitted',timeout:15000});
+}
+
+/** Withdraw an unfulfilled manual request. The common advisory lock prevents
+ * cancellation crossing a signed worker's transaction. Future paid/checkout
+ * states are deliberately not cancellable through this customer action. */
+export async function cancelModuleRenewal(userId:string,id:string,database:PrismaClient=db){
+ return database.$transaction(async tx=>{
+  const companyId=await companyIdentity(tx);
+  const actor=await tx.user.findUnique({where:{id:userId},select:{status:true,isVendorAdmin:true}});
+  if(!actor||actor.status!=='active'||actor.isVendorAdmin)throw new RenewalConflict('Customer account unavailable');
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'module-renewal-company:'+companyId}))`;
+  const existing=await tx.$queryRaw<RecordRow[]>`SELECT id::text,"companyId","requestedBy",months,"moduleIds",items,status,"createdAt" FROM public.module_renewal_requests WHERE id=${id}::uuid AND "companyId"=${companyId}`;
+  if(existing.length!==1)throw new RenewalConflict('Renewal request not found');
+  if(existing[0].status==='cancelled')return summary(existing[0]);
+  if(existing[0].status!=='pending')throw new RenewalConflict('Only pending manual requests can be cancelled');
+  const rows=await tx.$queryRaw<RecordRow[]>`UPDATE public.module_renewal_requests SET status='cancelled' WHERE id=${id}::uuid AND "companyId"=${companyId} AND status='pending' RETURNING id::text,"companyId","requestedBy",months,"moduleIds",items,status,"createdAt"`;
+  if(rows.length!==1)throw new RenewalConflict('Request state changed; refresh');
+  await tx.auditLog.create({data:{userId,entityType:'module_renewal_request',entityId:id,action:'update',oldValues:JSON.stringify({status:'pending'}),newValues:JSON.stringify({status:'cancelled'})}});
+  return summary(rows[0]);
+ },{isolationLevel:'ReadCommitted',timeout:15000});
 }

@@ -21,6 +21,7 @@ export async function GET(request: NextRequest) {
     const canManageCatalog = isAdm || hasPermission(session, 'modules.manage');
     const activationView = request.nextUrl.searchParams.get('view') === 'activation';
     const canViewLicenseCatalog = activationView && (canManageCatalog || hasPermission(session, 'system_settings.view'));
+    const renewalRequestsEnabled = activationView && canManageCatalog && process.env.IASSETSPRO_MODULE_RENEWALS_ENABLED === 'true';
     const now = new Date();
 
     const allModules = await db.systemModule.findMany({
@@ -47,12 +48,13 @@ export async function GET(request: NextRequest) {
       const companyModule = picked[idx];
       const isLicensed = isSystemModuleLicensed(m, now);
       let renewalEligible = false;
-      if (activationView && canManageCatalog && process.env.IASSETSPRO_MODULE_RENEWALS_ENABLED === 'true') {
+      if (renewalRequestsEnabled) {
         try { buildRenewalRequestItems([m.id], [m]); renewalEligible = true; } catch { /* ineligible */ }
       }
       return {
         id: m.id,
         renewalEligible,
+        renewalRequestsEnabled,
         code: m.code,
         name: m.name,
         description: m.description,

@@ -31,7 +31,7 @@ describe('deployment-owned Repairs pilot entitlement',()=>{
   expect(pilotApiAllowed('/api/modules/ensure-repairs','POST')).toBe(false);
   expect(pilotApiAllowed('/api/modules/renewals','GET')).toBe(true);
   expect(pilotApiAllowed('/api/modules/renewals','POST')).toBe(true);
-  expect(pilotApiAllowed('/api/modules/renewals','PATCH')).toBe(false);
+  expect(pilotApiAllowed('/api/modules/renewals','PATCH')).toBe(true);
   expect(pilotApiAllowed('/api/modules/renewals/anything','POST')).toBe(false);
   for(const type of ['corrective','breakdown','emergency'])expect(pilotRepairType(type)).toBe(true);
   for(const type of ['preventive','predictive','inspection','project','other',null])expect(pilotRepairType(type)).toBe(false);

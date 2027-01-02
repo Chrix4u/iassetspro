@@ -36,11 +36,11 @@ export async function reserveSandboxRenewalCheckout(db:PrismaClient,input:Input)
   if(JSON.stringify(buildRenewalRequestItems(r.items.map(i=>i.moduleId),modules))!==JSON.stringify(r.items))throw Error('Module changed since reviewed quote');
   if(r.status==='checkout_pending'){
    if(rows[0].checkoutReference!==q.reference||rows[0].checkoutQuoteDigest!==digest||!(rows[0].checkoutReservedAt instanceof Date))throw Error('Existing checkout reservation differs');
-   return {status:'checkout_pending' as const,reference:q.reference,quoteDigest:digest};
+   return {status:'checkout_pending' as const,requestId:q.requestId,reference:q.reference,quoteDigest:digest};
   }
   const changed=await tx.$executeRaw`UPDATE public.module_renewal_requests SET status='checkout_pending',"checkoutReference"=${q.reference},"checkoutQuoteDigest"=${digest},"checkoutReservedAt"=${now} WHERE id=${q.requestId}::uuid AND "companyId"=${customer.companyId} AND status='pending'`;
   if(changed!==1)throw Error('Checkout reservation not confirmed');
   await tx.auditLog.create({data:{userId:input.actorId,entityType:'module_renewal_request',entityId:q.requestId,action:'update',oldValues:JSON.stringify({status:'pending'}),newValues:JSON.stringify({status:'checkout_pending',reference:q.reference,quoteDigest:digest,sandbox:true})}});
-  return {status:'checkout_pending' as const,reference:q.reference,quoteDigest:digest};
+  return {status:'checkout_pending' as const,requestId:q.requestId,reference:q.reference,quoteDigest:digest};
  },{isolationLevel:'Serializable',timeout:15000});
 }

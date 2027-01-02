@@ -2,7 +2,7 @@ import {describe,it,expect,vi,afterEach,beforeEach} from 'vitest';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {generateKeyPairSync,sign} from 'node:crypto';
+import {createHash,generateKeyPairSync,sign} from 'node:crypto';
 import {createRenewalCheckoutRegister,initializeRenewalCheckout} from '../vendor-renewal-checkout';
 import {renewalRequestDigest,renewalPaymentQuoteSigningBytes} from '../vendor-renewal-payment';
 
@@ -22,7 +22,8 @@ const ok=()=>new Response(JSON.stringify({status:true,data:{authorization_url:'h
 let directory:string;
 beforeEach(()=>{directory=mkdtempSync(join(tmpdir(),'renewal-ci-'));});
 afterEach(()=>rmSync(directory,{recursive:true,force:true}));
-const args=()=>({envelope,policy,customer,request,journal,email:'synthetic@example.test',providerSecret:'sk_test_fixture_only',now,register:createRenewalCheckoutRegister(directory,process.getuid!())});
+const reservation={status:'checkout_pending' as const,requestId:id,reference:quote.reference,quoteDigest:createHash('sha256').update(renewalPaymentQuoteSigningBytes(quote)).digest('hex')};
+const args=()=>({envelope,policy,customer,request,reservation,journal,email:'synthetic@example.test',providerSecret:'sk_test_fixture_only',now,register:createRenewalCheckoutRegister(directory,process.getuid!())});
 
 import {createHmac} from 'node:crypto';
 import {autoRenewalPolicySigningBytes} from '../vendor-auto-renewal-policy';
@@ -35,11 +36,11 @@ const event=Buffer.from(JSON.stringify({event:'charge.success',data:{reference:q
 const signature='t='+timestamp+',v1='+keyId+':'+createHmac('sha512',secret).update(String(timestamp)+'.').update(event).digest('hex');
 const signing={keys:[{id:keyId,secret}]};
 const snapshot={customer,companyName:'Fixture',observedAt:now.toISOString(),modules:[{code:'repairs',core:false,allowed:true,vendorAuthorized:true,licensed:true,operational:true,requiresReview:false,validFrom:new Date(request.items[0].validFrom),validUntil:new Date(request.items[0].validUntil)}]};
-function fixture(){
+function fixture(reserved=true){
  let current:Buffer=journal;
  const assertRecoveryAndFence=vi.fn(async()=>{}),preview=vi.fn(async()=>({digest:'d'.repeat(64)})),apply=vi.fn(async()=>{}),observeCompletion=vi.fn(async()=>true);
  const ops={readCurrent:()=>current,retainReview:vi.fn(),replaceCurrent:vi.fn((_baseline:string,next:Buffer)=>{current=next;})};
- const guard={sandboxOnly:true as const,actorId:'fixture-actor',assertRecoveryAndFence,preview,apply,observeCompletion,commercial:ops,loadCurrent:async()=>({request,snapshot})};
+ const guard={sandboxOnly:true as const,actorId:'fixture-actor',assertRecoveryAndFence,preview,apply,observeCompletion,commercial:ops,loadCurrent:async()=>({request:reserved?{...request,status:'checkout_pending' as const}:request,reservation:reserved?reservation:null,snapshot})};
  const deps={withProtectedGuard:async<T>(callback:(g:typeof guard)=>Promise<T>)=>callback(guard)};
  const transport=vi.fn().mockImplementation(async()=>new Response(JSON.stringify({status:true,data:{status:'success',reference:quote.reference,domain:'test',currency:'GHS',amount:5000}}),{status:200,headers:{'content-type':'application/json'}}));
  return {guard,ops,deps,transport};
@@ -69,4 +70,9 @@ describe('sandbox payment-to-renewal protected orchestration',()=>{
   expect((await executeSandboxAutoRenewal(input,f.deps)).status).toBe('reconciliation_required');
   expect((await executeSandboxAutoRenewal(input,f.deps)).status).toBe('reconciliation_required');expect(f.ops.replaceCurrent).toHaveBeenCalledOnce();expect(f.guard.apply).toHaveBeenCalledOnce();
  });
+});
+it('does not verify or fulfill a payment without authoritative checkout_pending evidence',async()=>{
+ const a=await initialized(),f=fixture(false);
+ await expect(executeSandboxAutoRenewal({...a,authorization,authorities,webhook:event,signature,signing,transport:f.transport},f.deps)).rejects.toThrow(/reservation/i);
+ expect(f.transport).not.toHaveBeenCalled();expect(f.guard.apply).not.toHaveBeenCalled();expect(f.ops.replaceCurrent).not.toHaveBeenCalled();
 });

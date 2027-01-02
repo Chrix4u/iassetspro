@@ -2,7 +2,7 @@ import {describe,it,expect,vi,afterEach,beforeEach} from 'vitest';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {generateKeyPairSync,sign} from 'node:crypto';
+import {createHash,generateKeyPairSync,sign} from 'node:crypto';
 import {createRenewalCheckoutRegister,initializeRenewalCheckout} from '../vendor-renewal-checkout';
 import {renewalRequestDigest,renewalPaymentQuoteSigningBytes} from '../vendor-renewal-payment';
 
@@ -22,7 +22,8 @@ const ok=()=>new Response(JSON.stringify({status:true,data:{authorization_url:'h
 let directory:string;
 beforeEach(()=>{directory=mkdtempSync(join(tmpdir(),'renewal-ci-'));});
 afterEach(()=>rmSync(directory,{recursive:true,force:true}));
-const args=()=>({envelope,policy,customer,request,journal,email:'synthetic@example.test',providerSecret:'sk_test_fixture_only',now,register:createRenewalCheckoutRegister(directory,process.getuid!())});
+const reservation={status:'checkout_pending' as const,requestId:id,reference:quote.reference,quoteDigest:createHash('sha256').update(renewalPaymentQuoteSigningBytes(quote)).digest('hex')};
+const args=()=>({envelope,policy,customer,request,reservation,journal,email:'synthetic@example.test',providerSecret:'sk_test_fixture_only',now,register:createRenewalCheckoutRegister(directory,process.getuid!())});
 describe('private sandbox checkout initialization',()=>{
  it('posts exact approved invoice amount and returns only the payment URL; duplicate reopens same persisted checkout',async()=>{
   const transport=vi.fn().mockImplementation(async()=>ok());
@@ -50,4 +51,9 @@ describe('private sandbox checkout initialization',()=>{
   await expect(initializeRenewalCheckout({...args(),providerSecret:'sk_live_fixture_only',transport})).rejects.toThrow();
   expect(transport).not.toHaveBeenCalled();
  });
+});
+it('does not contact checkout when the stored reservation does not bind the exact quote',async()=>{
+ const transport=vi.fn().mockImplementation(async()=>ok());
+ await expect(initializeRenewalCheckout({...args(),reservation:{status:'checkout_pending',requestId:id,reference:quote.reference,quoteDigest:'0'.repeat(64)},transport})).rejects.toThrow(/reservation/i);
+ expect(transport).not.toHaveBeenCalled();
 });

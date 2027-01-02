@@ -1,6 +1,6 @@
 import { describe, expect,it,vi } from 'vitest';
 import type {PrismaClient} from '@prisma/client';
-import { inspectCustomerRenewals } from '../vendor-customer-renewals';
+import { inspectCustomerRenewals,inspectRenewalNotificationCount } from '../vendor-customer-renewals';
 import type {VendorCustomer} from '../vendor-customer-registry';
 const c:VendorCustomer={id:'customer',companyId:'company',database:'customer_db',hostname:'customer.example.test',environment:'staging',profile:'full'};
 const ep={customerId:c.id,host:'127.0.0.1',port:5432,database:c.database,user:'reader'};
@@ -31,4 +31,12 @@ describe('vendor read-only renewal inbox',()=>{
 it('recognizes a checkout reservation as unresolved intent, not a paid or manually actionable request',async()=>{
  const {db}=fixture([{...row,status:'checkout_pending'}]);
  expect(await inspectCustomerRenewals(db,c,ep)).toEqual([{id,months:12,items:[item],status:'checkout_pending',createdAt:row.createdAt.toISOString()}]);
+});
+
+it('counts all pending requests using the scoped inspection view without reading base tables',async()=>{
+ let f=fixture([{pending:137}]);expect(await inspectRenewalNotificationCount(f.db,c,ep)).toBe(137);
+ expect(f.tx.$executeRaw.mock.calls[0][0][0]).toBe('SET TRANSACTION READ ONLY');
+ const call=f.tx.$queryRaw.mock.calls[4];expect(call[0].join('')).toContain('count(*)::int');expect(call[0].join('')).toContain('vendor_inspection_module_renewals');expect(call[1]).toBe(c.companyId);
+ f=fixture([],false);expect(await inspectRenewalNotificationCount(f.db,c,ep)).toBeNull();
+ f=fixture([],true,'wrong');await expect(inspectRenewalNotificationCount(f.db,c,ep)).rejects.toThrow(/identity/);
 });

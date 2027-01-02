@@ -10,7 +10,7 @@ import type { PrismaClient } from '@prisma/client';
 import type { VendorCustomer } from '../src/lib/vendor-customer-registry';
 import type { RequestReceipt } from '../src/lib/vendor-request-ledger';
 
-export async function verifyVendorConsoleServiceFixture(db:PrismaClient,customer:VendorCustomer,receipt:RequestReceipt,ownerUrl:string){
+export async function verifyVendorConsoleServiceFixture(db:PrismaClient,customer:VendorCustomer,receipt:RequestReceipt,ownerUrl:string,pendingRenewalId:string){
  const target=new URL(ownerUrl);
  if(process.env.CI!=='true'||process.env.REPAIRS_STANDALONE_FIXTURE!=='1'||process.getuid?.()===0||target.hostname!=='127.0.0.1'||target.pathname!=='/repairs_standalone_uat'||customer.database!=='repairs_standalone_uat'||customer.environment!=='staging')throw new Error('Disposable non-root CI service fixture required');
  const names=await db.$queryRaw<{name:string}[]>`SELECT current_database() AS name`;
@@ -19,7 +19,7 @@ export async function verifyVendorConsoleServiceFixture(db:PrismaClient,customer
  // This role exists only in the hosted CI PostgreSQL service container.
  await db.$executeRawUnsafe(`CREATE ROLE iassetspro_ci_console_reader LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '${password}'`);
  await db.$executeRaw`GRANT USAGE ON SCHEMA public TO iassetspro_ci_console_reader`;
- await db.$executeRaw`GRANT SELECT ON public.vendor_inspection_company,public.vendor_inspection_modules,public.vendor_inspection_completions TO iassetspro_ci_console_reader`;
+ await db.$executeRaw`GRANT SELECT ON public.vendor_inspection_company,public.vendor_inspection_modules,public.vendor_inspection_completions,public.vendor_inspection_module_renewals TO iassetspro_ci_console_reader`;
  const directory=mkdtempSync(join(tmpdir(),'iassetspro-ci-console-'));
  const token=randomBytes(32).toString('hex');
  const dsn=new URL(ownerUrl);dsn.username=role;dsn.password=password;
@@ -49,6 +49,10 @@ export async function verifyVendorConsoleServiceFixture(db:PrismaClient,customer
   const headers={authorization:'Basic '+Buffer.from(receipt.draft.requestedBy+':'+token).toString('base64')};
   const get=(path:string)=>fetch(base+path,{headers,signal:AbortSignal.timeout(20000)});
   const inventory=await get('/');assert.equal(inventory.status,200);assert.match(await inventory.text(),/Customer installations/);
+  const count=await get('/notifications/renewals');assert.equal(count.status,200);assert.deepEqual(await count.json(),{pending:1,complete:true,observed:1,total:1});
+  const inbox=await get('/renewals');assert.equal(inbox.status,200);const inboxHtml=await inbox.text();assert.ok(inboxHtml.includes(pendingRenewalId));assert.ok(inboxHtml.includes('Prepare owner review'));assert.match(inboxHtml,/class="navlink active" href="\/renewals" aria-current="page"/);
+  assert.equal((await fetch(base+'/notifications/renewals')).status,401);
+  console.log('Actual packaged console returned scoped pending notification count and actionable renewal inbox.');
   const detail=await get('/customer/'+customer.id);assert.equal(detail.status,200);assert.match(await detail.text(),/repairs/);
   const requests=await get('/customer/'+customer.id+'/requests');assert.equal(requests.status,200);assert.match(await requests.text(),/Execution recorded/);
   const download=await get('/customer/'+customer.id+'/requests/'+receipt.id);assert.equal(download.status,200);assert.deepEqual(await download.json(),receipt);

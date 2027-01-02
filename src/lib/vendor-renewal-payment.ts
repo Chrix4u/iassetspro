@@ -33,6 +33,12 @@ function parseQuote(raw:unknown):Quote{
  return Object.fromEntries(keys.map(k=>[k,raw[k]])) as Quote;
 }
 export function renewalPaymentQuoteSigningBytes(raw:unknown){return Buffer.from('iassetspro-renewal-quote-v1\n'+JSON.stringify(parseQuote(raw)));}
+export type CheckoutReservation={status:'checkout_pending';requestId:string;reference:string;quoteDigest:string};
+export function assertExactCheckoutReservation(q:ReturnType<typeof verifyRenewalQuoteScope>,raw:unknown):CheckoutReservation{
+ if(!object(raw)||Object.keys(raw).sort().join(',')!=='quoteDigest,reference,requestId,status'||raw.status!=='checkout_pending'||raw.requestId!==q.requestId||raw.reference!==q.reference||raw.quoteDigest!==createHash('sha256').update(renewalPaymentQuoteSigningBytes(q)).digest('hex'))throw Error('Exact persisted checkout reservation required');
+ return raw as CheckoutReservation;
+}
+
 export function verifyRenewalQuoteScope(envelope:unknown,policy:Policy,customer:VendorCustomer,request:VendorRenewalRequest,now=new Date()){
  if(!object(envelope)||Object.keys(envelope).sort().join(',')!=='quote,signature'||typeof envelope.signature!=='string'||! /^[A-Za-z0-9+/]{86}==$/.test(envelope.signature))throw Error('Signed vendor quote required');
  const q=parseQuote(envelope.quote);

@@ -3,7 +3,7 @@
 import { createHash,randomUUID } from 'node:crypto';
 import { closeSync,constants,fsyncSync,fstatSync,linkSync,lstatSync,openSync,readFileSync,realpathSync,unlinkSync,writeFileSync } from 'node:fs';
 import { isAbsolute,join } from 'node:path';
-import { verifyRenewalPaymentQuote,renewalPaymentQuoteSigningBytes } from './vendor-renewal-payment';
+import { verifyRenewalPaymentQuote,renewalPaymentQuoteSigningBytes,assertExactCheckoutReservation,type CheckoutReservation } from './vendor-renewal-payment';
 
 type Quote=ReturnType<typeof verifyRenewalPaymentQuote>;
 type Claim={requestId:string;reference:string;quoteDigest:string;emailDigest:string;customerId:string;environment:'test'};
@@ -85,8 +85,9 @@ async function readProviderJson(response:Response){
  try{while(true){const r=await reader.read();if(r.done)break;size+=r.value.length;if(size>65536)throw Error('Checkout response too large');buffers.push(r.value);}return JSON.parse(Buffer.concat(buffers).toString('utf8')) as Record<string,unknown>;}
  finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
 }
-export async function initializeRenewalCheckout(input:{envelope:unknown;policy:Parameters<typeof verifyRenewalPaymentQuote>[1];customer:Parameters<typeof verifyRenewalPaymentQuote>[2];request:Parameters<typeof verifyRenewalPaymentQuote>[3];journal:Buffer;email:string;providerSecret:string;register:Register;transport?:typeof fetch;now?:Date}):Promise<Ready|Unconfirmed>{
+export async function initializeRenewalCheckout(input:{envelope:unknown;policy:Parameters<typeof verifyRenewalPaymentQuote>[1];customer:Parameters<typeof verifyRenewalPaymentQuote>[2];request:Parameters<typeof verifyRenewalPaymentQuote>[3];reservation:CheckoutReservation;journal:Buffer;email:string;providerSecret:string;register:Register;transport?:typeof fetch;now?:Date}):Promise<Ready|Unconfirmed>{
  const q=verifyRenewalPaymentQuote(input.envelope,input.policy,input.customer,input.request,input.journal,input.now);
+ assertExactCheckoutReservation(q,input.reservation);
  // Explicitly sandbox-only; an owner-reviewed live commissioning is separate.
  if(q.environment!=='test'||!/^sk_test_[!-~]{8,500}$/.test(input.providerSecret)||typeof input.email!=='string'||input.email.length>254||! /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email))throw Error('Sandbox provider configuration and verified billing email required');
  const c=claimFor(q,input.email);

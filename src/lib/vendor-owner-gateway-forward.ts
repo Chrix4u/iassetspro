@@ -2,8 +2,8 @@
  * browser-supplied identity claims are never forwarded. The gateway owns auth.
  */
 import {createHash} from 'node:crypto';
-import {draftEnhancement,customerSearchEnhancement} from './vendor-console-views';
-const scripts=[draftEnhancement,customerSearchEnhancement].map(s=>"'sha256-"+createHash('sha256').update(s).digest('base64')+"'").join(' ');
+import {draftEnhancement,customerSearchEnhancement,renewalNotificationEnhancement} from './vendor-console-views';
+const scripts=[draftEnhancement,customerSearchEnhancement,renewalNotificationEnhancement].map(s=>"'sha256-"+createHash('sha256').update(s).digest('base64')+"'").join(' ');
 import {request,type IncomingMessage,type ServerResponse} from 'node:http';
 const host='iassetsproadmin.lightworldtech.com';
 const responseHeaders=['content-type','content-disposition','location','cache-control','content-security-policy','referrer-policy','x-content-type-options','x-frame-options','allow','retry-after'] as const;
@@ -27,7 +27,7 @@ export function createOwnerGatewayConsoleForwarder(config:{port:number;proxyToke
     if(location&&(!location.startsWith('/')||location.startsWith('//')||location.includes('\\')||/[\x00-\x20]/.test(location))){r.resume();reject(new Error('External console redirect refused'));return;}
     res.statusCode=r.statusCode??502;
     for(const h of responseHeaders){const value=r.headers[h];if(typeof value==='string')res.setHeader(h,value);}
-    res.setHeader('Content-Security-Policy',"default-src 'none'; script-src "+scripts+"; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+    res.setHeader('Content-Security-Policy',"default-src 'none'; script-src "+scripts+"; connect-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
     res.setHeader('Referrer-Policy','same-origin');
     res.setHeader('Cache-Control','private, no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('X-Frame-Options','DENY');
     r.on('error',reject);r.on('end',resolve);r.pipe(res);

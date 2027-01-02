@@ -193,7 +193,6 @@ async function main(){
   throw rollback;
  },{timeout:15000}),error=>error===rollback);
  console.log('Rollback-only least-privilege role accepted; base audit, users and license tables inaccessible.');
- await verifyVendorConsoleServiceFixture(db,customer,receipt,url!);
 
  // A bulk customer renewal uses actual PostgreSQL, exact approved request scope and
  // atomic status completion. These grants and actors are disposable CI records.
@@ -210,6 +209,7 @@ async function main(){
  assert.equal(requests.filter(r=>r.status==='fulfilled').length,1);
  const created=requests.find(r=>r.status==='fulfilled');assert.ok(created?.status==='fulfilled');
  const saved=created.value,actualIntent={...intent,requestId:saved.id};
+ await verifyVendorConsoleServiceFixture(db,customer,receipt,url!,saved.id);
  assert.deepEqual(await submitModuleRenewal(customerActor.id,actualIntent,db),saved);
  assert.equal((await listModuleRenewals(db)).find(r=>r.id===saved.id)?.status,'pending');
  const renewalSnapshot=await inspectVendorCustomer(db,customer);

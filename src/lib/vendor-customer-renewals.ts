@@ -36,3 +36,21 @@ export async function inspectCustomerRenewals(db:PrismaClient,customer:VendorCus
   return rows.map(row=>parseVendorRenewalRecord(row,customer));
  },{isolationLevel:'RepeatableRead',timeout:12000});
 }
+
+/** Exact pending count (not truncated to the inbox's 100-row display). */
+export async function inspectRenewalNotificationCount(db:PrismaClient,customer:VendorCustomer,endpoint:InspectionEndpoint):Promise<number|null>{
+ return db.$transaction(async tx=>{
+  await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+  await tx.$executeRaw`SET LOCAL statement_timeout = '5000ms'`;
+  await verifyInspectionRole(tx,endpoint);
+  const names=await tx.$queryRaw<{name:string}[]>`SELECT current_database() AS name`;
+  if(names[0]?.name!==customer.database||endpoint.customerId!==customer.id)throw Error('Database identity mismatch');
+  const companies=await readInspectionCompanies(tx);
+  if(companies.length!==1||companies[0].id!==customer.companyId)throw Error('Company identity mismatch');
+  const access=await tx.$queryRaw<{available:boolean|null}[]>`SELECT has_table_privilege(current_user,to_regclass('public.vendor_inspection_module_renewals'),'SELECT') AS available`;
+  if(access[0]?.available!==true)return null;
+  const rows=await tx.$queryRaw<{pending:number}[]>`SELECT count(*)::int AS pending FROM public.vendor_inspection_module_renewals WHERE "companyId"=${customer.companyId} AND status IN ('pending','checkout_pending')`;
+  if(rows.length!==1||!Number.isSafeInteger(rows[0].pending)||rows[0].pending<0)throw Error('Renewal count unavailable');
+  return rows[0].pending;
+ },{isolationLevel:'RepeatableRead',timeout:12000});
+}

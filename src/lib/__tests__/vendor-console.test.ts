@@ -435,7 +435,8 @@ it('keeps credentials and confirmation at the gateway, verifies the signed view 
  const transport={host:proxy.host,token:'b'.repeat(64)};
  const op={...records[0],mfaGeneration:'f'.repeat(32)};
  const policy={key:generateKeyPairSync('ed25519').publicKey,ownerId:op.id,brokerId:'fixture',credentialRevision:'e'.repeat(64),revision:'f'.repeat(64),customers:{pilot:'fixture-actor'}};
- const downstream=createVendorConsoleHandler({host,httpsProxy:transport,gatewayIdentity:createOwnerGatewayProofVerifier(key.publicKey),operators:()=>records,audit,list,inspect,ledger,statuses});
+ const renewalCount=vi.fn().mockResolvedValue(1);
+ const downstream=createVendorConsoleHandler({host,httpsProxy:transport,gatewayIdentity:createOwnerGatewayProofVerifier(key.publicKey),operators:()=>records,audit,list,inspect,ledger,statuses,renewalCount});
  const seen:IncomingMessage[]=[];
  const view=createServer((req,res)=>{seen.push(req);void downstream(req,res);});
  await new Promise<void>(resolve=>view.listen(0,'127.0.0.1',resolve));
@@ -450,6 +451,10 @@ it('keeps credentials and confirmation at the gateway, verifies the signed view 
   const session={...headers,cookie:login.headers['set-cookie']![0].split(';')[0],'x-iassetspro-owner-proof':'forged'};
   const loaded=await call('/customer/pilot/license-draft',session);
   expect(loaded.status).toBe(200);expect(loaded.headers['content-security-policy']).toContain('sha256-');
+  const {renewalNotificationEnhancement}=await import('../vendor-console-views');
+  expect(loaded.headers['content-security-policy']).toContain("'sha256-"+createHash('sha256').update(renewalNotificationEnhancement).digest('base64')+"'");expect(loaded.headers['content-security-policy']).toContain("connect-src 'self'");
+  const notification=await call('/notifications/renewals',session);expect(notification.status).toBe(200);expect(JSON.parse(notification.body)).toEqual({pending:1,complete:true,observed:1,total:1});expect(renewalCount).toHaveBeenCalledExactlyOnceWith(customer);
+  expect(loaded.body).toContain('data-renewal-count');
   expect(seen[0].headers.cookie).toBeUndefined();expect(seen[0].headers['x-iassetspro-owner-proof']).not.toBe('forged');
   const saved=await call('/customer/pilot/license-draft?review=1',session,'POST','module=repairs&action=revoke&reference=gateway-test');
   expect(saved.status).toBe(303);
@@ -466,4 +471,37 @@ it('keeps credentials and confirmation at the gateway, verifies the signed view 
   expect((await call('/overview',session)).body).toContain('Welcome back');
   expect(seen.length).toBe(count);
  }finally{handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses});view.closeAllConnections();await new Promise<void>(resolve=>view.close(()=>resolve()));}
+});
+
+describe('scoped renewal notification and navigation',()=>{
+ it('counts independently of module inspection; protects the endpoint and distinguishes unavailable evidence',async()=>{
+  const renewalCount=vi.fn().mockResolvedValue(3);
+  handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses,renewalCount});
+  try{
+   expect((await call('/notifications/renewals')).status).toBe(401);
+   expect((await call('/notifications/renewals',{authorization:auth},'POST')).status).toBe(405);
+   const seen=await call('/notifications/renewals',{authorization:auth});
+   expect(seen.status).toBe(200);expect(seen.headers['content-type']).toContain('application/json');expect(seen.headers['cache-control']).toBe('private, no-store');
+   expect(JSON.parse(seen.body)).toEqual({pending:3,complete:true,observed:1,total:1});
+   expect(renewalCount).toHaveBeenCalledExactlyOnceWith(customer);expect(inspect).not.toHaveBeenCalled();
+   renewalCount.mockResolvedValueOnce(null);const missing=await call('/notifications/renewals',{authorization:auth});expect(JSON.parse(missing.body)).toEqual({pending:0,complete:false,observed:0,total:1});
+  }finally{handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses});}
+ });
+ it('marks active top-level navigation and links to the renewal inbox with a visible status indicator',async()=>{
+  const renewals=vi.fn().mockResolvedValue([]),renewalCount=vi.fn().mockResolvedValue(1);
+  handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses,renewals,renewalCount});
+  try{
+   const r=await call('/renewals',{authorization:auth});expect(r.status).toBe(200);
+   expect(r.body).toContain('class="navlink active" href="/renewals" aria-current="page"');
+   expect(r.body).toContain('data-renewal-count');expect(r.body).toContain('/notifications/renewals');
+  }finally{handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses});}
+ });
+ it('loads the renewal inbox before slow legacy module inspection on overview',async()=>{
+  const renewals=vi.fn().mockResolvedValue([{id:'d2f99f10-c390-489d-a089-cb3195e5f211',months:3,status:'pending',items:[],createdAt:'2027-01-01T00:00:00.000Z'}]);
+  let now=Date.now();const time=vi.spyOn(Date,'now').mockImplementation(()=>now);
+  inspect.mockImplementationOnce(async()=>{now+=2501;return snapshot;});
+  handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses,renewals});
+  try{const r=await call('/overview',{authorization:auth});expect(r.body).toContain('1 pending customer renewal request');expect(renewals).toHaveBeenCalledExactlyOnceWith(customer);}
+  finally{time.mockRestore();handler=createVendorConsoleHandler({host,operators,audit,list,inspect,ledger,statuses});}
+ });
 });

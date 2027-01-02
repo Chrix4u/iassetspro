@@ -1,10 +1,11 @@
 import { beforeEach,describe,expect,it,vi } from 'vitest';
 import { NextRequest } from 'next/server';
 const m=vi.hoisted(()=>({
-  session:vi.fn(),admin:vi.fn(),permission:vi.fn(),scope:vi.fn(),access:vi.fn(),orders:vi.fn(),
+  session:vi.fn(),admin:vi.fn(),permission:vi.fn(),scope:vi.fn(),access:vi.fn(),orders:vi.fn(),modules:vi.fn(),
 }));
 vi.mock('@/lib/auth',()=>({getSession:m.session,isAdmin:m.admin,hasPermission:m.permission}));
 vi.mock('@/lib/plant-scope',()=>({getPlantScope:m.scope,canAccessPlantStrict:m.access}));
+vi.mock('@/lib/module-access.server',()=>({getUnavailableOperationalModules:m.modules}));
 vi.mock('@/lib/db',()=>({db:{workOrder:{findMany:m.orders}}}));
 import { GET } from '@/app/api/pm-assignments/planning-conflicts/route';
 const req=(query='')=>new NextRequest('http://localhost/api/pm-assignments/planning-conflicts'+query);
@@ -20,6 +21,7 @@ describe('read-only enterprise PM scheduling conflicts API',()=>{
    m.session.mockReturnValue({userId:'planner-1'});
    m.admin.mockReturnValue(false);
    m.permission.mockReturnValue(true);
+   m.modules.mockResolvedValue([]);
    m.scope.mockResolvedValue({isSystemWide:false,isScoped:false,plantId:null,
      accessiblePlantIds:['plant-1'],denyAccess:false});
    m.access.mockImplementation((_scope,id)=>id==='plant-1');
@@ -34,6 +36,29 @@ describe('read-only enterprise PM scheduling conflicts API',()=>{
    m.permission.mockReturnValue(false);
    expect((await GET(req())).status).toBe(403);
    expect(m.orders).not.toHaveBeenCalled();
+ });
+ it('does not grant plant-wide PM planning from a generic work-order permission alone',async()=>{
+   m.permission.mockImplementation((_session,permission)=>permission==='work_orders.view');
+   expect((await GET(req())).status).toBe(403);
+   expect(m.orders).not.toHaveBeenCalled();
+ });
+ it('checks operational PM and asset modules before exposing planning records',async()=>{
+   m.modules.mockResolvedValue(['assets']);
+   expect((await GET(req())).status).toBe(403);
+   expect(m.modules).toHaveBeenCalledWith(['pm_schedules','assets']);
+   expect(m.orders).not.toHaveBeenCalled();
+ });
+ it('includes unscheduled PM jobs in the window-setup queue',async()=>{
+   const undated={...first,id:'wo-undated',woNumber:'WO-UNDATED',plannedStart:null,plannedEnd:null};
+   // Emulate the real database excluding rows unless its generated where clause permits them.
+   m.orders.mockImplementation(async ({where})=>{
+     const windows=where.AND[1].OR;
+     const acceptsMissing=windows.some((x:any)=>x.plannedStart===null||x.plannedEnd===null);
+     return acceptsMissing?[first,undated]:[first];
+   });
+   const res=await GET(req());
+   expect(res.status).toBe(200);
+   expect((await res.json()).data.windowIssues).toMatchObject([{woNumber:'WO-UNDATED',code:'missing_start'}]);
  });
  it('fails closed on unauthorized plant selection',async()=>{
    const res=await GET(req('?plantId=plant-2'));

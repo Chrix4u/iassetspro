@@ -7,11 +7,11 @@ import { parseModuleRenewalRequest, type ModuleRenewalItem } from './module-rene
 import { REPAIRS_PILOT_MODULES } from './installation-profile';
 import { isControlPlaneCoreModule } from './module-access';
 
-export type VendorRenewalRequest={id:string;months:number;items:ModuleRenewalItem[];status:'pending'|'completed'|'rejected'|'cancelled';createdAt:string};
+export type VendorRenewalRequest={id:string;months:number;items:ModuleRenewalItem[];status:'pending'|'checkout_pending'|'completed'|'rejected'|'cancelled';createdAt:string};
 function canonicalDate(v:unknown):v is string{return typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;}
 export function parseVendorRenewalRecord(row:Record<string,unknown>,customer:Pick<VendorCustomer,'companyId'|'profile'>):VendorRenewalRequest{
  const intent=parseModuleRenewalRequest({requestId:row.id,moduleIds:row.moduleIds,months:row.months});
- if(row.companyId!==customer.companyId||row.status!=='pending'&&row.status!=='completed'&&row.status!=='rejected'&&row.status!=='cancelled'||!(row.createdAt instanceof Date)||!Number.isFinite(row.createdAt.getTime())||!Array.isArray(row.items)||row.items.length!==intent.moduleIds.length)throw Error('Invalid renewal request observation');
+ if(row.companyId!==customer.companyId||row.status!=='pending'&&row.status!=='checkout_pending'&&row.status!=='completed'&&row.status!=='rejected'&&row.status!=='cancelled'||!(row.createdAt instanceof Date)||!Number.isFinite(row.createdAt.getTime())||!Array.isArray(row.items)||row.items.length!==intent.moduleIds.length)throw Error('Invalid renewal request observation');
  const items:ModuleRenewalItem[]=row.items.map((x,i)=>{
   if(!x||typeof x!=='object'||Array.isArray(x)||Object.keys(x).sort().join(',')!=='code,moduleId,validFrom,validUntil'||x.moduleId!==intent.moduleIds[i]||typeof x.code!=='string'||! /^[a-z][a-z0-9_]{0,63}$/.test(x.code)||isControlPlaneCoreModule(x.code)||customer.profile==='repairs-pilot'&&!REPAIRS_PILOT_MODULES.has(x.code)||!canonicalDate(x.validFrom)||!canonicalDate(x.validUntil)||x.validFrom>=x.validUntil)throw Error('Invalid renewal request item');
   return {moduleId:x.moduleId,code:x.code,validFrom:x.validFrom,validUntil:x.validUntil};
@@ -32,7 +32,7 @@ export async function inspectCustomerRenewals(db:PrismaClient,customer:VendorCus
   if(companies.length!==1||companies[0].id!==customer.companyId)throw Error('Company identity mismatch');
   const access=await tx.$queryRaw<{available:boolean|null}[]>`SELECT has_table_privilege(current_user,to_regclass('public.vendor_inspection_module_renewals'),'SELECT') AS available`;
   if(access[0]?.available!==true)return null;
-  const rows=await tx.$queryRaw<Record<string,unknown>[]>`SELECT id::text,"companyId",months,"moduleIds",items,status,"createdAt" FROM public.vendor_inspection_module_renewals WHERE "companyId"=${customer.companyId} ORDER BY (status='pending') DESC,"createdAt" DESC,id DESC LIMIT 100`;
+  const rows=await tx.$queryRaw<Record<string,unknown>[]>`SELECT id::text,"companyId",months,"moduleIds",items,status,"createdAt" FROM public.vendor_inspection_module_renewals WHERE "companyId"=${customer.companyId} ORDER BY (status IN ('pending','checkout_pending')) DESC,"createdAt" DESC,id DESC LIMIT 100`;
   return rows.map(row=>parseVendorRenewalRecord(row,customer));
  },{isolationLevel:'RepeatableRead',timeout:12000});
 }

@@ -28,6 +28,11 @@ describe('vendor read-only renewal inbox',()=>{
  });
 });
 
+it('recognizes a checkout reservation as unresolved intent, not a paid or manually actionable request',async()=>{
+ const {db}=fixture([{...row,status:'checkout_pending'}]);
+ expect(await inspectCustomerRenewals(db,c,ep)).toEqual([{id,months:12,items:[item],status:'checkout_pending',createdAt:row.createdAt.toISOString()}]);
+});
+
 it('counts all pending requests using the scoped inspection view without reading base tables',async()=>{
  let f=fixture([{pending:137}]);expect(await inspectRenewalNotificationCount(f.db,c,ep)).toBe(137);
  expect(f.tx.$executeRaw.mock.calls[0][0][0]).toBe('SET TRANSACTION READ ONLY');

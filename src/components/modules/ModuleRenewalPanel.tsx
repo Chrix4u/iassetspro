@@ -36,7 +36,7 @@ export function ModuleRenewalPanel({modules}:{modules:Module[]}) {
   },[]);
   useEffect(()=>{if(enabled)void load();},[enabled,load]);
   if(!enabled)return null;
-  const pending=new Set(history.filter(r=>r.status==='pending').flatMap(r=>r.items.map(i=>i.moduleId)));
+  const pending=new Set(history.filter(r=>r.status==='pending'||r.status==='checkout_pending').flatMap(r=>r.items.map(i=>i.moduleId)));
   const eligible=modules.filter(m=>m.renewalEligible);
   const available=eligible.filter(m=>!pending.has(m.id));
   const chosen=available.filter(m=>selected.includes(m.id));
@@ -99,7 +99,7 @@ export function ModuleRenewalPanel({modules}:{modules:Module[]}) {
         <Button disabled={!ready||!chosen.length} onClick={()=>openReview(chosen.map(m=>m.id))}>Request renewal ({chosen.length})</Button>
       </div>
       {history.length>0&&<div className="space-y-2"><h3 className="text-sm font-semibold">Renewal request history</h3>{history.map(r=><div key={r.id} className="rounded-md border p-3 text-sm flex flex-wrap justify-between gap-2">
-        <span><strong>{r.items.map(i=>modules.find(m=>m.id===i.moduleId)?.name||i.code).join(', ')}</strong><br/><small className="text-muted-foreground">{r.months} month(s) · {new Date(r.createdAt).toLocaleDateString()} · Ref {r.id}</small></span><div className="flex items-start gap-2 flex-wrap"><span className="capitalize">{r.status==='pending'?'Pending Lightworld review':r.status}</span>{r.status==='pending'&&<Button variant="outline" size="sm" disabled={!ready||submitting} onClick={()=>{setError('');setCancellation(r);}}>Cancel request</Button>}</div>
+        <span><strong>{r.items.map(i=>modules.find(m=>m.id===i.moduleId)?.name||i.code).join(', ')}</strong><br/><small className="text-muted-foreground">{r.months} month(s) · {new Date(r.createdAt).toLocaleDateString()} · Ref {r.id}</small></span><div className="flex items-start gap-2 flex-wrap"><span className="capitalize">{r.status==='pending'?'Pending Lightworld review':r.status==='checkout_pending'?'Payment pending — not yet renewed':r.status}</span>{r.status==='pending'&&<Button variant="outline" size="sm" disabled={!ready||submitting} onClick={()=>{setError('');setCancellation(r);}}>Cancel request</Button>}</div>
       </div>)}</div>}
       <Dialog open={review!==null} onOpenChange={open=>{if(!open&&!inFlight.current){setReview(null);setError('');void load();}}}>
         {review&&<DialogContent className="max-h-[85vh] overflow-y-auto">

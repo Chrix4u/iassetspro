@@ -3,7 +3,7 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 import { buildRenewalRequestItems, type ModuleRenewalIntent, type ModuleRenewalItem } from './module-renewal-request';
 
 export class RenewalConflict extends Error {}
-type RecordRow = {id:string; companyId:string; requestedBy:string; months:number; moduleIds:string[]; items:ModuleRenewalItem[]; status:'pending'|'completed'|'rejected'|'cancelled'; createdAt:Date};
+type RecordRow = {id:string; companyId:string; requestedBy:string; months:number; moduleIds:string[]; items:ModuleRenewalItem[]; status:'pending'|'checkout_pending'|'completed'|'rejected'|'cancelled'; createdAt:Date};
 export type ModuleRenewalSummary = Pick<RecordRow,'id'|'months'|'items'|'status'> & {createdAt:string};
 const summary = (row:RecordRow):ModuleRenewalSummary => ({id:row.id,months:row.months,items:row.items,status:row.status,createdAt:row.createdAt.toISOString()});
 async function companyIdentity(tx:Prisma.TransactionClient){
@@ -15,7 +15,7 @@ async function companyIdentity(tx:Prisma.TransactionClient){
 export async function listModuleRenewals(database:PrismaClient=db){
   return database.$transaction(async tx=>{
     const companyId=await companyIdentity(tx);
-    const records=await tx.$queryRaw<RecordRow[]>`SELECT id::text, "companyId", "requestedBy", months, "moduleIds", items, status, "createdAt" FROM public.module_renewal_requests WHERE "companyId"=${companyId} ORDER BY (status='pending') DESC,"createdAt" DESC,id DESC LIMIT 100`;
+    const records=await tx.$queryRaw<RecordRow[]>`SELECT id::text, "companyId", "requestedBy", months, "moduleIds", items, status, "createdAt" FROM public.module_renewal_requests WHERE "companyId"=${companyId} ORDER BY (status IN ('pending','checkout_pending')) DESC,"createdAt" DESC,id DESC LIMIT 100`;
     return records.map(summary);
   },{isolationLevel:'RepeatableRead'});
 }
@@ -38,7 +38,7 @@ export async function submitModuleRenewal(userId:string,intent:ModuleRenewalInte
     const modules=await tx.systemModule.findMany({where:{id:{in:intent.moduleIds}},include:{companyModules:true}});
     let items:ModuleRenewalItem[];
     try{items=buildRenewalRequestItems(intent.moduleIds,modules);}catch{throw new RenewalConflict('One or more selected modules are no longer eligible. Refresh and try again.');}
-    const overlaps=await tx.$queryRaw<{id:string}[]>`SELECT id::text FROM public.module_renewal_requests WHERE "companyId"=${companyId} AND status='pending' AND "moduleIds" && ${intent.moduleIds}::text[] LIMIT 1`;
+    const overlaps=await tx.$queryRaw<{id:string}[]>`SELECT id::text FROM public.module_renewal_requests WHERE "companyId"=${companyId} AND status IN ('pending','checkout_pending') AND "moduleIds" && ${intent.moduleIds}::text[] LIMIT 1`;
     if(overlaps.length)throw new RenewalConflict('A selected module already has a pending renewal request');
     const records=await tx.$queryRaw<RecordRow[]>`INSERT INTO public.module_renewal_requests(id,"companyId","requestedBy",months,"moduleIds",items) VALUES(${intent.requestId}::uuid,${companyId},${userId},${intent.months},${intent.moduleIds}::text[],${JSON.stringify(items)}::jsonb) RETURNING id::text,"companyId","requestedBy",months,"moduleIds",items,status,"createdAt"`;
     if(records.length!==1)throw new Error('Request recording not confirmed');

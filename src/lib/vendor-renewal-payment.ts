@@ -33,7 +33,13 @@ function parseQuote(raw:unknown):Quote{
  return Object.fromEntries(keys.map(k=>[k,raw[k]])) as Quote;
 }
 export function renewalPaymentQuoteSigningBytes(raw:unknown){return Buffer.from('iassetspro-renewal-quote-v1\n'+JSON.stringify(parseQuote(raw)));}
-export function verifyRenewalPaymentQuote(envelope:unknown,policy:Policy,customer:VendorCustomer,request:VendorRenewalRequest,journal:Buffer,now=new Date()){
+export type CheckoutReservation={status:'checkout_pending';requestId:string;reference:string;quoteDigest:string};
+export function assertExactCheckoutReservation(q:ReturnType<typeof verifyRenewalQuoteScope>,raw:unknown):CheckoutReservation{
+ if(!object(raw)||Object.keys(raw).sort().join(',')!=='quoteDigest,reference,requestId,status'||raw.status!=='checkout_pending'||raw.requestId!==q.requestId||raw.reference!==q.reference||raw.quoteDigest!==createHash('sha256').update(renewalPaymentQuoteSigningBytes(q)).digest('hex'))throw Error('Exact persisted checkout reservation required');
+ return raw as CheckoutReservation;
+}
+
+export function verifyRenewalQuoteScope(envelope:unknown,policy:Policy,customer:VendorCustomer,request:VendorRenewalRequest,now=new Date()){
  if(!object(envelope)||Object.keys(envelope).sort().join(',')!=='quote,signature'||typeof envelope.signature!=='string'||! /^[A-Za-z0-9+/]{86}==$/.test(envelope.signature))throw Error('Signed vendor quote required');
  const q=parseQuote(envelope.quote);
  if(!verify(null,renewalPaymentQuoteSigningBytes(q),policy.key,Buffer.from(envelope.signature,'base64')))throw Error('Quote signature mismatch');
@@ -41,6 +47,10 @@ export function verifyRenewalPaymentQuote(envelope:unknown,policy:Policy,custome
  q.policyRevision!==policy.revision||q.environment!==policy.environment||!policy.customers.includes(customer.id)||
  q.customerId!==customer.id||q.companyId!==customer.companyId||customer.profile!=='full'||(customer.environment==='production'?q.environment!=='live':q.environment!=='test')||
  request.status!=='pending'||request.id!==q.requestId||q.months!==request.months||q.requestDigest!==renewalRequestDigest(request)||!amount(policy.maxAmountMinor)||q.amountMinor>policy.maxAmountMinor)throw Error('Quote policy or request mismatch');
+ return q;
+}
+export function verifyRenewalPaymentQuote(envelope:unknown,policy:Policy,customer:VendorCustomer,request:VendorRenewalRequest,journal:Buffer,now=new Date()){
+ const q=verifyRenewalQuoteScope(envelope,policy,customer,request,now);
  if(journal.length>16*1024*1024)throw Error('Commercial journal too large');
  const p=projectCommercialJournal(JSON.parse(journal.toString('utf8')),new Set(policy.customers),now);
  const invoice=p.invoices.find(i=>i.id===q.invoiceId&&i.customerId===q.customerId);

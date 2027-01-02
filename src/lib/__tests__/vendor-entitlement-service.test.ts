@@ -8,7 +8,7 @@ const manifest=parseVendorManifest({database:'test_company',companyId:'company-1
 const tx={$queryRaw:vi.fn(),$executeRaw:vi.fn(),companyProfile:{findMany:vi.fn()},user:{findUnique:vi.fn()},systemModule:{findMany:vi.fn(),update:vi.fn()},companyModule:{update:vi.fn(),create:vi.fn()},auditLog:{create:vi.fn(),findFirst:vi.fn()}};
 const db={$transaction:vi.fn(async (run:(t:typeof tx)=>Promise<unknown>)=>run(tx))} as unknown as PrismaClient;
 describe('vendor transaction boundary (mocked persistence)',()=>{
- beforeEach(()=>{vi.clearAllMocks();vi.stubEnv('IASSETSPRO_DEPLOYMENT_PROFILE','full');tx.$queryRaw.mockResolvedValue([{name:'test_company'}]);tx.companyProfile.findMany.mockResolvedValue([{id:'company-1',companyName:'Fixture'}]);tx.user.findUnique.mockResolvedValue({status:'active',isVendorAdmin:true});tx.systemModule.findMany.mockResolvedValue([row]);});
+ beforeEach(()=>{vi.clearAllMocks();vi.stubEnv('IASSETSPRO_DEPLOYMENT_PROFILE','full');tx.$queryRaw.mockImplementation(async(q:TemplateStringsArray)=>q.join('').includes('pg_attribute')?[{checkoutGuard:false}]:[{name:'test_company'}]);tx.companyProfile.findMany.mockResolvedValue([{id:'company-1',companyName:'Fixture'}]);tx.user.findUnique.mockResolvedValue({status:'active',isVendorAdmin:true});tx.systemModule.findMany.mockResolvedValue([row]);});
  afterEach(()=>vi.unstubAllEnvs());
  it('previews with no writes',async()=>{const result=await executeVendorOperation(db,manifest,'--preview');expect(result.digest).toMatch(/^[a-f0-9]{64}$/);expect(tx.$executeRaw.mock.calls[0][0][0]).toBe('SET TRANSACTION READ ONLY');expect(tx.systemModule.update).not.toHaveBeenCalled();expect(tx.companyModule.update).not.toHaveBeenCalled();expect(tx.auditLog.create).not.toHaveBeenCalled();});
  it('rejects mismatched database and company identity',async()=>{tx.$queryRaw.mockResolvedValueOnce([{name:'wrong'}]);await expect(executeVendorOperation(db,manifest,'--preview')).rejects.toThrow(/Database identity/);tx.companyProfile.findMany.mockResolvedValueOnce([{id:'other'}]);await expect(executeVendorOperation(db,manifest,'--preview')).rejects.toThrow(/Company identity/);expect(tx.systemModule.update).not.toHaveBeenCalled();});
@@ -34,6 +34,16 @@ describe('vendor transaction boundary (mocked persistence)',()=>{
   expect(statusWrite?.[1]).toBe(id);expect(tx.companyModule.update).not.toHaveBeenCalled();
   tx.systemModule.update.mockClear();tx.$queryRaw.mockResolvedValueOnce([{name:'test_company'}]).mockResolvedValueOnce([{...r,status:'completed'}]);
   await expect(executeVendorOperation(db,grant,'--apply',preview.digest,approval)).rejects.toThrow();expect(tx.systemModule.update).not.toHaveBeenCalled();
+ });
+ it('refuses sandbox payment authority for non-fixture databases',async()=>{
+  const approval={operators:['owner','reviewer'],approvalFingerprint:'b'.repeat(64),requestId:'c'.repeat(64),expiresAt:new Date(Date.now()+60000).toISOString(),authorizationType:'sandbox_payment_confirmed' as const,policyFingerprint:'d'.repeat(64),paymentFingerprint:'e'.repeat(64)};
+  await expect(executeVendorOperation(db,manifest,'--apply','0'.repeat(64),approval)).rejects.toThrow(/sandbox/i);
+  expect(tx.systemModule.update).not.toHaveBeenCalled();expect(tx.$queryRaw).not.toHaveBeenCalled();
+ });
+ it('refuses a direct manual mutation overlapping a reserved checkout before any write',async()=>{
+  tx.$queryRaw.mockResolvedValueOnce([{name:'test_company'}]).mockResolvedValueOnce([{checkoutGuard:true}]).mockResolvedValueOnce([{id:'d2f99f10-c390-489d-a089-cb3195e5f211'}]);
+  await expect(executeVendorOperation(db,manifest,'--preview')).rejects.toThrow(/checkout reservation/i);
+  expect(tx.systemModule.update).not.toHaveBeenCalled();
  });
  it('cannot expand a fixed pilot installation',async()=>{vi.stubEnv('IASSETSPRO_DEPLOYMENT_PROFILE','repairs-pilot');await expect(executeVendorOperation(db,manifest,'--preview')).rejects.toThrow(/Fixed installation/);expect(tx.$queryRaw).not.toHaveBeenCalled();});
 });

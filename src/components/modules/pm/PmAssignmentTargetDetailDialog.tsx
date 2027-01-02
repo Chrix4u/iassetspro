@@ -3,7 +3,7 @@
 import { formatUiDateTime } from '@/lib/date-display';
 import React from 'react';
 import type { PmAssignmentTargetGroup, PmAssignmentTargetListRecord } from '@/lib/pm-assignment-target-list';
-import { pmAssignmentFrequencyType } from '@/lib/pm-assignment-target-list';
+import { pmAssignmentFrequencyType, observedPmAssignmentMeterValue } from '@/lib/pm-assignment-target-list';
 import { ResponsiveDialog } from '@/components/shared/ResponsiveDialog';
 import { Badge } from '@/components/ui/badge';
 
@@ -31,6 +31,7 @@ export function PmAssignmentTargetDetailDialog({ open, onOpenChange, group }: { 
       {!group ? null : <div className="space-y-3 py-1">
         {group.assignments.map((row) => {
           const frequencyType = pmAssignmentFrequencyType(row);
+          const reading = frequencyType === 'meter' ? observedPmAssignmentMeterValue(row) : null;
           return (
             <div key={row.id} className="rounded-lg border bg-card p-3">
               <div className="flex flex-wrap items-start justify-between gap-2">
@@ -46,7 +47,7 @@ export function PmAssignmentTargetDetailDialog({ open, onOpenChange, group }: { 
                 <Detail label="Next Due" value={nextDueValue(row)} />
                 <Detail label="Estimated Minutes" value={`${row.estimatedMinutes ?? 0} min`} />
                 <Detail label="Lead Days" value={frequencyType === 'time_day' ? String(row.leadDays ?? 0) : '—'} />
-                {frequencyType === 'meter' && <Detail label="Meter" value={row.assetMeter ? `${row.assetMeter.name} · ${row.assetMeter.currentValue} ${row.assetMeter.unit}` : '—'} />}
+                {frequencyType === 'meter' && <Detail label="Meter" value={reading !== null && row.assetMeter ? `${row.assetMeter.name} · ${reading} ${row.assetMeter.unit}` : 'Observation unavailable — review meter setup'} />}
                 {row.pmType === 'cbm' && frequencyType === 'event' && <>
                   <Detail label="Condition Source" value={[row.conditionSourceType, row.conditionMetric].filter(Boolean).join(' · ') || '—'} />
                   <Detail label="Operator" value={row.conditionOperator || '—'} />

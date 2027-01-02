@@ -70,6 +70,20 @@ test('PM: fresh machine direct meter and calendar assignments survive edits, clo
   expect(Number(editedUsage.nextDueReading)).toBe(1100);
 
   const scopedRows = async () => plannerCall('GET','/api/pm-assignments?assetId='+encodeURIComponent(asset.id),undefined);
+  // Same-plant store custody does not grant visibility into the PM register.
+  const storekeeper = await getToken('storekeeper');
+  const deniedRegister = await apiCallWithPlant(storekeeper,'GET','/api/pm-assignments?assetId='+encodeURIComponent(asset.id),plantId,undefined);
+  expect(deniedRegister.status).toBe(403);
+  expect(deniedRegister.data.data).toBeUndefined();
+  const unrelatedPlanner = await getToken('planner_plant_b');
+  const plantB = await lookupPlantId(planner,'PLANT-B');
+  const isolatedRegister = await apiCallWithPlant(unrelatedPlanner,'GET','/api/pm-assignments?assetId='+encodeURIComponent(asset.id),plantB,undefined);
+  expect(isolatedRegister.status).toBe(200);
+  expect(isolatedRegister.data.data).toEqual([]);
+  const meterEvidence = (await scopedRows()).find((r:any)=>r.id===usage.id).assetMeter;
+  expect(meterEvidence).toMatchObject({id:meter.id,assetId:asset.id,componentId:null,isActive:true,currentValue:1150});
+  expect(meterEvidence.lastReadingAt).toBeTruthy();
+
   // Rehearse the planner's actual browser entry point against the same real
   // isolated database. No route interception, fixture-only UI, or live writes.
   await authenticateAs(context,'planner');

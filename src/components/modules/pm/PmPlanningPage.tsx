@@ -7,7 +7,8 @@ import { api } from '@/lib/api';
 import {
   groupPmAssignmentAssets,
   groupPmAssignmentTargets,
-  pmAssignmentFrequencyType,
+  isPmAssignmentOverdue,
+  isPmAssignmentDueSoon,
   type PmAssignmentTargetGroup,
   type PmAssignmentTargetListRecord,
 } from '@/lib/pm-assignment-target-list';
@@ -24,17 +25,6 @@ import { PmPortfolioCompliancePanel } from '@/components/modules/pm/PmPortfolioC
 import { PmEnterpriseForwardPlan } from '@/components/modules/pm/PmEnterpriseForwardPlan';
 import { PmSchedulingConflictsPanel } from '@/components/modules/pm/PmSchedulingConflictsPanel';
 import { PmInspectionWorksheetPanel } from '@/components/modules/pm/PmInspectionWorksheetPanel';
-
-function taskOverdue(row: PmAssignmentTargetListRecord, now: Date) {
-  if (pmAssignmentFrequencyType(row) === 'meter') return row.nextDueReading != null && row.assetMeter ? Number(row.assetMeter.currentValue) >= Number(row.nextDueReading) : false;
-  if (pmAssignmentFrequencyType(row) !== 'time_day') return false;
-  return row.nextDueDate ? new Date(row.nextDueDate).getTime() < now.getTime() : false;
-}
-function taskDueSoon(row: PmAssignmentTargetListRecord, now: Date) {
-  if (pmAssignmentFrequencyType(row) !== 'time_day' || !row.nextDueDate) return false;
-  const due = new Date(row.nextDueDate).getTime();
-  return due >= now.getTime() && due <= now.getTime() + 7 * 86400000;
-}
 
 type LegacyTargetReviewRow={id:string;kind:'schedule'|'assignment';assetId:string;assetName:string;assetTag:string;targetName:string|null;targetCode:string|null;targetType:string|null;title:string;reason:string};
 
@@ -78,8 +68,8 @@ export function PmPlanningPage({ view = 'overview' }: { view?: 'overview' | 'pla
   const groups = useMemo(() => groupPmAssignmentTargets(assignments), [assignments]);
   const machines = useMemo(() => groupPmAssignmentAssets(groups), [groups]);
   const now = new Date();
-  const overdueTargets = groups.filter((group) => group.assignments.some((row) => taskOverdue(row, now))).length;
-  const dueSoonTargets = groups.filter((group) => group.assignments.some((row) => taskDueSoon(row, now))).length;
+  const overdueTargets = groups.filter((group) => group.assignments.some((row) => isPmAssignmentOverdue(row, now))).length;
+  const dueSoonTargets = groups.filter((group) => group.assignments.some((row) => isPmAssignmentDueSoon(row, now))).length;
 
   const deleteSchedule = async () => {
     if (!deleteTarget) return;

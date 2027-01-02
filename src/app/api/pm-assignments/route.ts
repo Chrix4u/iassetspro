@@ -2,12 +2,19 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession, hasPermission, isAdmin } from '@/lib/auth';
 import { canAccessPlantStrict, getPlantScope } from '@/lib/plant-scope';
+import { getUnavailableOperationalModules } from '@/lib/module-access.server';
 import { createPmAssignment, createPmAssignmentBatch } from '@/services/pm/pmAssignment.service';
 
 export async function GET(request: NextRequest) {
   try {
     const session = getSession(request);
     if (!session) return NextResponse.json({ success: false, error: 'Not authenticated' }, { status: 401 });
+    if (!isAdmin(session) && !hasPermission(session, 'pm_schedules.view')) {
+      return NextResponse.json({ success: false, error: 'Insufficient permissions' }, { status: 403 });
+    }
+    if ((await getUnavailableOperationalModules(['pm_schedules', 'assets'])).length) {
+      return NextResponse.json({ success: false, error: 'PM planning modules unavailable' }, { status: 403 });
+    }
     const scope = await getPlantScope(request, session);
     if (scope.denyAccess) return NextResponse.json({ success: false, error: 'Access denied' }, { status: 403 });
     const { searchParams } = new URL(request.url);
@@ -28,12 +35,20 @@ export async function GET(request: NextRequest) {
       include: {
         asset: { select: { id: true, name: true, assetTag: true, plantId: true } },
         component: { select: { id: true, name: true, componentCode: true, componentType: true, parentId: true } },
-        assetMeter: { select: { id: true, name: true, unit: true, currentValue: true, lastReadingAt: true, isActive: true } },
+        assetMeter: { select: { id: true, assetId: true, componentId: true, name: true, unit: true, currentValue: true, lastReadingAt: true, isActive: true } },
         pmTask: true,
       },
       orderBy: [{ nextDueDate: 'asc' }, { createdAt: 'asc' }],
     });
-    return NextResponse.json({ success: true, data: assignments });
+    const data = assignments.map((row) => ({
+      ...row,
+      // Do not expose a historical cross-machine/part linkage from this
+      // otherwise plant-scoped register. Invalid mappings need review.
+      assetMeter: row.assetMeter?.assetId === row.assetId
+        && (!row.assetMeter.componentId || row.assetMeter.componentId === row.componentId)
+        ? row.assetMeter : null,
+    }));
+    return NextResponse.json({ success: true, data }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error: unknown) {
     return NextResponse.json({ success: false, error: error instanceof Error ? error.message : 'Failed to load PM assignments' }, { status: 500 });
   }

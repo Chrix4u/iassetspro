@@ -1,5 +1,5 @@
 import {createCustomerRenewalDraft} from './vendor-module-renewal-draft';
-import {customerRenewalInbox,type VendorRenewalEntry} from './vendor-console-views';
+import {customerRenewalInbox,activeWorkspaceNavigation,renewalNotifier,renewalNotificationEnhancement,type VendorRenewalEntry} from './vendor-console-views';
 import type {VendorRenewalRequest} from './vendor-customer-renewals';
 import {privatePortalRoute,type PortalGateway} from './vendor-portal-gateway';
 import {ownerProfileForm,type OwnerProfileStore} from './vendor-owner-profile';
@@ -31,7 +31,7 @@ import type { VendorCustomer } from './vendor-customer-registry';
 import type { inspectVendorCustomer } from './vendor-customer-inspection';
 
 type Snapshot = Awaited<ReturnType<typeof inspectVendorCustomer>>;
-export type ConsoleDependencies = { gateway?:PortalGateway; gatewayIdentity?:(proof:unknown,method:string,target:string)=>string|null; portal?:import('./vendor-portal-client').PortalClient; host: string; httpsProxy?: {host:string; token:string}; operators: () => VendorConsoleOperator[]; mfa?:OwnerMfaStore; passwords?:OwnerPasswordStore; profiles?:OwnerProfileStore; audit: (event: {operatorId:string;action:'list'|'inspect'|'draft'|'requests'|'overview'|'sessions-revoked'|'login'|'logout'|'review'|'commercial'|'commercial-draft'|'mfa-enroll'|'mfa-recovery'|'approval-handoff'|'execution-queue'|'password-change'|'profile-update'|'license-confirm';customerId?:string;outcome:'allowed'|'denied'|'failed'}) => void; renewals?:(customer:VendorCustomer)=>Promise<VendorRenewalRequest[]|null>; commercialJournal?:()=>unknown; commercialRequests?:CommercialRequestRegister; contracts?:()=>ContractReference[]; ownerReview?:(customer:VendorCustomer,receipt:RequestReceipt)=>OwnerTransactionReview|null; ownerBrokerEnabled?:boolean; executionQueue?:ExecutionQueue; approvalHandoff?:{store:ApprovalHandoffStore;authorities:()=>ApprovalAuthority[];target:(customer:VendorCustomer)=>{host:string;port:number;database:string}}; ledger: RequestLedger; statuses: (customer:VendorCustomer,receipts:RequestReceipt[])=>Promise<Map<string,RequestStatus>>; list: () => VendorCustomer[]; inspect: (customer: VendorCustomer) => Promise<Snapshot> };
+export type ConsoleDependencies = { gateway?:PortalGateway; gatewayIdentity?:(proof:unknown,method:string,target:string)=>string|null; portal?:import('./vendor-portal-client').PortalClient; host: string; httpsProxy?: {host:string; token:string}; operators: () => VendorConsoleOperator[]; mfa?:OwnerMfaStore; passwords?:OwnerPasswordStore; profiles?:OwnerProfileStore; audit: (event: {operatorId:string;action:'list'|'inspect'|'draft'|'requests'|'overview'|'sessions-revoked'|'login'|'logout'|'review'|'commercial'|'commercial-draft'|'mfa-enroll'|'mfa-recovery'|'approval-handoff'|'execution-queue'|'password-change'|'profile-update'|'license-confirm';customerId?:string;outcome:'allowed'|'denied'|'failed'}) => void; renewals?:(customer:VendorCustomer)=>Promise<VendorRenewalRequest[]|null>; renewalCount?:(customer:VendorCustomer)=>Promise<number|null>; commercialJournal?:()=>unknown; commercialRequests?:CommercialRequestRegister; contracts?:()=>ContractReference[]; ownerReview?:(customer:VendorCustomer,receipt:RequestReceipt)=>OwnerTransactionReview|null; ownerBrokerEnabled?:boolean; executionQueue?:ExecutionQueue; approvalHandoff?:{store:ApprovalHandoffStore;authorities:()=>ApprovalAuthority[];target:(customer:VendorCustomer)=>{host:string;port:number;database:string}}; ledger: RequestLedger; statuses: (customer:VendorCustomer,receipts:RequestReceipt[])=>Promise<Map<string,RequestStatus>>; list: () => VendorCustomer[]; inspect: (customer: VendorCustomer) => Promise<Snapshot> };
 function sendReceipt(res:ServerResponse,receipt:RequestReceipt){res.setHeader('Content-Type','application/json; charset=utf-8');res.setHeader('Content-Disposition','attachment; filename=license-request-'+receipt.id+'.json');res.statusCode=200;res.end(JSON.stringify(receipt,null,2));}
 async function readDraftForm(req:IncomingMessage,limit=16384){let size=0;const parts:Buffer[]=[];for await(const chunk of req){const b=Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk);size+=b.length;if(size>limit)throw new Error('Request too large');parts.push(b);}return new URLSearchParams(Buffer.concat(parts).toString('utf8'));}
 export function createVendorConsoleHandler(deps:ConsoleDependencies){
@@ -43,13 +43,18 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
  if((deps.gateway||deps.gatewayIdentity)&&!proxy||deps.gatewayIdentity&&(deps.gateway||deps.portal||deps.passwords||deps.mfa))throw Error('Separate gateway and view services required');
  const sessions=createOwnerSessions(Date.now,deps.gateway?.revision);
  let loginWindow=Date.now(),failedLogins=0;
- let busy=false;
+ let busy=false,notificationBusy=false;
  return async(req:IncomingMessage,res:ServerResponse)=>{
   res.setHeader('Cache-Control','private, no-store');res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy',proxy?'same-origin':'no-referrer');res.setHeader('X-Frame-Options','DENY');
-  let webOperator:VendorConsoleOperator|null=null;
+  let webOperator:VendorConsoleOperator|null=null;let authenticated=false;
   const send=(code:number,body:string)=>{
    if(webOperator&&body.includes('<!--OWNER-->')){res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");body=body.replace('<!--OWNER-->',ownerMenu(webOperator));if(code===200&&req.method==='GET')body=body.replace('<!--PAGE-GUIDE-->',vendorPageGuide(req.url??''));}
-   if(body.includes('id="license-form"')||body.includes('id="customer-search"')){const nonce=randomBytes(18).toString('base64');res.setHeader('Content-Security-Policy',`default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`);body=body.replace('</body>',`<script nonce="${nonce}">${body.includes('id="license-form"')?draftEnhancement:customerSearchEnhancement}</script></body>`);}
+   const signedIn=!!webOperator||authenticated;
+   if(signedIn)body=activeWorkspaceNavigation(body,req.url??'');
+   const notify=signedIn&&!!(deps.renewalCount||deps.gateway)&&body.includes('<!--RENEWAL-NOTIFIER-->');
+   if(notify)body=body.replace('<!--RENEWAL-NOTIFIER-->',renewalNotifier);
+   const scripts=[...(body.includes('id="license-form"')?[draftEnhancement]:body.includes('id="customer-search"')?[customerSearchEnhancement]:[]),...(notify?[renewalNotificationEnhancement]:[])];
+   if(scripts.length){const nonce=randomBytes(18).toString('base64');res.setHeader('Content-Security-Policy',`default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';${notify?" connect-src 'self';":''} base-uri 'none'; frame-ancestors 'none'; form-action 'self'`);body=body.replace('</body>',scripts.map(s=>`<script nonce="${nonce}">${s}</script>`).join('')+'</body>');}
    res.statusCode=code;res.end(body);
   };
   // Only authentication endpoints use the query-free path. Preserve query semantics elsewhere.
@@ -131,6 +136,7 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
     if(req.url==='/security/revoke-sessions'&&req.method==='POST'){if(req.headers.origin!==expectedOrigin)return send(403,page('Forbidden','<h1>Same-origin form required</h1>'));res.setHeader('Set-Cookie',sessions.revokeAll(operator));deps.audit({operatorId:operator.id,action:'sessions-revoked',outcome:'allowed'});return redirect('/login');}
    }else{operator=authenticateConsoleOperator(req.headers.authorization,operators);if(!operator||operator.mfaGeneration){res.setHeader('WWW-Authenticate','Basic realm="iAssetsPro private vendor console", charset="UTF-8"');return send(401,page('Authentication required','<h1>Operator authentication required</h1>'));}}
   }catch{return send(503,page('Unavailable','<h1>Operator registry unavailable</h1>'));}
+  authenticated=true;
   const confirmPath=proxy&&deps.portal?/^\/customer\/([A-Za-z0-9_-]{1,63})\/requests\/([a-f0-9]{64})\/confirm$/.exec(req.url??''):null;
   const handoffPath=/^\/customer\/([A-Za-z0-9_-]{1,63})\/requests\/([a-f0-9]{64})\/approval-handoff$/.exec(req.url??'');
   const renewalReviewPath=/^\/customer\/([a-zA-Z0-9_-]{1,63})\/renewal-requests\/([a-f0-9-]{36})\/review$/.exec(req.url??'');
@@ -141,6 +147,20 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
   if(req.method!=='GET'&&!(req.method==='POST'&&(draftPath||settlementDraftPath||billingPath||priceDraft||handoffPath||confirmPath||renewalReviewPath))){res.setHeader('Allow','GET');return send(405,page('Read only','<h1>Read-only console</h1>'));}
   if((draftPath||settlementDraftPath||billingPath||priceDraft||handoffPath||confirmPath||renewalReviewPath)&&req.method==='POST'&&(req.headers.origin!==expectedOrigin||req.headers['content-type']!=='application/x-www-form-urlencoded'))return send(403,page('Forbidden','<h1>Same-origin form required</h1>'));
   try{
+   if(req.url==='/notifications/renewals'){
+    const scoped=deps.list().filter(c=>canInspectCustomer(operator,c.id)&&mayReadRequests(operator,c.id));
+    if(notificationBusy){return send(503,page('Busy','<h1>Renewal count temporarily unavailable</h1>'));}
+    notificationBusy=true;
+    try{
+     let pending=0,observed=0;const start=Date.now();
+     for(const c of scoped.slice(0,25)){
+      if(!deps.renewalCount||Date.now()-start>=7000)break;
+      try{const n=await deps.renewalCount(c);if(n!==null&&Number.isSafeInteger(n)&&n>=0&&Number.isSafeInteger(pending+n)){pending+=n;observed++;}}
+      catch{deps.audit({operatorId:operator.id,action:'requests',customerId:c.id,outcome:'failed'});}
+     }
+     res.setHeader('Content-Type','application/json; charset=utf-8');res.statusCode=200;res.end(JSON.stringify({pending,complete:observed===scoped.length,observed,total:scoped.length}));return;
+    }finally{notificationBusy=false;}
+   }
    if(confirmPath){
     const id=confirmPath[1],requestId=confirmPath[2],client=deps.portal;
     const c=client?.customerId===id&&canInspectCustomer(operator,id)&&mayReadRequests(operator,id)?deps.list().find(x=>x.id===id):undefined;
@@ -281,7 +301,7 @@ export function createVendorConsoleHandler(deps:ConsoleDependencies){
     const scoped=deps.list().filter(c=>canInspectCustomer(operator,c.id)),offset=Number(portfolio[2]??0);
     if(offset%5!==0||(offset>0&&offset>=scoped.length))return send(404,page('Not found','<h1>Portfolio page unavailable</h1>'));
     if(busy)return send(503,page('Busy','<h1>Another inspection is in progress</h1>'));busy=true;
-    try{const entries:PortfolioEntry[]=[],started=Date.now();for(const c of scoped.slice(offset,offset+5)){const entry:PortfolioEntry={customer:c};try{if(Date.now()-started<2000)entry.snapshot=await deps.inspect(c);}catch{deps.audit({operatorId:operator.id,action:'inspect',customerId:c.id,outcome:'failed'});}try{if(mayReadRequests(operator,c.id)){entry.receipts=deps.ledger.list(c,operator).length;if(deps.renewals){entry.renewals=null;if(Date.now()-started<2000)entry.renewals=await deps.renewals(c);}}}catch{deps.audit({operatorId:operator.id,action:'requests',customerId:c.id,outcome:'failed'});}entries.push(entry);}
+    try{const entries:PortfolioEntry[]=[],started=Date.now();for(const c of scoped.slice(offset,offset+5)){const entry:PortfolioEntry={customer:c};try{if(mayReadRequests(operator,c.id)){if(deps.renewals){entry.renewals=null;if(Date.now()-started<2000)entry.renewals=await deps.renewals(c);}entry.receipts=deps.ledger.list(c,operator).length;}}catch{deps.audit({operatorId:operator.id,action:'requests',customerId:c.id,outcome:'failed'});}try{if(Date.now()-started<2000)entry.snapshot=await deps.inspect(c);}catch{deps.audit({operatorId:operator.id,action:'inspect',customerId:c.id,outcome:'failed'});}entries.push(entry);}
      deps.audit({operatorId:operator.id,action:'overview',outcome:'allowed'});return send(200,portfolioPage(operator,entries,scoped.length,offset,portfolio[1]==='licensing'));
     }finally{busy=false;}
    }

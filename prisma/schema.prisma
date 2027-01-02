@@ -6106,6 +6106,9 @@ model ModuleRenewalRequest {
   moduleIds   String[]
   items       Json
   status      String   @default("pending")
+  checkoutReference String? @unique
+  checkoutQuoteDigest String?
+  checkoutReservedAt DateTime?
   createdAt   DateTime @default(now())
 
   @@index([companyId, createdAt])

@@ -29,6 +29,7 @@ import {createCustomerRenewalDraft,extendUtc} from '../src/lib/vendor-module-ren
 import type { VendorCustomer } from '../src/lib/vendor-customer-registry';
 
 import {renewalRequestDigest,renewalPaymentQuoteSigningBytes} from '../src/lib/vendor-renewal-payment';
+import {reserveSandboxRenewalCheckout} from '../src/lib/vendor-renewal-reservation';
 import {autoRenewalPolicySigningBytes} from '../src/lib/vendor-auto-renewal-policy';
 import {createRenewalCheckoutRegister,initializeRenewalCheckout} from '../src/lib/vendor-renewal-checkout';
 import {executeSandboxAutoRenewal,type SandboxPaymentAuthorization} from '../src/lib/vendor-auto-renewal-job';
@@ -299,6 +300,31 @@ async function main(){
   assert.equal((await db.systemModule.findUniqueOrThrow({where:{id:assetNow.id}})).validUntil?.toISOString(),termEnd);
   assert.equal(JSON.parse(syntheticJournal.toString('utf8')).filter((e:{kind:string;reference?:string})=>e.kind==='payment'&&e.reference===autoReference).length,1);
   console.log('Sandbox Paystack checkout, webhook + independent provider verification, exact settlement and PostgreSQL auto-renewal completed once; replay not applied.');
+  // A separate reserved checkout with no provider call cannot be withdrawn
+  // or converted into a manual renewal while its outcome is uncertain.
+  const reservedIntent={requestId:randomUUID(),months:3,moduleIds:[repair.id]};
+  const reservedRequest=await submitModuleRenewal(customerActor.id,reservedIntent,db);
+  const reserveNow=new Date(),reserveExpires=new Date(reserveNow.getTime()+3600000).toISOString();
+  const reserveQuote={...autoQuote,requestId:reservedRequest.id,requestDigest:renewalRequestDigest(reservedRequest),invoiceId:'ci-reserve-invoice',reference:'renewal-'+reservedRequest.id,issuedAt:reserveNow.toISOString(),expiresAt:reserveExpires};
+  const reserveEnvelope={quote:reserveQuote,signature:sign(null,renewalPaymentQuoteSigningBytes(reserveQuote),requester.privateKey).toString('base64')};
+  const reservePolicy={...autoPolicy,allowedModules:['repairs'],issuedAt:reserveNow.toISOString(),expiresAt:reserveExpires};
+  const reserveBytes=autoRenewalPolicySigningBytes(reservePolicy);
+  const reserveAuthorization={policy:reservePolicy,signatures:[{id:'ci-requester',signature:sign(null,reserveBytes,requester.privateKey).toString('base64')},{id:'ci-approver',signature:sign(null,reserveBytes,approver.privateKey).toString('base64')}]};
+  const reserveStart=reservedRequest.items[0].validUntil,rAt=reserveNow.toISOString();
+  const reserveJournal=Buffer.from(JSON.stringify([{id:'ci-r-price',at:rAt,actor:'ci-requester',kind:'price',packageId:'ci-repairs',priceId:'ci-r-price-v1',currency:'GHS',amount:500,modules:['repairs']},{id:'ci-r-term-event',at:rAt,actor:'ci-requester',kind:'subscription',customerId:customer.id,subscriptionId:'ci-r-term',priceId:'ci-r-price-v1',startsAt:reserveStart,endsAt:extendUtc(new Date(reserveStart),3)},{id:'ci-r-invoice-event',at:rAt,actor:'ci-requester',kind:'invoice',customerId:customer.id,subscriptionId:'ci-r-term',invoiceId:reserveQuote.invoiceId,dueAt:reserveExpires}]));
+  const reserveInput={envelope:reserveEnvelope,policy:quotePolicy,customer,request:reservedRequest,journal:reserveJournal,authorization:reserveAuthorization,authorities:autoAuthorities,actorId:actor.id,now:reserveNow};
+  const staleManualDraft=createCustomerRenewalDraft(customer,{id:'ci-requester',customers:[customer.id],tokenHash:'a'.repeat(64),requesterActors:{[customer.id]:actor.id}},await inspectVendorCustomer(db,customer),reservedRequest,reserveNow);
+  const earlier=await executeVendorOperation(db,staleManualDraft.manifest,'--preview');
+  const reserved=await reserveSandboxRenewalCheckout(db,reserveInput);
+  assert.equal(reserved.status,'checkout_pending');
+  assert.deepEqual(await reserveSandboxRenewalCheckout(db,reserveInput),reserved);
+  assert.equal((await listModuleRenewals(db)).find(r=>r.id===reservedRequest.id)?.status,'checkout_pending');
+  await assert.rejects(cancelModuleRenewal(customerActor.id,reservedRequest.id,db),/Only pending/);
+  await assert.rejects(submitModuleRenewal(customerActor.id,{...reservedIntent,requestId:randomUUID()},db),/pending renewal/);
+  await assert.rejects(executeVendorOperation(db,staleManualDraft.manifest,'--apply',earlier.digest,{...bulkApproval,requestId:'a'.repeat(64)}),/not pending/);
+  const unchanged=await db.systemModule.findUniqueOrThrow({where:{id:repair.id}});
+  assert.equal(unchanged.validUntil?.toISOString(),reserveStart);
+  console.log('Checkout reservation persists exact quote; cancellation, duplicate request and stale manual renewal refused; no provider call or license change.');
  }finally{delete process.env.IASSETSPRO_AUTO_RENEWAL_SANDBOX;}
  // After the isolated vendor lifecycle, exercise the exact production refresh.
  const entitlements=()=>db.systemModule.findMany({orderBy:{code:'asc'},select:{id:true,code:true,isSystemLicensed:true,licenseKey:true,validFrom:true,validUntil:true,companyModules:{orderBy:{id:'asc'},select:{id:true,companyId:true,isActive:true,isEnabled:true,licensedAt:true,licensedBy:true,activatedAt:true,activatedBy:true,activationLocked:true}}}});

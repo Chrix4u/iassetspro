@@ -27,3 +27,8 @@ describe('vendor read-only renewal inbox',()=>{
   for(const bad of [{...row,companyId:'other'},{...row,items:[{...item,paid:true}]},{...row,status:'paid'},{...row,moduleIds:['other']}])await expect(inspectCustomerRenewals(fixture([bad]).db,c,ep)).rejects.toThrow();
  });
 });
+
+it('recognizes a checkout reservation as unresolved intent, not a paid or manually actionable request',async()=>{
+ const {db}=fixture([{...row,status:'checkout_pending'}]);
+ expect(await inspectCustomerRenewals(db,c,ep)).toEqual([{id,months:12,items:[item],status:'checkout_pending',createdAt:row.createdAt.toISOString()}]);
+});

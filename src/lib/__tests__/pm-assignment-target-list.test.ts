@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   filterPmAssignmentTargets,
   groupPmAssignmentTargets,
+  observedPmAssignmentMeterValue,
+  isPmAssignmentOverdue,
   type PmAssignmentTargetListRecord,
 } from '@/lib/pm-assignment-target-list';
 
@@ -69,6 +71,45 @@ describe('PM assignment target list projection', () => {
     expect(filterPmAssignmentTargets(groups, { frequencyType: 'time_day' }).length).toBe(1);
     expect(filterPmAssignmentTargets(groups, { frequencyType: 'meter' }).length).toBe(1);
     expect(filterPmAssignmentTargets(groups, { frequencyType: 'event' }).length).toBe(1);
+  });
+
+  it('does not label an unobserved, inactive, future or mismatched registered meter overdue', () => {
+    const now = new Date('2027-01-02T12:00:00Z');
+    const meter: NonNullable<PmAssignmentTargetListRecord['assetMeter']> = {
+      id: 'm1', name: 'Run Hours', unit: 'hours', currentValue: 1200,
+      assetId: 'asset-1', componentId: null, isActive: true, lastReadingAt: '2027-01-01T12:00:00Z',
+    };
+    const candidate = (part: string, change: Partial<typeof meter>) => base({
+      id: part, componentId: part, component: { id: part, name: part },
+      basis: 'meter', pmType: 'ubm', frequencyUnit: 'hours', meterName: 'Run Hours',
+      nextDueReading: 1100, nextDueDate: null, assetMeter: { ...meter, ...change },
+    });
+    const groups = groupPmAssignmentTargets([
+      candidate('active', {}),
+      candidate('unobserved', { lastReadingAt: null }),
+      candidate('inactive', { isActive: false }),
+      candidate('future', { lastReadingAt: '2027-01-03T00:00:00Z' }),
+      candidate('wrong-machine', { assetId: 'different-asset' }),
+      candidate('wrong-part', { componentId: 'different-part' }),
+      candidate('wrong-name', { name: 'Other meter' }),
+      candidate('wrong-unit', { unit: 'km' }),
+      candidate('invalid-value', { currentValue: Infinity }),
+    ]);
+    expect(filterPmAssignmentTargets(groups, { dueState: 'overdue' }, now).map(g=>g.targetName)).toEqual(['active']);
+  });
+
+  it('preserves a genuine observed zero and refuses negative, missing or nonfinite thresholds', () => {
+    const now = new Date('2027-01-02T12:00:00Z');
+    const assignment = base({
+      basis:'meter', pmType:'ubm', meterName:'Runtime', frequencyUnit:'hours', nextDueReading:0,
+      assetMeter:{id:'meter-zero',assetId:'asset-1',componentId:'part-1',name:'Runtime',unit:'hours',
+        currentValue:0,isActive:true,lastReadingAt:'2027-01-01T12:00:00Z'},
+    });
+    expect(observedPmAssignmentMeterValue(assignment,now)).toBe(0);
+    expect(isPmAssignmentOverdue(assignment,now)).toBe(true);
+    for(const nextDueReading of [null,-1,NaN,Infinity]) {
+      expect(isPmAssignmentOverdue({...assignment,nextDueReading},now)).toBe(false);
+    }
   });
 
   it('classifies overdue, due-soon, meter-driven and event-driven targets', () => {

@@ -13,6 +13,7 @@ export interface PmAssignmentTargetListRecord {
   equipmentState: string | null;
   frequencyInterval: number | null;
   frequencyUnit: string | null;
+  meterName?: string | null;
   nextDueDate: string | Date | null;
   nextDueReading: number | null;
   estimatedMinutes: number | null;
@@ -27,7 +28,7 @@ export interface PmAssignmentTargetListRecord {
   evaluationCadenceMinutes: number | null;
   asset: { id: string; name: string; assetTag?: string | null; plantId?: string | null };
   component: { id: string; name: string; componentCode?: string | null; componentType?: string | null; parentId?: string | null } | null;
-  assetMeter: { id: string; name: string; unit: string; currentValue: number; lastReadingAt?: string | Date | null; isActive?: boolean } | null;
+  assetMeter: { id: string; assetId?: string; componentId?: string | null; name: string; unit: string; currentValue: number; lastReadingAt?: string | Date | null; isActive?: boolean } | null;
   pmTask: { id: string; taskNumber: number; description: string; taskType?: string | null };
 }
 
@@ -173,19 +174,34 @@ export function groupPmAssignmentAssets(groups: PmAssignmentTargetGroup[]): PmAs
   }).sort((a, b) => a.asset.name.localeCompare(b.asset.name));
 }
 
-function isOverdue(assignment: PmAssignmentTargetListRecord, now: Date): boolean {
+/** Mirror the scheduler's registered-meter identity/observation rules for
+ * read-only schedule status; no synthetic zeroes or stale invalid mapping. */
+export function observedPmAssignmentMeterValue(assignment: PmAssignmentTargetListRecord, now: Date = new Date()): number | null {
+  const meter = assignment.assetMeter;
+  const observed = asDate(meter?.lastReadingAt);
+  if (!meter || meter.isActive !== true || meter.assetId !== assignment.assetId
+    || (meter.componentId && meter.componentId !== assignment.componentId)
+    || !assignment.meterName || meter.name !== assignment.meterName
+    || !assignment.frequencyUnit || meter.unit !== assignment.frequencyUnit
+    || !observed || observed > now || !Number.isFinite(meter.currentValue)
+    || meter.currentValue < 0) return null;
+  return meter.currentValue;
+}
+
+export function isPmAssignmentOverdue(assignment: PmAssignmentTargetListRecord, now: Date = new Date()): boolean {
   const frequencyType = pmAssignmentFrequencyType(assignment);
   if (frequencyType === 'meter') {
-    return assignment.nextDueReading != null && assignment.assetMeter?.currentValue != null
-      ? Number(assignment.assetMeter.currentValue) >= Number(assignment.nextDueReading)
-      : false;
+    const currentValue = observedPmAssignmentMeterValue(assignment, now);
+    const threshold = assignment.nextDueReading;
+    return currentValue !== null && threshold !== null && Number.isFinite(threshold)
+      && threshold >= 0 && currentValue >= threshold;
   }
   if (frequencyType !== 'time_day') return false;
   const due = asDate(assignment.nextDueDate);
   return Boolean(due && due.getTime() < now.getTime());
 }
 
-function isDueSoon(assignment: PmAssignmentTargetListRecord, now: Date): boolean {
+export function isPmAssignmentDueSoon(assignment: PmAssignmentTargetListRecord, now: Date = new Date()): boolean {
   if (pmAssignmentFrequencyType(assignment) !== 'time_day') return false;
   const due = asDate(assignment.nextDueDate);
   if (!due || due.getTime() < now.getTime()) return false;
@@ -194,8 +210,8 @@ function isDueSoon(assignment: PmAssignmentTargetListRecord, now: Date): boolean
 
 function matchesDueState(assignment: PmAssignmentTargetListRecord, dueState: PmAssignmentListDueState, now: Date): boolean {
   const frequencyType = pmAssignmentFrequencyType(assignment);
-  if (dueState === 'overdue') return isOverdue(assignment, now);
-  if (dueState === 'due_soon') return isDueSoon(assignment, now);
+  if (dueState === 'overdue') return isPmAssignmentOverdue(assignment, now);
+  if (dueState === 'due_soon') return isPmAssignmentDueSoon(assignment, now);
   if (dueState === 'meter') return frequencyType === 'meter';
   if (dueState === 'event') return frequencyType === 'event';
   if (dueState === 'scheduled') {

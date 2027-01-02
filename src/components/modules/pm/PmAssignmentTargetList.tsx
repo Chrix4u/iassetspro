@@ -6,6 +6,8 @@ import {
   filterPmAssignmentTargets,
   groupPmAssignmentAssets,
   pmAssignmentFrequencyType,
+  isPmAssignmentOverdue,
+  observedPmAssignmentMeterValue,
   type PmAssignmentTargetFilters,
   type PmAssignmentTargetGroup,
 } from '@/lib/pm-assignment-target-list';
@@ -29,17 +31,20 @@ const asDate = (value: string | Date | null) => value ? new Date(value) : null;
 function dueSummary(group: PmAssignmentTargetGroup) {
   const now = new Date();
   const frequencies = group.assignments.map(pmAssignmentFrequencyType);
-  const overdueMeter = group.assignments.some((row) => pmAssignmentFrequencyType(row) === 'meter' && row.nextDueReading != null && row.assetMeter && Number(row.assetMeter.currentValue) >= Number(row.nextDueReading));
+  const overdue = group.assignments.some((row) => isPmAssignmentOverdue(row, now));
+  const meterUnavailable = group.assignments.some((row) => pmAssignmentFrequencyType(row) === 'meter' && observedPmAssignmentMeterValue(row, now) === null);
   const dated = group.assignments
     .filter((row) => pmAssignmentFrequencyType(row) === 'time_day')
     .map((row) => asDate(row.nextDueDate))
-    .filter((value): value is Date => Boolean(value))
+    .filter((value): value is Date => Boolean(value && Number.isFinite(value.getTime())))
     .sort((a, b) => a.getTime() - b.getTime());
   const first = dated[0];
-  if (overdueMeter || (first && first < now)) return { label: 'Overdue', className: 'text-red-600 dark:text-red-400' };
-  if (first && first.getTime() <= now.getTime() + 7 * 86400000) return { label: formatUiDate(first), sub: 'Due soon', className: 'text-amber-600 dark:text-amber-400' };
-  if (first) return { label: formatUiDate(first), className: '' };
-  if (frequencies.includes('meter')) return { label: 'Meter driven', className: '' };
+  if (overdue) return { label: 'Overdue', sub: meterUnavailable ? 'Another meter needs review' : undefined, className: 'text-red-600 dark:text-red-400' };
+  if (first && first.getTime() <= now.getTime() + 7 * 86400000) return { label: formatUiDate(first), sub: meterUnavailable ? 'Due soon · meter needs review' : 'Due soon', className: 'text-amber-600 dark:text-amber-400' };
+  if (first) return { label: formatUiDate(first), sub: meterUnavailable ? 'Meter observation unavailable' : undefined, className: '' };
+  if (frequencies.includes('meter')) return meterUnavailable
+    ? { label: 'Meter observation unavailable', className: 'text-amber-600 dark:text-amber-400' }
+    : { label: 'Meter driven', className: '' };
   return { label: 'Not scheduled', className: '' };
 }
 

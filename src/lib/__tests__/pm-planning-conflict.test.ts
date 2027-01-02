@@ -1,5 +1,5 @@
 import { describe,expect,it } from 'vitest';
-import { analyzePmPlanningConflicts,type PlannedPmWorkOrder } from '@/lib/pm-planning-conflict';
+import { analyzePmPlanningConflicts,buildPmPlanningConflictCsv,type PlannedPmWorkOrder } from '@/lib/pm-planning-conflict';
 const a:PlannedPmWorkOrder={
  id:'wo-1',woNumber:'WO-001',assetId:'machine-1',assetName:'Mercerizer C314',
  plantId:'plant-1',status:'planned',plannedStart:'2026-11-10T09:00:00Z',
@@ -33,6 +33,14 @@ describe('enterprise PM work-order conflict analysis',()=>{
    ]);
    expect(r.windowIssues.map(x=>x.code)).toEqual(['missing_end','invalid_window']);
    expect(r.conflicts).toEqual([]);
+ });
+ it('exports the entire review including undated windows and spreadsheet-safe data',()=>{
+   const report=analyzePmPlanningConflicts([a,row('malicious',{woNumber:'=1+1',plannedStart:null,plannedEnd:null})]);
+   const csv=buildPmPlanningConflictCsv(report);
+   expect(csv).toContain('Window setup');
+   expect(csv).toContain("'=1+1");
+   expect(csv).toContain('missing_start');
+   expect(()=>buildPmPlanningConflictCsv({...report,overflow:true})).toThrow(/incomplete/i);
  });
  it('flags mixed running/standstill inside one WO as a job-plan problem',()=>{
    const r=analyzePmPlanningConflicts([{...a,equipmentStates:['running','standstill']}]);

@@ -1,3 +1,5 @@
+import { csvCell } from '@/lib/csv';
+
 /** Read-only PM planned-work-order overlap analysis.
  * A pair is a potential coordination issue, NOT an automatic execution veto.
  * No assumption of staff attendance, permits, work authorization or stock.
@@ -141,4 +143,17 @@ export function analyzePmPlanningConflicts(
     || a.secondWo.localeCompare(b.secondWo)
     || a.code.localeCompare(b.code));
   return {evaluated:seenIds.size,conflicts,windowIssues,overflow,checkedAt:at.toISOString()};
+}
+
+/** Export every returned conflict and setup issue, never a truncated preview. */
+export function buildPmPlanningConflictCsv(report: PmPlanningConflictReport): string {
+  if (report.overflow) throw new Error('Incomplete conflict report; narrow the scope before exporting');
+  const header = ['Row type','Priority','Issue','WO 1','WO 2','Machine','Overlap From (UTC)','Overlap To (UTC)','Explanation'];
+  const conflicts = report.conflicts.map(x=>[
+    'Conflict',x.severity,x.code,x.firstWo,x.secondWo,x.assetName,x.overlapStart,x.overlapEnd,x.explanation,
+  ]);
+  const windows = report.windowIssues.map(x=>[
+    'Window setup','review',x.code,x.woNumber,'','','','',x.message,
+  ]);
+  return '\ufeff'+[header,...conflicts,...windows].map(row=>row.map(csvCell).join(',')).join('\r\n')+'\r\n';
 }

@@ -25,6 +25,26 @@ describe('PM planning readiness', () => {
     expect(result.resources.requestCoverage.materials.requestedCount).toBe(0);
     expect(result.resources.lifecycle.materials.entries[0].stage).toBe('not_submitted');
   });
+  it('requires the exact catalog item when a task names an explicit inventory ID', async () => {
+    const { buildPmPlanningReadiness } = await loadService();
+    const result = buildPmPlanningReadiness({
+      plannerId: 'planner-1', assignedTo: 'tech-1',
+      assignedSupervisorId: 'sup-1', departmentId: 'mechanical',
+      suggestedParts: JSON.stringify([
+        { itemId: 'wrong-bearing', itemName: 'Bearing 6205', requirementLabel: 'Bearing 6205', quantity: 2 },
+        { itemId: 'exact-seal', itemName: 'Renamed catalog seal', quantity: 1 },
+      ]),
+      tasks: [
+        { estimatedMinutes: 30, requiredParts: JSON.stringify([
+          { itemId: 'required-bearing', partName: 'Bearing 6205' },
+          { itemId: 'exact-seal', partName: 'Original seal name' },
+        ]) },
+      ],
+    });
+    expect(result.resources.unresolvedPartLabels).toEqual(['Bearing 6205']);
+    expect(result.warnings.map((warning: { code: string }) => warning.code)).toContain('unmapped_parts');
+  });
+
   it('summarizes checklist requirements and separates mapped from unresolved resources', async () => {
     const { buildPmPlanningReadiness } = await loadService();
 

@@ -245,7 +245,9 @@ export function buildPmPlanningReadiness(input: PmPlanningReadinessInput) {
 
   const unresolvedPartLabels = requiredPartEntries
     .filter((part) => {
-      if (part.id && mappedParts.ids.has(part.id)) return false;
+      // An explicit requirement ID is authoritative; a visually identical
+      // label from a different inventory item is not that required spare.
+      if (part.id) return !mappedParts.ids.has(part.id);
       return !mappedParts.labels.has(normalizeKey(part.label));
     })
     .map((part) => part.label);

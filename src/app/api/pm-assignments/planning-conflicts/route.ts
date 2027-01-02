@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { db } from '@/lib/db';
 import { getSession, hasPermission, isAdmin } from '@/lib/auth';
 import { canAccessPlantStrict, getPlantScope } from '@/lib/plant-scope';
+import { getUnavailableOperationalModules } from '@/lib/module-access.server';
 import { analyzePmPlanningConflicts, type PlannedPmWorkOrder } from '@/lib/pm-planning-conflict';
 
 const MAX_WOS = 1500;
@@ -16,9 +17,12 @@ export async function GET(request: NextRequest) {
   try {
     const session = getSession(request);
     if (!session) return NextResponse.json({ success: false, error: 'Not authenticated' }, { status: 401 });
-    if (!isAdmin(session) && !['pm_schedules.view', 'pm_schedules.update',
-      'pm_analytics.view', 'work_orders.view'].some(p=>hasPermission(session,p))) {
+    if (!isAdmin(session) && !['pm_schedules.view', 'pm_schedules.create', 'pm_schedules.update',
+      'pm_analytics.view'].some(p=>hasPermission(session,p))) {
       return NextResponse.json({ success: false, error: 'Insufficient planning permission' }, { status: 403 });
+    }
+    if ((await getUnavailableOperationalModules(['pm_schedules','assets'])).length) {
+      return NextResponse.json({ success: false, error: 'PM planning modules unavailable' }, { status: 403 });
     }
     const scope = await getPlantScope(request, session);
     if (scope.denyAccess) return NextResponse.json({ success: false, error: 'Plant access denied' }, { status: 403 });
@@ -51,6 +55,10 @@ export async function GET(request: NextRequest) {
           { plannedStart: { gte: from, lt: to } },
           { plannedEnd: { gte: from, lt: to } },
           { plannedStart: { lt: from }, plannedEnd: { gte: to } },
+          // Missing planning times cannot be assigned to a horizon; surface
+          // them separately as setup issues, never as dated overlaps.
+          { plannedStart: null },
+          { plannedEnd: null },
         ] },
       ],
     };
